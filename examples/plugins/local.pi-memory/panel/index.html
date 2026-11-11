@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="pi-plugin-chrome" content="v2" />
-<title>Memory</title>
+<title>记忆</title>
 <style>
 body { font: 13px/1.6 system-ui, sans-serif; padding: calc(var(--pi-plugin-titlebar-height, 46px) + 16px) 16px 16px; color: #e6e6e6; background: #1b1d21; }
 h1 { font-size: 15px; font-weight: 500; margin: 0 0 12px; }
@@ -17,71 +17,198 @@ textarea { resize: vertical; box-sizing: border-box; min-height: 64px; }
 ul { list-style: none; padding: 0; margin: 0; }
 li { border-bottom: 1px solid #2e3239; padding: 8px 0; }
 .meta { color: #9aa0aa; font-size: 12px; }
-#status { color: #9aa0aa; margin-bottom: 12px; }
+.body { margin: 4px 0; white-space: pre-wrap; word-break: break-word; }
+.body textarea { width: 100%; }
+.ops { display: flex; gap: 6px; margin-top: 6px; }
+.ops button { font-size: 12px; padding: 3px 10px; }
+.ops .danger { color: #f09595; }
+#status { color: #9aa0aa; margin-bottom: 8px; }
+#notice { min-height: 18px; color: #9fe1cb; font-size: 12px; margin-bottom: 8px; }
+.empty { color: #8b919b; padding: 12px 0; }
 </style>
 </head>
 <body>
-<h1>Memory</h1>
-<div id="status">loading…</div>
+<h1>记忆</h1>
+<div id="status">正在加载…</div>
+<div id="notice"></div>
 <div class="row">
-  <input id="q" placeholder="Search memory" />
-  <button id="search">Search</button>
-  <button id="rebuild">Rebuild</button>
-  <button id="export">Export</button>
+  <input id="q" placeholder="搜索记忆" />
+  <button id="search">搜索</button>
+  <button id="rebuild">重建索引</button>
+  <button id="export">导出</button>
 </div>
 <div class="row">
-  <textarea id="global" rows="3" placeholder="Global memory, one fact per line"></textarea>
-  <button id="saveGlobal">Save global</button>
+  <textarea id="global" rows="3" placeholder="全局记忆，一行一条"></textarea>
+  <button id="saveGlobal">保存全局</button>
 </div>
 <ul id="list"></ul>
 <script>
 const bridge = window.pluginBridge;
 const $ = (id) => document.getElementById(id);
+const TYPE = { profile: '画像', feedback: '反馈', project: '项目笔记', reference: '引用', decision: '决策', pattern: '约定', gotcha: '踩坑', progress: '进度', context: '上下文' };
+const TRUST = { 'user-explicit': '用户手写', 'agent-extracted': '模型抽取', 'transcript-derived': '自动派生' };
+const SCOPE = { global: '全局', project: '项目' };
+
+function label(map, value, fallback) {
+  return map[value] || value || fallback;
+}
+function scopeLabel(value) {
+  if (SCOPE[value]) return SCOPE[value];
+  if (typeof value === 'string' && value.startsWith('project:')) return '项目';
+  if (typeof value === 'string' && value.startsWith('session:')) return '会话';
+  return value || '未知';
+}
+function fmtDate(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  try { return new Date(n).toLocaleDateString('zh-CN'); } catch (err) { return ''; }
+}
 async function call(channel, payload) {
   try { return await bridge.invoke(channel, payload || {}); }
   catch (err) { return { error: String((err && err.message) || err) }; }
 }
+function notice(text, isError) {
+  $('notice').textContent = text || '';
+  $('notice').style.color = isError ? '#f09595' : '#9fe1cb';
+}
+function button(text, cls) {
+  const b = document.createElement('button');
+  b.textContent = text;
+  if (cls) b.className = cls;
+  return b;
+}
+
 function render(entries) {
-  $('list').innerHTML = '';
+  const list = $('list');
+  list.innerHTML = '';
+  if (!entries || !entries.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = '暂无记忆。用「保存全局」写全局层，或让 Agent 调用 memory_remember 写项目层。';
+    list.appendChild(empty);
+    return;
+  }
   for (const e of entries || []) {
     const li = document.createElement('li');
     const meta = document.createElement('div');
     meta.className = 'meta';
-    meta.textContent = `${e.type} · ${e.scope} · ${e.trust} · conf ${Number(e.confidence).toFixed(2)}${e.quarantined ? ' · quarantined' : ''}`;
+    const bits = [
+      label(TYPE, e.type, '未分类'),
+      scopeLabel(e.scope),
+      label(TRUST, e.trust, '未知来源'),
+      '置信度 ' + Number(e.confidence || 0).toFixed(2),
+    ];
+    const date = fmtDate(e.createdAt);
+    if (date) bits.push(date);
+    if (Array.isArray(e.history) && e.history.length) bits.push('已修改 ' + e.history.length + ' 次');
+    if (e.quarantined) bits.push('已隔离');
+    meta.textContent = bits.join(' · ');
+
     const body = document.createElement('div');
+    body.className = 'body';
     body.textContent = String(e.content || '');
+
+    const ops = document.createElement('div');
+    ops.className = 'ops';
+    const edit = button('编辑');
+    const remove = button('删除', 'danger');
+    edit.onclick = () => startEdit(li, e, body, ops);
+    remove.onclick = () => confirmRemove(e, ops);
+    ops.appendChild(edit);
+    ops.appendChild(remove);
+
     li.appendChild(meta);
     li.appendChild(body);
-    $('list').appendChild(li);
+    li.appendChild(ops);
+    list.appendChild(li);
   }
 }
+
+function startEdit(li, e, body, ops) {
+  const ta = document.createElement('textarea');
+  ta.rows = 3;
+  ta.value = String(e.content || '');
+  const save = button('保存');
+  const cancel = button('取消');
+  li.replaceChild(ta, body);
+  ops.innerHTML = '';
+  ops.appendChild(save);
+  ops.appendChild(cancel);
+  ta.focus();
+  save.onclick = async () => {
+    const result = await call('memory.update', { id: e.id, content: ta.value });
+    if (result && result.error) notice('保存失败：' + result.error, true);
+    else notice('已保存，原文已记入修改历史。');
+    await refresh();
+  };
+  cancel.onclick = () => { notice('已取消编辑。'); refresh(); };
+}
+
+function confirmRemove(e, ops) {
+  const yes = button('确认删除', 'danger');
+  const no = button('取消');
+  ops.innerHTML = '';
+  ops.appendChild(yes);
+  ops.appendChild(no);
+  yes.onclick = async () => {
+    const result = await call('memory.retire', { id: e.id, reason: '面板删除' });
+    if (result && result.error) notice('删除失败：' + result.error, true);
+    else notice('已移除；历史仍保留在 store.jsonl，可用「导出」找回。');
+    await refresh();
+  };
+  no.onclick = () => { notice('已取消删除。'); refresh(); };
+}
+
 async function refresh() {
   const status = await call('memory.status');
-  $('status').textContent = status.error
-    ? `error: ${status.error}`
-    : `${status.active}/${status.total} active · ${status.tier1Chars}/${status.budget} chars · ~${status.tier1Tokens} tokens · quarantined ${status.quarantined} · pending ${status.pending}`;
+  if (status && status.error) {
+    $('status').textContent = '状态读取失败：' + status.error;
+  } else {
+    $('status').textContent = '活跃 ' + status.active + '/' + status.total
+      + ' · ' + status.tier1Chars + '/' + status.budget + ' 字符'
+      + ' · 约 ' + status.tier1Tokens + ' token'
+      + ' · 隔离 ' + status.quarantined
+      + ' · 待办 ' + status.pending;
+  }
   const g = await call('memory.user.get');
   if (g && Array.isArray(g.userMemory)) $('global').value = g.userMemory.join('\n');
   const list = await call('memory.list');
-  render(list.entries || []);
+  if (list && list.error) notice('列表读取失败：' + list.error, true);
+  render(list && list.entries ? list.entries : []);
 }
+
 $('search').onclick = async () => {
-  const result = await call('memory.search', { query: $('q').value });
-  if (result.entries) render(result.entries);
-  else if (result.ids) refresh();
+  const query = $('q').value.trim();
+  if (!query) { await refresh(); return; }
+  const result = await call('memory.search', { query: query });
+  if (result && result.error) notice('搜索失败：' + result.error, true);
+  else {
+    render(result.entries || []);
+    notice('找到 ' + (result.entries ? result.entries.length : 0) + ' 条。');
+  }
 };
-$('rebuild').onclick = async () => { await call('memory.rebuild'); refresh(); };
+$('rebuild').onclick = async () => {
+  const result = await call('memory.rebuild');
+  notice(result && result.error ? '重建失败：' + result.error : '索引已重建。', Boolean(result && result.error));
+  await refresh();
+};
 $('saveGlobal').onclick = async () => {
-  await call('memory.user.set', { profile: '', userMemory: $('global').value.split('\n').map((s) => s.trim()).filter(Boolean) });
-  refresh();
+  const lines = $('global').value.split('\n').map((s) => s.trim()).filter(Boolean);
+  const result = await call('memory.user.set', { profile: '', userMemory: lines });
+  notice(result && result.error ? '保存失败：' + result.error : '全局记忆已保存。', Boolean(result && result.error));
+  await refresh();
 };
 $('export').onclick = async () => {
   const data = await call('memory.export');
+  if (data && data.error) { notice('导出失败：' + data.error, true); return; }
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url; a.download = 'pi-memory-export.json'; a.click();
+  a.href = url;
+  a.download = 'pi-memory-export.json';
+  a.click();
   URL.revokeObjectURL(url);
+  notice('已导出 JSON（含已移除条目的历史）。');
 };
 refresh();
 </script>

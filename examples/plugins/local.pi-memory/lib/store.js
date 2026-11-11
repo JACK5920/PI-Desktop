@@ -260,6 +260,30 @@ async function append(input, settings, context) {
   });
 }
 
+async function update(id, content, settings) {
+  return serialize(async () => {
+    if (typeof id !== 'string' || !id) {
+      throw Object.assign(new Error('id is required'), { code: 'INVALID_ARGUMENT' });
+    }
+    const text = typeof content === 'string' ? content.trim().slice(0, MAX_ENTRY) : '';
+    if (!text) throw Object.assign(new Error('content is required'), { code: 'INVALID_ARGUMENT' });
+    if (looksLikeSecret(text)) throw Object.assign(new Error('Refusing to store credential-like content'), { code: 'INVALID_ARGUMENT' });
+    const entries = await readAll();
+    const target = entries.find((e) => e.id === id && !e.supersededBy);
+    if (!target) throw Object.assign(new Error('memory not found'), { code: 'NOT_FOUND' });
+    // Keep the previous text so a manual edit stays auditable and recoverable.
+    target.history = Array.isArray(target.history) ? target.history : [];
+    target.history.push({ content: target.content, at: target.updatedAt || target.createdAt || Date.now() });
+    target.content = text;
+    target.key = normalize(text).slice(0, 120);
+    target.updatedAt = Date.now();
+    target.quarantined = looksLikeInstruction(text);
+    await writeAll(entries);
+    await syncProjections(entries, settings);
+    return { id, action: 'updated', history: target.history.length, quarantined: target.quarantined };
+  });
+}
+
 async function retire(id, reason, settings) {
   return serialize(async () => {
     if (typeof id !== 'string' || !id) throw Object.assign(new Error('id is required'), { code: 'INVALID_ARGUMENT' });
@@ -335,4 +359,4 @@ async function rebuild(settings) {
   return serialize(async () => syncProjections(await readAll(), settings));
 }
 
-module.exports = { readAll, append, retire, touch, status, exportAll, importAll, rebuild, markPending, pendingCount, isActive, buildTier1, BEGIN, END };
+module.exports = { readAll, append, update, retire, touch, status, exportAll, importAll, rebuild, markPending, pendingCount, isActive, buildTier1, BEGIN, END };

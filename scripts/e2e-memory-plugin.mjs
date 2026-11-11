@@ -235,6 +235,27 @@ try {
   const found = await panel.evaluate(`window.pluginBridge.invoke('memory.search', {query: "Electron injection"})`);
   check("panel memory.search finds the entry", JSON.stringify(found).includes(MARKER), JSON.stringify(found).slice(0, 200));
 
+  const EDITED = "E2E edited memory: manual edit keeps history";
+  const edited = await panel.evaluate(
+    `window.pluginBridge.invoke('memory.update', {id: 'm_e2e_1', content: ${JSON.stringify(EDITED)}})`,
+  );
+  check("panel memory.update accepted", edited?.action === "updated" && edited?.history === 1, JSON.stringify(edited).slice(0, 180));
+  const editedStore = readFileSync(storeFile, "utf8");
+  check("edit keeps previous text in history", editedStore.includes(MARKER) && editedStore.includes(EDITED), `bytes=${editedStore.length}`);
+  const afterEdit = readFileSync(appendPath, "utf8");
+  check("tier-1 refreshed after edit", afterEdit.includes(EDITED) && !afterEdit.includes(MARKER));
+
+  const retired = await panel.evaluate(
+    `window.pluginBridge.invoke('memory.retire', {id: 'm_e2e_1'})`,
+  );
+  check("panel memory.retire accepted", retired?.action === "retired", JSON.stringify(retired).slice(0, 160));
+  const listAfterRetire = await panel.evaluate(`window.pluginBridge.invoke('memory.list', {})`);
+  check("retired entry hidden from list", !JSON.stringify(listAfterRetire).includes("m_e2e_1"));
+  const exported = await panel.evaluate(`window.pluginBridge.invoke('memory.export', {})`);
+  check("retired entry still in export", JSON.stringify(exported).includes("m_e2e_1"), "history preserved for recovery");
+  const afterRetire = readFileSync(appendPath, "utf8");
+  check("tier-1 no longer contains retired memory", !afterRetire.includes(EDITED));
+
   const reload = await main.evaluate(`window.piDesktop.invoke('pi-desktop/plugin/reload', 'local.pi-memory')`);
   check("plugin hot reload", reload?.ok !== false);
 } catch (error) {

@@ -158,37 +158,37 @@
     "settings": [
       {
         "key": "tier1BudgetChars",
-        "title": "Tier-1 character budget",
+        "title": "常驻记忆字符预算",
         "type": "number",
         "default": 6000
       },
       {
         "key": "autoInject",
-        "title": "Inject tier-1 into APPEND_SYSTEM.md",
+        "title": "把常驻记忆注入 APPEND_SYSTEM.md",
         "type": "boolean",
         "default": true
       },
       {
         "key": "progressDecayDays",
-        "title": "Progress half-life (days)",
+        "title": "进度类记忆半衰期（天）",
         "type": "number",
         "default": 7
       },
       {
         "key": "contextDecayDays",
-        "title": "Context half-life (days)",
+        "title": "上下文类记忆半衰期（天）",
         "type": "number",
         "default": 30
       },
       {
         "key": "profile",
-        "title": "Global profile (read-only brief)",
+        "title": "全局画像（只读简介）",
         "type": "string",
         "default": ""
       },
       {
         "key": "userMemory",
-        "title": "Global user memory (one fact per line)",
+        "title": "全局用户记忆（一行一条）",
         "type": "json",
         "default": []
       }

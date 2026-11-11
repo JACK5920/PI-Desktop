@@ -122,7 +122,7 @@ async function onUnload() {
 async function onPanelInvoke(channel, payload) {
   const input = payload && typeof payload === 'object' ? payload : {};
   switch (channel) {
-    case 'memory.list': return { entries: (await store.readAll()).slice(-200).reverse() };
+    case 'memory.list': return { entries: (await store.readAll()).filter((e) => !e.supersededBy).slice(-200).reverse() };
     case 'memory.search': {
       const found = await recall.search({ query: String(input.query || ''), limit: 20 }, settings, {});
       const all = await store.readAll();
@@ -138,6 +138,7 @@ async function onPanelInvoke(channel, payload) {
       await store.rebuild(settings);
       return { ok: true };
     }
+    case 'memory.update': return store.update(input.id, input.content, settings);
     case 'memory.retire': return store.retire(input.id, 'panel', settings);
     case 'memory.rebuild': return { tier1: await store.rebuild(settings) };
     case 'memory.export': return store.exportAll();
