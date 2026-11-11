@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="pi-plugin-chrome" content="v2" />
+<title>Memory</title>
+<style>
+body { font: 13px/1.6 system-ui, sans-serif; padding: calc(var(--pi-plugin-titlebar-height, 46px) + 16px) 16px 16px; color: #e6e6e6; background: #1b1d21; }
+h1 { font-size: 15px; font-weight: 500; margin: 0 0 12px; }
+button, input { font: inherit; background: #26292f; color: #e6e6e6; border: 1px solid #3a3e46; border-radius: 6px; padding: 6px 10px; }
+button { cursor: pointer; }
+.row { display: flex; gap: 8px; margin-bottom: 12px; }
+.row input { flex: 1; }
+ul { list-style: none; padding: 0; margin: 0; }
+li { border-bottom: 1px solid #2e3239; padding: 8px 0; }
+.meta { color: #9aa0aa; font-size: 12px; }
+#status { color: #9aa0aa; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<h1>Memory</h1>
+<div id="status">loading…</div>
+<div class="row">
+  <input id="q" placeholder="Search memory" />
+  <button id="search">Search</button>
+  <button id="rebuild">Rebuild</button>
+  <button id="export">Export</button>
+</div>
+<div class="row">
+  <textarea id="global" rows="3" placeholder="Global memory, one fact per line" style="flex:1"></textarea>
+  <button id="saveGlobal">Save global</button>
+</div>
+<ul id="list"></ul>
+<script>
+const bridge = window.pluginBridge;
+const $ = (id) => document.getElementById(id);
+async function call(channel, payload) {
+  try { return await bridge.invoke(channel, payload || {}); }
+  catch (err) { return { error: String((err && err.message) || err) }; }
+}
+function render(entries) {
+  $('list').innerHTML = '';
+  for (const e of entries || []) {
+    const li = document.createElement('li');
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = `${e.type} · ${e.scope} · ${e.trust} · conf ${Number(e.confidence).toFixed(2)}${e.quarantined ? ' · quarantined' : ''}`;
+    const body = document.createElement('div');
+    body.textContent = String(e.content || '');
+    li.appendChild(meta);
+    li.appendChild(body);
+    $('list').appendChild(li);
+  }
+}
+async function refresh() {
+  const status = await call('memory.status');
+  $('status').textContent = status.error
+    ? `error: ${status.error}`
+    : `${status.active}/${status.total} active · ${status.tier1Chars}/${status.budget} chars · ~${status.tier1Tokens} tokens · quarantined ${status.quarantined} · pending ${status.pending}`;
+  const g = await call('memory.user.get');
+  if (g && Array.isArray(g.userMemory)) $('global').value = g.userMemory.join('\n');
+  const list = await call('memory.list');
+  render(list.entries || []);
+}
+$('search').onclick = async () => {
+  const result = await call('memory.search', { query: $('q').value });
+  if (result.entries) render(result.entries);
+  else if (result.ids) refresh();
+};
+$('rebuild').onclick = async () => { await call('memory.rebuild'); refresh(); };
+$('saveGlobal').onclick = async () => {
+  await call('memory.user.set', { profile: '', userMemory: $('global').value.split('\n').map((s) => s.trim()).filter(Boolean) });
+  refresh();
+};
+$('export').onclick = async () => {
+  const data = await call('memory.export');
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'pi-memory-export.json'; a.click();
+  URL.revokeObjectURL(url);
+};
+refresh();
+</script>
+</body>
+</html>
