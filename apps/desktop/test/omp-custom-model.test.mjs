@@ -128,6 +128,59 @@ test("one service saves every chosen model with limits, thinking map and app-sid
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("custom xAI endpoints declare OMP prompt-cache session headers without affecting other providers", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omp-custom-model-xai-header-"));
+  const { store } = secretStore();
+  try {
+    const xai = await saveOmpCustomModel(root, {
+      providerName: "xAI custom endpoint", baseUrl: "https://api.x.ai/v1", api: "openai-completions", auth: "none",
+      models: [{ id: "grok-custom", contextWindow: 128000, maxTokens: 8192, supportsReasoningEffort: true }],
+    }, store);
+    const other = await saveOmpCustomModel(root, {
+      providerName: "Other OpenAI-compatible endpoint", baseUrl: "https://gw.example.test/v1", api: "openai-completions", auth: "none",
+      models: [{ id: "other-model", contextWindow: 128000, maxTokens: 8192, supportsReasoningEffort: true }],
+    }, store);
+    const providers = JSON.parse(await readFile(join(root, "models.json"), "utf8")).providers;
+    const xaiModel = providers[ompCustomModelProviderId(xai.id)].models[0];
+    const otherModel = providers[ompCustomModelProviderId(other.id)].models[0];
+    assert.equal(xaiModel.compat.promptCacheSessionHeader, "x-grok-conv-id");
+    assert.equal(xaiModel.compat.supportsReasoningEffort, true, "xAI header must not replace existing compatibility fields");
+    assert.equal(otherModel.compat.promptCacheSessionHeader, undefined);
+    assert.equal(otherModel.compat.supportsReasoningEffort, true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("existing managed xAI endpoint profiles acquire the native session header before OMP launch", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omp-custom-model-xai-migration-"));
+  const { store } = secretStore();
+  try {
+    await writeFile(join(root, "pi-custom-models.json"), JSON.stringify({ version: 3, providers: [
+      { id: "saved-xai", providerName: "Saved xAI", baseUrl: "https://api.x.ai/v1", api: "openai-responses", auth: "none", models: [
+        { id: "grok-existing", contextWindow: 128000, maxTokens: 8192, thinkingLevels: ["low", "high"] },
+      ] },
+      { id: "saved-other", providerName: "Other", baseUrl: "https://gateway.example.test/v1", api: "openai-completions", auth: "none", models: [
+        { id: "other-existing", contextWindow: 128000, maxTokens: 8192, thinkingLevels: ["low"] },
+      ] },
+    ] }));
+    await writeFile(join(root, "models.json"), JSON.stringify({ providers: {
+      "pi_custom_saved-xai": { baseUrl: "https://api.x.ai/v1", api: "openai-responses", models: [{ id: "grok-existing", compat: { supportsReasoningEffort: true } }] },
+      "pi_custom_saved-other": { baseUrl: "https://gateway.example.test/v1", api: "openai-completions", models: [{ id: "other-existing" }] },
+      untouched: { baseUrl: "https://api.x.ai/v1", api: "openai-completions", models: [{ id: "catalog-owned" }] },
+    } }));
+
+    assert.deepEqual(await readOmpCustomModelKeys(root, async () => null), {});
+    const providers = JSON.parse(await readFile(join(root, "models.json"), "utf8")).providers;
+    assert.equal(providers[ompCustomModelProviderId("saved-xai")].models[0].compat.promptCacheSessionHeader, "x-grok-conv-id");
+    assert.equal(providers[ompCustomModelProviderId("saved-xai")].models[0].compat.supportsReasoningEffort, true);
+    assert.equal(providers[ompCustomModelProviderId("saved-other")].models[0].compat, undefined);
+    assert.equal(providers.untouched.models[0].compat, undefined, "catalog-owned and untracked model rows stay unchanged");
+
+    const migratedCatalog = await readFile(join(root, "models.json"), "utf8");
+    await readOmpCustomModelKeys(root, async () => null);
+    assert.equal(await readFile(join(root, "models.json"), "utf8"), migratedCatalog, "migration is safe to invoke repeatedly");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("custom OMP model rejects remote HTTP endpoints and corrupt profile is not overwritten", async () => {
   const root = await mkdtemp(join(tmpdir(), "omp-custom-model-invalid-"));
   const { secrets, store } = secretStore();

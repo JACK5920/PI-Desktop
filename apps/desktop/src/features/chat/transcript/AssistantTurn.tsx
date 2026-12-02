@@ -246,7 +246,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const session = useAppStore((s) => s.sessions.find((item) => item.id === paneSessionId));
   const canEditMessages = sessionAllows(session ?? (paneSessionId.startsWith("remote:") ? { id: paneSessionId } : undefined), "canEditMessages");
   const summary = getAssistantTurnSummary(entry);
-  const { actionMessage, metaMessage, latestUsageMessage, usage, responseDurationMs, responseOutputTokens } = summary;
+  const { actionMessage, metaMessage, latestUsageMessage, usage, responseDurationMs, thinkingDurationMs, responseOutputTokens } = summary;
   const tools = summary.tools;
   // New replies carry their own provenance; rows written before the engine was
   // recorded fall back to the pinned session engine, the best evidence they have.
@@ -330,6 +330,7 @@ export const AssistantTurn = memo(function AssistantTurn({
             responseModelId={responseModelId}
             usage={usage}
             responseDurationMs={responseDurationMs}
+            thinkingDurationMs={thinkingDurationMs}
             responseOutputTokens={responseOutputTokens}
             responseOutputEstimated={summary.responseOutputEstimated}
           />

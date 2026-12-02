@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 
-// Canonical RpcCommand union verified against the isolated OMP 19.2.0 binary
-// and upstream docs/rpc.md. Keep this list synchronized with the tested engine;
+// Canonical RpcCommand union verified against OMP 19.4.1 docs/rpc.md and
+// exercised through the isolated binary. Keep this list synchronized with the engine;
 // new upstream commands must be implemented, deliberately handled internally,
 // or explicitly rejected with a documented reason before accepting an update.
 // Keep this list synchronized when the managed OMP release changes; a new
@@ -23,12 +23,17 @@ const UPSTREAM_RPC_COMMANDS = [
   "set_event_filter", "set_fast_mode", "set_follow_up_mode", "set_host_tools", "set_host_uri_schemes",
   "set_interrupt_mode", "set_label", "set_model", "set_session_name", "set_slow_mode", "set_steering_mode",
   "set_subagent_subscription", "set_thinking_level", "set_todos", "steer", "steer_subagent", "switch_session",
+  "clear_context",
 ];
 
 // navigate_tree is issued only by the controlled native-history adapter after
 // validating the selected OMP tree node; it must not be exposed as arbitrary
 // renderer IPC because that could desynchronize the PI transcript mirror.
 const INTERNAL_COMMANDS = ["navigate_tree", "negotiate_protocol", "set_host_tools", "set_host_uri_schemes"];
+// In-place clearing needs a destructive-action affordance and an atomic native
+// OMP-to-PI transcript reset. Until that contract exists, keep it out of the
+// renderer RPC allowlist and account for the limitation explicitly.
+const UNSUPPORTED_COMMANDS = ["clear_context"];
 
 test("OMP RPC command parity accounts for every command in the pinned upstream release", async () => {
   const ipc = await readFile(new URL("../electron/main/ipc/register.ts", import.meta.url), "utf8");
@@ -49,12 +54,12 @@ test("OMP RPC command parity accounts for every command in the pinned upstream r
   const allowed = readSet(ipc.slice(allowStart, allowEnd));
   const upstream = new Set(UPSTREAM_RPC_COMMANDS);
 
-  assert.equal(UPSTREAM_RPC_COMMANDS.length, 77, "OMP 19.2.0 command manifest changed unexpectedly");
+  assert.equal(UPSTREAM_RPC_COMMANDS.length, 78, "OMP 19.4.1 command manifest changed unexpectedly");
   assert.equal(upstream.size, UPSTREAM_RPC_COMMANDS.length, "manifest must not contain duplicate commands");
   assert.deepEqual(
     [...upstream].filter((command) => !allowed.has(command)).sort(),
-    [...INTERNAL_COMMANDS].sort(),
-    "every non-internal upstream command must be available through the desktop RPC adapter",
+    [...INTERNAL_COMMANDS, ...UNSUPPORTED_COMMANDS].sort(),
+    "every non-internal upstream command must be available, internal, or explicitly unsupported",
   );
   assert.deepEqual(
     [...allowed].filter((command) => !upstream.has(command)),
@@ -62,6 +67,9 @@ test("OMP RPC command parity accounts for every command in the pinned upstream r
     "desktop RPC allowlist must not drift beyond OMP's native protocol",
   );
   assert.ok([...management].every((command) => allowed.has(command)));
+  assert.ok(UNSUPPORTED_COMMANDS.every((command) => upstream.has(command) && !allowed.has(command)));
+  const parityDoc = await readFile(new URL("../../../docs/spec/03-runtime/23-omp-rpc-gui-parity.md", import.meta.url), "utf8");
+  assert.match(parityDoc, /`clear_context`[\s\S]*explicitly unsupported/i);
   assert.deepEqual(
     [...management].filter((command) => !["get_state", "get_available_models", "get_model_picker", "get_available_thinking_levels", "get_login_providers", "get_logout_accounts", "login", "logout", "set_model"].includes(command)),
     [],

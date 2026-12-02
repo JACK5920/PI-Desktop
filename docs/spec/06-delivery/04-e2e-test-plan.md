@@ -20938,25 +20938,35 @@ permission-request UI below has isolated fixture automation.
   `apps/desktop/test/active-turn-surface.test.mjs`, and Desktop TypeScript
   check.
 
-### E2E-OMP-19.2-rpc-gui-parity
+### E2E-OMP-19.4.1-rpc-gui-parity
 
-- **Preconditions:** OMP 19.2.0 executable with a temporary profile, synthetic
+- **Preconditions:** OMP 19.4.1 executable with a temporary profile, synthetic
   model catalog and temporary session directories. No real account, external
   provider request, model generation or user transcript.
-- **Steps:** Negotiate RPC v2; read state and the command catalog; query a
+- **Steps:** Negotiate RPC v2; read state and the command catalog; load the
+  managed `toolInterceptor` overlay with direct and path-scoped rules; map
+  thinking block durations from live and restored OMP transcripts; serialize
+  a custom `api.x.ai` model and a non-xAI control model; query a
   configured `@role`; apply its role and `auto` effort; inspect empty-queue
   abort/delivery and empty-session resume responses. Feed retry-fallback,
   agent-loop-error and subagent waiting/retry/model progress fixtures through
   the production adapters and presentation models.
-- **Expected:** The native picker returns and applies the configured role;
-  post-selection capability-refresh failure does not report the model switch as
-  rejected; native no-op/error outcomes remain visible; agent-loop failure is
-  distinct from provider failure; subagent waiting/retry/fallback metadata is
-  shown only when supplied. No external model request occurs.
+- **Expected:** OMP accepts the validated profile overlay; `x-grok-conv-id` is
+  set only for the custom xAI endpoint; the GUI reports OMP reasoning time
+  separately from the overall reply duration and restores it from native
+  history. Other provider settings remain unchanged. The native picker returns
+  and applies the configured role; post-selection capability-refresh failure
+  does not report the model switch as rejected; native no-op/error outcomes
+  remain visible; agent-loop failure is distinct from provider failure;
+  subagent waiting/retry/fallback metadata is shown only when supplied. The new
+  `clear_context` command is explicitly unsupported and absent from the renderer
+  RPC allowlist until transcript-reset synchronization and a destructive-action
+  confirmation are implemented. No external model request occurs.
 - **Automated coverage:** `omp-rpc-command-parity.test.mjs`,
   `omp-rpc-frame-parity.test.mjs`, `omp-rpc-native-integration.test.mjs`,
   `omp-thinking-level-refresh.test.mjs`, `omp-session-controls.test.mjs`,
-  `omp-subagent-progress.test.mjs`, and `omp-subagent-turn-group.test.mjs`.
+  `omp-subagent-progress.test.mjs`, `omp-subagent-turn-group.test.mjs`,
+  `omp-profile-settings.test.mjs`, and `omp-custom-model.test.mjs`.
 - **Specs:** `03-runtime/23-omp-rpc-gui-parity.md` and
   `03-runtime/08-error-codes.md`.
 

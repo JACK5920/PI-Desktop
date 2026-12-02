@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api } from "../../lib/api";
+import { api, type OmpToolInterceptorRule } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
-import { Button } from "../ui";
+import { Button, Field, Textarea } from "../ui";
 import { SettingsMenuSelect } from "./SettingsMenuSelect";
 import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
 
@@ -10,6 +10,8 @@ type WorktreeExitPolicy = "keep" | "ask" | "remove" | "force";
 type ProfileSettings = {
   defaultThinkingLevel: string | null;
   worktreeOnExit: WorktreeExitPolicy | null;
+  toolInterceptorEnabled: boolean | null;
+  toolInterceptorRules: OmpToolInterceptorRule[] | null;
   configPath: string;
 };
 
@@ -27,11 +29,15 @@ export function OmpProfileSettings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [forceConfirmationPending, setForceConfirmationPending] = useState(false);
+  const [toolInterceptorRulesDraft, setToolInterceptorRulesDraft] = useState("[]");
+  const [toolInterceptorRulesError, setToolInterceptorRulesError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      setProfile(await api.getOmpProfileSettings());
+      const next = await api.getOmpProfileSettings();
+      setProfile(next);
+      setToolInterceptorRulesDraft(JSON.stringify(next.toolInterceptorRules ?? [], null, 2));
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : String(cause), { variant: "error" });
     } finally {
@@ -41,11 +47,19 @@ export function OmpProfileSettings() {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  const saveSettings = async (patch: { defaultThinkingLevel?: string | null; worktreeOnExit?: WorktreeExitPolicy | null }) => {
+  const saveSettings = async (patch: {
+    defaultThinkingLevel?: string | null;
+    worktreeOnExit?: WorktreeExitPolicy | null;
+    toolInterceptorEnabled?: boolean | null;
+    toolInterceptorRules?: OmpToolInterceptorRule[] | null;
+  }) => {
     setSaving(true);
     try {
       const result = await api.setOmpProfileSettings(patch);
       setProfile(result);
+      if (Object.hasOwn(patch, "toolInterceptorRules")) {
+        setToolInterceptorRulesDraft(JSON.stringify(result.toolInterceptorRules ?? [], null, 2));
+      }
       showToast(t("settings.omp.profileSaved"), { variant: "success" });
       return true;
     } catch (cause) {
@@ -79,6 +93,26 @@ export function OmpProfileSettings() {
     if (await saveSettings({ worktreeOnExit: "force" })) setForceConfirmationPending(false);
   };
 
+  const saveToolInterceptorRules = async () => {
+    setToolInterceptorRulesError(null);
+    let parsed: unknown;
+    try { parsed = JSON.parse(toolInterceptorRulesDraft); }
+    catch {
+      setToolInterceptorRulesError(t("settings.omp.profileToolInterceptorInvalid"));
+      return;
+    }
+    if (!Array.isArray(parsed)) {
+      setToolInterceptorRulesError(t("settings.omp.profileToolInterceptorInvalid"));
+      return;
+    }
+    await saveSettings({ toolInterceptorRules: parsed as OmpToolInterceptorRule[] });
+  };
+
+  const restoreToolInterceptorRules = async () => {
+    setToolInterceptorRulesError(null);
+    await saveSettings({ toolInterceptorRules: null });
+  };
+
   const openProfileConfig = async () => {
     if (!profile?.configPath) return;
     try { await api.fsReveal(profile.configPath); }
@@ -96,12 +130,20 @@ export function OmpProfileSettings() {
     { id: "remove", label: t("settings.omp.profileWorktreeRemove") },
     { id: "force", label: t("settings.omp.profileWorktreeForce") },
   ];
+  const toolInterceptorOptions = [
+    { id: "engine", label: t("settings.omp.profileEngineDefault") },
+    { id: "enabled", label: t("settings.omp.profileToolInterceptorEnabled") },
+    { id: "disabled", label: t("settings.omp.profileToolInterceptorDisabled") },
+  ];
+  const toolInterceptorValue = profile?.toolInterceptorEnabled === true
+    ? "enabled"
+    : profile?.toolInterceptorEnabled === false ? "disabled" : "engine";
 
-  return <SettingsCard
-    title={t("settings.omp.profileTitle")}
-    description={t("settings.omp.profileDescription")}
-    className="settings-stack"
-  >
+  return <div className="settings-stack">
+    <SettingsCard
+      title={t("settings.omp.profileTitle")}
+      description={t("settings.omp.profileDescription")}
+    >
     <SettingsRow
       title={t("settings.omp.profileThinkingTitle")}
       description={t("settings.omp.profileThinkingDescription")}
@@ -152,5 +194,59 @@ export function OmpProfileSettings() {
         {t("settings.omp.profileOpenConfig")}
       </Button>
     </SettingsRow>
-  </SettingsCard>;
+    </SettingsCard>
+    <SettingsCard
+      title={t("settings.omp.profileToolInterceptorTitle")}
+      description={t("settings.omp.profileToolInterceptorDescription")}
+    >
+      <SettingsRow
+        title={t("settings.omp.profileToolInterceptorEnabledTitle")}
+        detail={profile ? t("settings.omp.profileAppliesToNewSessions") : undefined}
+      >
+        <SettingsMenuSelect
+          value={toolInterceptorValue}
+          options={toolInterceptorOptions}
+          label={t("settings.omp.profileToolInterceptorEnabledTitle")}
+          disabled={loading || saving}
+          busy={saving}
+          onChange={(value) => {
+            const enabled = value === "engine" ? null : value === "enabled";
+            void saveSettings({ toolInterceptorEnabled: enabled });
+          }}
+        />
+      </SettingsRow>
+      <div className="settings-omp-tool-interceptor-editor">
+        <Field
+          label={t("settings.omp.profileToolInterceptorRulesTitle")}
+          hint={t("settings.omp.profileToolInterceptorRulesDescription")}
+        >
+          <Textarea
+            className="settings-omp-tool-interceptor-json"
+            value={toolInterceptorRulesDraft}
+            rows={10}
+            disabled={loading || saving}
+            aria-invalid={Boolean(toolInterceptorRulesError)}
+            aria-describedby={toolInterceptorRulesError ? "omp-tool-interceptor-error" : undefined}
+            onChange={(event) => {
+              setToolInterceptorRulesDraft(event.currentTarget.value);
+              if (toolInterceptorRulesError) setToolInterceptorRulesError(null);
+            }}
+          />
+        </Field>
+        {toolInterceptorRulesError ? (
+          <p className="settings-error-text" role="alert" id="omp-tool-interceptor-error">
+            {toolInterceptorRulesError}
+          </p>
+        ) : null}
+        <div className="settings-agent-engine-actions">
+          <Button type="button" variant="primary" disabled={loading || saving} onClick={() => void saveToolInterceptorRules()}>
+            {t("settings.omp.profileToolInterceptorSave")}
+          </Button>
+          <Button type="button" variant="secondary" disabled={loading || saving || !profile || profile.toolInterceptorRules === null} onClick={() => void restoreToolInterceptorRules()}>
+            {t("settings.omp.profileToolInterceptorReset")}
+          </Button>
+        </div>
+      </div>
+    </SettingsCard>
+  </div>;
 }

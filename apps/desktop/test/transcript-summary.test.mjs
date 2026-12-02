@@ -83,6 +83,14 @@ test("signed Responses blocks move only commentary into progress and do not dupl
   assert.equal(row.content, raw);
 });
 
+test("assistant turn summaries aggregate native thinking duration independently from response duration", () => {
+  const first = message("first", "", { thinking: "Check", thinkingDurationMs: 1250, responseDurationMs: 4100 });
+  const final = message("final", "Answer", { thinking: "Verify", thinkingDurationMs: 750, responseDurationMs: 1900 });
+  const summary = getAssistantTurnSummary(entry([first, final]));
+  assert.equal(summary.thinkingDurationMs, 2000);
+  assert.equal(summary.responseDurationMs, 6000);
+});
+
 test("tail text updates do not read historical assistant content", () => {
   let reads = 0;
   const old = Array.from({ length: 1024 }, (_, index) => ({

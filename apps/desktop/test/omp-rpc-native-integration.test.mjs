@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import ts from "typescript";
 import { normalizeOmpTranscriptSnapshot, persistOmpForkTranscriptSnapshots } from "../src/lib/omp-transcript-sync.mjs";
 import { hasOmpTodoSnapshot, mergeOmpTodoMetadata } from "../src/components/omp-todo-edit.mjs";
+import { writeOmpProfileSettings } from "../electron/main/omp/profile-settings.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -368,6 +369,29 @@ test("OMP assistant snapshots feed the reply footer with model, usage, timing an
   assert.equal(message.modelStreamDurationMs, 161);
 });
 
+test("OMP thinking block durations survive live mapping without replacing reply duration", async () => {
+  const { ompMessageToUiMessage } = await loadOmpEventAdapter();
+  const message = ompMessageToUiMessage({
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: "Inspecting the request.", duration: 1420.8 },
+      { type: "thinking", thinking: "Checking the result.", duration: 780.4 },
+      { type: "text", text: "Done." },
+    ],
+    duration: 5044.9,
+  }, "omp:run:thinking-duration", "complete");
+
+  assert.equal(message.thinking, "Inspecting the request.Checking the result.");
+  assert.equal(message.thinkingDurationMs, 2201);
+  assert.equal(message.responseDurationMs, 5044);
+
+  const withoutNativeTiming = ompMessageToUiMessage({
+    role: "assistant",
+    content: [{ type: "thinking", thinking: "No duration supplied.", duration: -1 }],
+  }, "omp:run:no-thinking-duration", "complete");
+  assert.equal(withoutNativeTiming.thinkingDurationMs, undefined);
+});
+
 test("OMP usage that cannot be trusted is dropped instead of rendered as zero", async () => {
   const { ompMessageToUiMessage } = await loadOmpEventAdapter();
   const message = ompMessageToUiMessage({
@@ -397,6 +421,7 @@ test("OMP branch snapshots map complete user, assistant, image and tool history 
   assert.deepEqual(snapshot.messages[0].inlineContent.map((block) => block.type), ["text", "image"]);
   assert.equal(snapshot.messages[0].inlineContent[0].text, "inspect this");
   assert.equal(snapshot.messages[1].thinking, "checking");
+  assert.equal(snapshot.messages[1].thinkingDurationMs, undefined);
   assert.equal(snapshot.messages[2].toolName, "read");
   assert.deepEqual(snapshot.messages[2].toolArgs, { path: "a.txt" });
   assert.equal(snapshot.messages[2].toolResult, "file contents");
@@ -404,6 +429,19 @@ test("OMP branch snapshots map complete user, assistant, image and tool history 
   assert.equal(normalizeOmpTranscriptSnapshot([{ role: "system", content: "unsupported" }]).ok, false);
   assert.equal(normalizeOmpTranscriptSnapshot([{ role: "assistant", content: [{ type: "toolCall", id: "dangling", name: "read" }] }]).reason, "unmatched_tool_call");
   assert.equal(normalizeOmpTranscriptSnapshot([{ role: "user", content: [{ type: "image", mimeType: "image/svg+xml", data: "PHN2Zz4=" }] }]).reason, "unsupported_image");
+});
+
+test("OMP restored transcript preserves native thinking-block durations", () => {
+  const snapshot = normalizeOmpTranscriptSnapshot([
+    { role: "assistant", content: [
+      { type: "thinking", thinking: "First", duration: 425.7 },
+      { type: "thinking", thinking: "Second", duration: 574.6 },
+      { type: "text", text: "Answer" },
+    ], duration: 2500 },
+  ]);
+  assert.equal(snapshot.ok, true);
+  assert.equal(snapshot.messages[0].thinking, "FirstSecond");
+  assert.equal(snapshot.messages[0].thinkingDurationMs, 1000);
 });
 
 test("OMP restored Bash tool rows retain only the structured fork outcome needed by the GUI", () => {
@@ -842,6 +880,47 @@ test("native OMP exposes command catalog, BTW history and subagent snapshots in 
     assert.equal(hasOmpTodoSnapshot(todoTree.data?.tree, todoTree.data?.leafId, todoFixture), true);
     await assert.rejects(runtime.command("native-capability-smoke", "live_connect", { sdpOffer: "" }), /live_connect requires a non-empty sdpOffer/i);
   } finally { await runtime.stopAll(); await rm(rootDir, { recursive: true, force: true }); }
+});
+
+test("native OMP 19.4.1 accepts the validated managed tool-interceptor profile overlay", async (t) => {
+  const binary = process.env.PI_OMP_BINARY;
+  if (!binary) { t.skip("Set PI_OMP_BINARY to validate the OMP 19.4.1 profile overlay."); return; }
+  const { stdout } = await new Promise((resolve, reject) => {
+    import("node:child_process").then(({ execFile }) => execFile(binary, ["--version"], { windowsHide: true }, (error, out) => error ? reject(error) : resolve({ stdout: out })));
+  });
+  if (!isOmpVersionAtLeast(stdout, "19.4.1")) {
+    t.skip("Path-scoped toolInterceptor profile validation is verified against OMP 19.4.1 or newer.");
+    return;
+  }
+
+  const OmpRpcRuntime = await loadOmpRpcRuntime();
+  const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-1941-interceptor-overlay-"));
+  const profileDir = join(rootDir, "runtime", "profile");
+  await mkdir(profileDir, { recursive: true });
+  await writeFile(join(profileDir, "models.json"), JSON.stringify({ providers: {
+    pi_interceptor_test: {
+      baseUrl: "http://127.0.0.1:1/v1", api: "openai-completions", apiKey: "isolated-interceptor-key",
+      models: [{ id: "interceptor-model", name: "Interceptor profile smoke", contextWindow: 32000, maxTokens: 4096, input: ["text"], reasoning: false }],
+    },
+  } }));
+  await writeFile(join(profileDir, "pi-selected-model.json"), JSON.stringify({ provider: "pi_interceptor_test", modelId: "interceptor-model" }));
+  await writeOmpProfileSettings(profileDir, {
+    toolInterceptorEnabled: true,
+    toolInterceptorRules: [
+      { tools: ["mcp__deploy_*"], pattern: "production", message: "Check the deployment ticket." },
+      { path: rootDir, rules: [{ tools: ["bash"], pattern: "read-only-probe", message: "Use the dedicated read tool." }] },
+    ],
+  });
+
+  const runtime = new OmpRpcRuntime({ rootDir, manager: { getExecutablePath: async () => binary }, emit() {} });
+  try {
+    await runtime.attach({ sessionId: "tool-interceptor-overlay-smoke", cwd: rootDir }, { includeMessages: false });
+    const state = await runtime.command("tool-interceptor-overlay-smoke", "get_state");
+    assert.equal(typeof state.data?.sessionId, "string", "OMP must load the profile and complete RPC state read without a config rejection");
+  } finally {
+    await runtime.stopAll();
+    await removeTestDirectoryWithRetries(rootDir);
+  }
 });
 
 test("native OMP 18.20.2+ supports per-session cache warming controls", async (t) => {

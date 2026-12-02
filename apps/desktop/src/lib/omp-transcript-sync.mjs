@@ -88,6 +88,8 @@ export function normalizeOmpTranscriptSnapshot(value) {
     if (!blocks) return { ok: false, reason: "unsupported_content", messages: [] };
     let content = "";
     let thinking = "";
+    let thinkingDurationTotal = 0;
+    let hasThinkingDuration = false;
     const inlineImages = [];
     const inlineContent = [];
     for (const block of blocks) {
@@ -95,7 +97,13 @@ export function normalizeOmpTranscriptSnapshot(value) {
         content += block.text;
         inlineContent.push({ type: "text", text: block.text });
       }
-      else if (block?.type === "thinking" && typeof block.thinking === "string" && message.role === "assistant") thinking += block.thinking;
+      else if (block?.type === "thinking" && message.role === "assistant") {
+        if (typeof block.thinking === "string") thinking += block.thinking;
+        if (typeof block.duration === "number" && Number.isFinite(block.duration) && block.duration >= 0) {
+          thinkingDurationTotal += block.duration;
+          hasThinkingDuration = true;
+        }
+      }
       else if (block?.type === "image" && (message.role === "user" || message.role === "assistant")) {
         const image = imageData(block, budget);
         if (!image) return { ok: false, reason: "unsupported_image", messages: [] };
@@ -138,6 +146,7 @@ export function normalizeOmpTranscriptSnapshot(value) {
       role: message.role,
       content,
       ...(thinking ? { thinking } : {}),
+      ...(hasThinkingDuration ? { thinkingDurationMs: Math.floor(thinkingDurationTotal) } : {}),
       ...(inlineImages.length ? { inlineImages } : {}),
       ...(inlineImages.length ? { inlineContent } : {}),
       createdAt: timestamp,

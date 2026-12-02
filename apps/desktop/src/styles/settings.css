@@ -1481,6 +1481,22 @@
 .omp-model-settings-check input { accent-color: var(--ds-accent); }
 .omp-model-settings-note { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--ds-tile); color: var(--ds-text-tertiary); font-size: var(--text-xs); line-height: var(--leading-compact); }
 .settings-error-text { margin: 0; color: var(--ds-error); font-size: var(--text-xs-plus); }
+
+.settings-omp-tool-interceptor-editor {
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px 16px;
+}
+
+.settings-omp-tool-interceptor-json {
+  width: 100%;
+  min-height: 220px;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs-plus);
+  line-height: 1.55;
+  tab-size: 2;
+}
 /* Hidden models are dimmed instead of carrying a redundant status pill on
  * every row; the checkbox already states the truth. */
 .settings-omp-model-row:not(.is-shown) .settings-omp-model-name { color: var(--ds-text-secondary); }

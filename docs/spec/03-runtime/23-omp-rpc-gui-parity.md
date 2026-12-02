@@ -6,7 +6,7 @@
 
 ## Version and authority
 
-- The current parity baseline is OMP **19.2.0**, verified with the isolated
+- The current parity baseline is OMP **19.4.1**, verified with the isolated
   executable used by `omp-rpc-native-integration.test.mjs`.
 - The runtime negotiates the public RPC v2 protocol when offered. The pinned
   command and outbound-frame manifests in the desktop tests are the executable
@@ -14,11 +14,11 @@
   isolated native binary.
 - A compatibility test does not activate or replace the user's managed engine.
   At this verification, the development profile's active engine remains
-  independent of the isolated 19.2.0 test binary.
+  independent of the isolated 19.4.1 test binary.
 - No real account, credentials, provider request, model generation, or user
   session is part of the acceptance tests.
 
-## GUI equivalents for the 19.2.0 additions
+## GUI equivalents for the 19.4.1 additions
 
 | Native capability | Desktop surface | Contract and regression coverage |
 | --- | --- | --- |
@@ -29,10 +29,15 @@
 | Agent-loop failure metadata | The transcript marks an OMP `errorFromAgentLoop` completion as a non-retriable agent-loop error, distinct from a provider transport/request failure. | `omp-rpc-native-integration.test.mjs`. |
 | Subagent wait/retry/model metadata | Main conversation cards and the details panel distinguish waiting, retry delay/failure, resolved model, and fallback-model use when OMP supplies those progress fields. | `omp-subagent-progress.test.mjs`, `omp-subagent-turn-group.test.mjs`, `omp-subagent-roster.test.mjs`. |
 | Configuration/advisor status events | Session-scoped status area signals that configuration warnings changed and shows advisor cost/yield notices; the current RPC event has no warning payload, so it does not claim to render individual warning details. Raw provider or workspace data is not persisted by this projection. | `omp-rpc-native-integration.test.mjs`; `omp-extension-state.test.mjs`. |
+| Thinking-block duration | OMP reasoning block durations are accumulated per assistant message and turn, then shown as a localized “Thought for …” transcript badge. Reply duration remains separate; no duration is inferred when OMP omits it. | `omp-rpc-native-integration.test.mjs`; `omp-transcript-sync` coverage; `transcript-summary.test.mjs`. |
+| `toolInterceptor` profile settings | OMP profile settings expose the native enable/engine-default selection and ordered rule JSON editor. The main process validates matchers, regex flags, thresholds, rule limits and 19.4.1 path-scoped rule containers before writing the managed profile overlay. OMP still owns interception order and approval semantics. | `omp-profile-settings.test.mjs`; isolated 19.4.1 RPC startup with a scoped rule overlay. |
+| xAI prompt-cache session header | A custom OMP model gets `compat.promptCacheSessionHeader: x-grok-conv-id` only when its supported OpenAI API style targets the exact `api.x.ai` host. Existing app-managed xAI custom models receive the same idempotent upgrade before an OMP process reads their catalog. Other providers and API styles are unchanged. | `omp-custom-model.test.mjs`; model profile serialization and migration regression. |
+| `clear_context` | Explicitly unsupported for now. It resets the native OMP conversation in place; enabling it without a confirmed destructive-action affordance and atomic PI transcript reset could leave native history and the desktop mirror inconsistent. It is deliberately excluded from the renderer RPC allowlist. | `omp-rpc-command-parity.test.mjs` asserts the unsupported command is accounted for and not exposed. |
 
-The `omp-rpc-command-parity.test.mjs` manifest contains the 77 public commands
-verified for 19.2.0 and checks that each is accounted for by the explicit IPC
-allowlist and any narrower provider-management allowlist. The manifest is not
+The `omp-rpc-command-parity.test.mjs` manifest contains the 78 public commands
+verified for 19.4.1 and checks that each is accounted for by the explicit IPC
+allowlist, internal routing, or an explicitly documented unsupported boundary;
+it also verifies `clear_context` is not accidentally exposed. The manifest is not
 permission to expose arbitrary RPC or file access to the renderer. Commands
 without a dedicated visible control remain limited to existing purpose-built
 surfaces, internal runtime flows, or an explicit unsupported response; do not

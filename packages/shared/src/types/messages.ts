@@ -135,6 +135,8 @@ export type UiMessage = {
   steering?: boolean;
   /** Model reasoning kept separate from the answer text. */
   thinking?: string;
+  /** Native duration reported for this message's reasoning blocks, in milliseconds. */
+  thinkingDurationMs?: number;
   createdAt: string;
   status?: "streaming" | "complete" | "error" | "aborted";
   /** Provider/model that produced this assistant turn, when known. */

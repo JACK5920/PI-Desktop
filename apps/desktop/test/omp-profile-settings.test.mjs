@@ -56,3 +56,83 @@ test("OMP profile settings reject secret-like, unknown, and malformed data witho
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("OMP tool interceptor rules are validated and round-trip through the managed overlay", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omp-profile-tool-interceptor-"));
+  try {
+    const empty = await readOmpProfileSettings(root);
+    assert.equal(empty.toolInterceptorEnabled, null);
+    assert.equal(empty.toolInterceptorRules, null);
+
+    const rules = [{
+      tools: ["bash", "mcp__deploy_*"],
+      pattern: "\\bdeploy\\b",
+      question: "Does this deploy to production without a change request?",
+      message: "Include the change request before deploying.",
+      flags: "i",
+      threshold: 0.82,
+      suggestedTool: "read",
+      whenPolicy: "prompt",
+    }];
+    const scopedRules = [{
+      path: "C:/projects/client-a",
+      rules: [{ tools: ["bash"], pattern: "deploy", message: "Review this deployment." }],
+    }];
+    const saved = await writeOmpProfileSettings(root, {
+      toolInterceptorEnabled: true,
+      toolInterceptorRules: [...rules, ...scopedRules],
+    });
+    assert.equal(saved.toolInterceptorEnabled, true);
+    assert.deepEqual(saved.toolInterceptorRules, [...rules, ...scopedRules]);
+    assert.deepEqual((await readOmpProfileSettings(root)).toolInterceptorRules, [...rules, ...scopedRules]);
+    const config = await readFile(saved.configPath, "utf8");
+    assert.match(config, /toolInterceptor:\n  enabled: true\n  rules: \[/);
+    assert.match(config, /client-a/);
+
+    const cleared = await writeOmpProfileSettings(root, {
+      toolInterceptorEnabled: null,
+      toolInterceptorRules: null,
+    });
+    assert.equal(cleared.toolInterceptorEnabled, null);
+    assert.equal(cleared.toolInterceptorRules, null);
+    assert.doesNotMatch(await readFile(cleared.configPath, "utf8"), /toolInterceptor:/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("invalid OMP tool interceptor rules fail closed without overwriting the managed profile", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omp-profile-tool-interceptor-invalid-"));
+  try {
+    const profile = await readOmpProfileSettings(root);
+    const original = await readFile(profile.configPath, "utf8");
+    const invalid = [
+      [{ message: "missing matcher" }],
+      [{ message: "bad regex", pattern: "[" }],
+      [{ message: "bad flags", pattern: "deploy", flags: "ii" }],
+      [{ message: "bad threshold", question: "Check this", threshold: 1.01 }],
+      [{ message: "unknown field", pattern: "deploy", arbitrary: "value" }],
+      [{ message: "missing message", pattern: "deploy", message: " " }],
+      [{ message: "bad tools", pattern: "deploy", tools: ["bash", ""] }],
+      [{ rules: [{ tools: ["bash"], pattern: "deploy", message: "Unscoped wrapper" }] }],
+      [{ paths: [null], rules: [{ tools: ["bash"], pattern: "deploy", message: "Invalid path list" }] }],
+    ];
+    for (const toolInterceptorRules of invalid) {
+      await assert.rejects(
+        writeOmpProfileSettings(root, { toolInterceptorRules }),
+        /tool interceptor/i,
+      );
+      assert.equal(await readFile(profile.configPath, "utf8"), original);
+    }
+    await assert.rejects(writeOmpProfileSettings(root, { toolInterceptorEnabled: "yes" }), /tool interceptor/i);
+    await assert.rejects(writeOmpProfileSettings(root, { toolInterceptorRules: "not-an-array" }), /tool interceptor/i);
+    assert.equal(await readFile(profile.configPath, "utf8"), original);
+
+    const unscopedNullPath = await writeOmpProfileSettings(root, {
+      toolInterceptorRules: [{ path: null, tools: ["bash"], pattern: "deploy", message: "A direct rule remains global." }],
+    });
+    assert.deepEqual(unscopedNullPath.toolInterceptorRules, [{ tools: ["bash"], pattern: "deploy", message: "A direct rule remains global." }]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
