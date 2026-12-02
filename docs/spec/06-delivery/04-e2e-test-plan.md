@@ -14574,6 +14574,8 @@ This test plan spec is accepted when:
   7. In the isolated overflow fixture, pause compaction after the first provider
      response exceeds the context window. Inspect the rendered assistant turn,
      then let the retry complete.
+  8. Focus a summarized checkpoint row's disclosure with the keyboard; expand
+     and collapse it, then repeat on a retained-tail fallback row.
 - **Expected**: Automatic session compaction starts at
    `floor(hardLimit * 0.9)` for prompt, approved-plan, and in-run turn
    preflights; the estimate includes serialized messages, the active system
@@ -14591,7 +14593,10 @@ This test plan spec is accepted when:
    that same bubble once. A failed retry surfaces its terminal error. If
    automatic summary generation fails at the hard boundary, the
    fallback retains a bounded recent user tail. The visible transcript remains
-   complete and checkpoint rows remain.
+  complete and checkpoint rows remain. A summarized row exposes its full
+  stored Markdown summary through a keyboard-accessible native disclosure; the
+  retained-tail fallback remains non-expandable and does not reveal hidden
+  fallback text.
 - **Specs linked**: `03-runtime/02-agent-runtime.md`,
   `03-runtime/04-data-storage.md`, `03-runtime/16-tool-result-limits.md`,
   `08-meta/decisions-log.md` (D623), ADR 0064, ADR 0136

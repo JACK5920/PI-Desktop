@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it, mock } from "node:test";
-import { recoverRendererAfterGone, _resetCooldownForTest } from "../electron/main/renderer-recovery.ts";
+import {
+  clearRendererRecoveryScope,
+  recoverRendererAfterGone,
+  _resetCooldownForTest,
+} from "../electron/main/renderer-recovery.ts";
 
 function recovery(overrides = {}) {
   const calls = { reload: 0, logs: [] };
   const dependencies = {
+    scopeId: "main-window",
     isCurrentWindow: true,
     quitting: false,
     windowCloseAccepted: false,
@@ -143,5 +148,33 @@ describe("recoverRendererAfterGone", () => {
     assert.equal(final.calls.reload, 0);
     assert.equal(final.calls.notice, 1);
     assert.deepEqual(final.calls.logs, [{ details, action: "stopped" }]);
+  });
+
+  it("isolates crash budgets and pending reloads per window and clears closed-window timers", () => {
+    mock.timers.enable({ apis: ["Date", "setTimeout"] });
+    mock.timers.tick(10_000);
+    const details = { reason: "crashed", exitCode: 1 };
+    const mainFirst = recovery({ scopeId: "main" });
+    const miniFirst = recovery({ scopeId: "mini" });
+
+    assert.equal(recoverRendererAfterGone(details, mainFirst.dependencies), true);
+    assert.equal(recoverRendererAfterGone(details, miniFirst.dependencies), true);
+    assert.equal(mainFirst.calls.reload, 1);
+    assert.equal(miniFirst.calls.reload, 1, "another window's cooldown must not delay this one");
+
+    mock.timers.tick(500);
+    const mainPending = recovery({ scopeId: "main" });
+    const miniPending = recovery({ scopeId: "mini" });
+    recoverRendererAfterGone(details, mainPending.dependencies);
+    recoverRendererAfterGone(details, miniPending.dependencies);
+    clearRendererRecoveryScope("main");
+
+    mock.timers.tick(1_500);
+    assert.equal(mainPending.calls.reload, 0, "closing one window cancels only its pending reload");
+    assert.equal(miniPending.calls.reload, 1, "the other window's scheduled reload remains active");
+
+    const mainAfterClose = recovery({ scopeId: "main" });
+    assert.equal(recoverRendererAfterGone(details, mainAfterClose.dependencies), true);
+    assert.equal(mainAfterClose.calls.reload, 1, "a new window starts with a clean recovery budget");
   });
 });

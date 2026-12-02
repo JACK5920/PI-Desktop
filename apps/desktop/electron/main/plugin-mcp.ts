@@ -748,7 +748,12 @@ function createHttpTransport(
       } catch (error) {
         const status = (error as McpError & { status?: number })?.status;
         if (message.method === "initialize" && [400, 404, 405].includes(status ?? 0)) {
+          // close() may land while the streamable-HTTP response body is still
+          // being cancelled. Do not allocate a legacy transport after its
+          // owning MCP session has already been disposed.
+          if (closed) throw mcpError("UNAVAILABLE", "mcp session is closed");
           await startLegacyStream(timeoutMs, signal);
+          if (closed) throw mcpError("UNAVAILABLE", "mcp session is closed");
           await sendLegacy(message, controller);
           return;
         }

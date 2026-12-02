@@ -101,6 +101,12 @@ type ChromeSurface = {
   scale?: number;
 };
 
+function isBrowserChromeVisible(surface: ChromeSurface | null): boolean {
+  return surface?.visible === true &&
+    surface.pluginId === BROWSER_PLUGIN_ID &&
+    surface.viewId === BROWSER_VIEW_ID;
+}
+
 type BrowserRevealWaiter = {
   sessionId: string;
   resolve: () => void;
@@ -187,7 +193,12 @@ export class BrowserHost {
   }
 
   setChromeSurface(surface: ChromeSurface | null): void {
+    const wasVisible = isBrowserChromeVisible(this.chrome);
     this.chrome = surface;
+    // A page can load before the Browser toolbar subscribes to its state.
+    if (!wasVisible && isBrowserChromeVisible(surface)) {
+      this.deps.onPresentationState?.(this.currentPresentationState());
+    }
     this.applyGuest();
     this.resolveVisibleRevealWaiters();
   }
@@ -321,11 +332,15 @@ export class BrowserHost {
     if (this.active === page) this.deps.onPresentationState?.(state);
   }
 
-  private publishCurrent(): void {
-    const state = this.getState() ?? {
+  private currentPresentationState(): BrowserState {
+    return this.getState() ?? {
       url: "", title: "", isLoading: false, canGoBack: false, canGoForward: false,
       ...this.getContext(),
     };
+  }
+
+  private publishCurrent(): void {
+    const state = this.currentPresentationState();
     this.deps.onState(state);
     this.deps.onPresentationState?.(state);
   }
@@ -595,6 +610,7 @@ export class BrowserHost {
     }
     this.locations.delete(key);
     if (this.selectedTabs.get(sessionId) === tabId) this.selectedTabs.delete(sessionId);
+    if (this.connectedTabs.get(sessionId) === tabId) this.connectedTabs.delete(sessionId);
   }
 
   closeSession(sessionId: string): void {
