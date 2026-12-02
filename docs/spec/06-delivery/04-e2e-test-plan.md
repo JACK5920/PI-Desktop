@@ -20958,10 +20958,13 @@ permission-request UI below has isolated fixture automation.
   and applies the configured role; post-selection capability-refresh failure
   does not report the model switch as rejected; native no-op/error outcomes
   remain visible; agent-loop failure is distinct from provider failure;
-  subagent waiting/retry/fallback metadata is shown only when supplied. The new
-  `clear_context` command is explicitly unsupported and absent from the renderer
-  RPC allowlist until transcript-reset synchronization and a destructive-action
-  confirmation are implemented. No external model request occurs.
+  subagent waiting/retry/fallback metadata is shown only when supplied. The
+  `clear_context` action is available only through the dedicated idle-only,
+  explicitly confirmed session control; verify the active reset boundary,
+  native-file identity and PI transcript mirror replacement, including replay
+  after an interrupted Host write. A mismatched session or branch must fail
+  closed, and the command remains absent from the generic renderer RPC
+  allowlist. No external model request occurs.
 - **Automated coverage:** `omp-rpc-command-parity.test.mjs`,
   `omp-rpc-frame-parity.test.mjs`, `omp-rpc-native-integration.test.mjs`,
   `omp-thinking-level-refresh.test.mjs`, `omp-session-controls.test.mjs`,

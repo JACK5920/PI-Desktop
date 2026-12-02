@@ -26,9 +26,9 @@
 | 思考块耗时 | 按 assistant 消息和整轮累计 OMP 推理块耗时，并在对话元信息中显示本地化的“Thought for …”。回复总耗时单独保留；OMP 未提供耗时则不推测。 | `omp-rpc-native-integration.test.mjs`；`omp-transcript-sync` 覆盖；`transcript-summary.test.mjs`。 |
 | `toolInterceptor` profile 设置 | OMP profile 设置页提供原生启用/引擎默认选项和有序规则 JSON 编辑器。主进程在写入受管 profile overlay 前校验匹配器、正则标记、阈值、规则数量以及 19.4.1 路径作用域规则结构。拦截顺序和审批语义仍由 OMP 管理。 | `omp-profile-settings.test.mjs`；隔离 OMP 19.4.1 RPC 使用路径作用域规则启动。 |
 | xAI prompt-cache 会话头 | 仅当自定义 OMP 模型使用受支持的 OpenAI API 类型且目标主机精确为 `api.x.ai` 时，写入 `compat.promptCacheSessionHeader: x-grok-conv-id`。既有的应用托管 xAI 自定义模型会在 OMP 进程读取模型目录前以幂等方式升级。其他服务商和 API 类型不变。 | `omp-custom-model.test.mjs`；模型 profile 序列化与迁移回归。 |
-| `clear_context` | 暂不支持。该命令会在原地重置 OMP 原生会话；若缺少已确认的破坏性操作确认和 PI 对话镜像原子重置，原生历史与桌面镜像可能不一致，因此刻意不加入 Renderer RPC 白名单。 | `omp-rpc-command-parity.test.mjs` 检查该命令已被明确分类且未暴露。 |
+| `clear_context` | 作为 OMP 专属会话操作开放，并在执行前明确确认；原生会话忙碌时禁用。主进程通过受限通道发送原生命令，核实新追加的重置边界位于活动分支，再用清空后的 OMP `get_messages` 快照替换 PI transcript。持久化意图日志可在中断后重放 Host 镜像替换；原生会话 ID、标题、模型、设置及旧原生会话树均保留。排队输入会显示丢弃数量。该命令仍不进入 Renderer 通用 RPC 白名单。 | `omp-session-controls.test.mjs`、RPC 差异测试及隔离 OMP 19.4.1 原生清空/恢复测试。 |
 
-`omp-rpc-command-parity.test.mjs` 清单包含为 19.4.1 核实的 78 个公开命令，并检查每项都由显式 IPC 白名单、内部路由或已记录的不支持边界处理；同时确认 `clear_context` 不会被意外暴露。该清单不代表可以向 Renderer 暴露任意 RPC 或文件访问。没有专用可见控件的命令，只能通过现有专用界面、内部流程或明确的不支持状态处理；不得静默回退到 PI Agent Runtime 或 PI Host 工具。
+`omp-rpc-command-parity.test.mjs` 清单包含为 19.4.1 核实的 78 个公开命令，并检查每项都由显式 IPC 白名单、内部路由或已记录的不支持边界处理；同时确认 `clear_context` 只能通过事务化的专用会话操作调用。该清单不代表可以向 Renderer 暴露任意 RPC 或文件访问。没有专用可见控件的命令，只能通过现有专用界面、内部流程或明确的不支持状态处理；不得静默回退到 PI Agent Runtime 或 PI Host 工具。
 
 ## 不变量
 

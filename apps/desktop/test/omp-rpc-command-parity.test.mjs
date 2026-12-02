@@ -29,11 +29,8 @@ const UPSTREAM_RPC_COMMANDS = [
 // navigate_tree is issued only by the controlled native-history adapter after
 // validating the selected OMP tree node; it must not be exposed as arbitrary
 // renderer IPC because that could desynchronize the PI transcript mirror.
-const INTERNAL_COMMANDS = ["navigate_tree", "negotiate_protocol", "set_host_tools", "set_host_uri_schemes"];
-// In-place clearing needs a destructive-action affordance and an atomic native
-// OMP-to-PI transcript reset. Until that contract exists, keep it out of the
-// renderer RPC allowlist and account for the limitation explicitly.
-const UNSUPPORTED_COMMANDS = ["clear_context"];
+const INTERNAL_COMMANDS = ["clear_context", "navigate_tree", "negotiate_protocol", "set_host_tools", "set_host_uri_schemes"];
+const UNSUPPORTED_COMMANDS = [];
 
 test("OMP RPC command parity accounts for every command in the pinned upstream release", async () => {
   const ipc = await readFile(new URL("../electron/main/ipc/register.ts", import.meta.url), "utf8");
@@ -69,7 +66,9 @@ test("OMP RPC command parity accounts for every command in the pinned upstream r
   assert.ok([...management].every((command) => allowed.has(command)));
   assert.ok(UNSUPPORTED_COMMANDS.every((command) => upstream.has(command) && !allowed.has(command)));
   const parityDoc = await readFile(new URL("../../../docs/spec/03-runtime/23-omp-rpc-gui-parity.md", import.meta.url), "utf8");
-  assert.match(parityDoc, /`clear_context`[\s\S]*explicitly unsupported/i);
+  assert.match(parityDoc, /`clear_context`[\s\S]*dedicated OMP session action/i);
+  assert.match(ipc, /ompRpcClearContext[\s\S]*clearContextAndSync/);
+  assert.doesNotMatch(ipc.slice(allowStart, allowEnd), /"clear_context"/, "clear_context must stay out of the generic renderer RPC command pipe");
   assert.deepEqual(
     [...management].filter((command) => !["get_state", "get_available_models", "get_model_picker", "get_available_thinking_levels", "get_login_providers", "get_logout_accounts", "login", "logout", "set_model"].includes(command)),
     [],

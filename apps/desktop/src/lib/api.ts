@@ -1185,6 +1185,8 @@ export const api = {
   },
   attachOmpRpc: (input: { sessionId: string; skipMessages?: boolean }) =>
     invoke<{ runId: string; state: unknown; messages: unknown }>(IPC.invoke.ompRpcAttach, input),
+  clearOmpContext: (input: { sessionId: string }) =>
+    invoke<{ droppedCount: number; messages: UiMessage[] }>(IPC.invoke.ompRpcClearContext, input),
   forkOmpSession: (input: { sessionId: string; entryId: string }) =>
     invoke<{ session: SessionSummary; parentMessages: UiMessage[] }>(IPC.invoke.ompRpcForkSession, input)
       .then((result) => ({ ...result, session: normalizeSession(result.session) })),

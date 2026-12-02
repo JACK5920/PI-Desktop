@@ -240,6 +240,7 @@ export const IPC = {
     ompManagementStop: "pi-desktop/omp/management/stop",
     ompRpcAttach: "pi-desktop/omp/rpc/attach",
     ompRpcCommand: "pi-desktop/omp/rpc/command",
+    ompRpcClearContext: "pi-desktop/omp/rpc/clearContext",
     ompRpcReopenWithModel: "pi-desktop/omp/rpc/reopenWithModel",
     ompRpcForkSession: "pi-desktop/omp/rpc/forkSession",
     ompRpcNavigateTree: "pi-desktop/omp/rpc/navigateTree",

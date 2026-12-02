@@ -73,6 +73,21 @@ test("OMP spill files resolve only inside the current session's existing local r
   }
 });
 
+test("OMP native session identity skips the title metadata entry in 19.x transcripts", async () => {
+  const temp = await mkdtemp(join(tmpdir(), "omp-session-header-"));
+  try {
+    const sessionFile = join(temp, "native-session.jsonl");
+    await writeFile(sessionFile, [
+      JSON.stringify({ type: "title", v: 1, title: "Isolated test" }),
+      JSON.stringify({ type: "session", version: 3, id: "durable-session-id", cwd: temp }),
+      JSON.stringify({ type: "message", id: "large-transcript", content: "x".repeat(100_000) }),
+    ].join("\n"), "utf8");
+    assert.equal(await readOmpNativeSessionId(sessionFile), "durable-session-id");
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
 test("OMP spill resolution rejects symlinked roots and files", async (t) => {
   const temp = await mkdtemp(join(tmpdir(), "omp-local-spill-link-"));
   try {

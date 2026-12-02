@@ -923,6 +923,98 @@ test("native OMP 19.4.1 accepts the validated managed tool-interceptor profile o
   }
 });
 
+test("native OMP 19.4.1 clear_context resets the active context and recovers a failed PI mirror write", async (t) => {
+  const binary = process.env.PI_OMP_BINARY;
+  if (!binary) { t.skip("Set PI_OMP_BINARY to verify OMP 19.4.1 clear_context semantics."); return; }
+  const { stdout } = await new Promise((resolve, reject) => {
+    import("node:child_process").then(({ execFile }) => execFile(binary, ["--version"], { windowsHide: true }, (error, out) => error ? reject(error) : resolve({ stdout: out })));
+  });
+  if (!isOmpVersionAtLeast(stdout, "19.4.1")) {
+    t.skip("clear_context semantics are verified against OMP 19.4.1 or newer.");
+    return;
+  }
+  const OmpRpcRuntime = await loadOmpRpcRuntime();
+  const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-clear-context-smoke-"));
+  const runtime = new OmpRpcRuntime({ rootDir, manager: { getExecutablePath: async () => binary }, emit() {} });
+  let recoveryRuntime;
+  try {
+    await runtime.attach({ sessionId: "clear-context-smoke", cwd: rootDir }, { includeMessages: false });
+    const before = await runtime.command("clear-context-smoke", "get_state");
+    assert.equal(typeof before.data?.sessionId, "string");
+    const nativeSessionFile = await realpath(before.data.sessionFile);
+    const bash = await runtime.command("clear-context-smoke", "bash", { command: "echo PI_OMP_CLEAR_CONTEXT_FIXTURE" });
+    assert.equal(bash.success, true, JSON.stringify(bash.error ?? bash));
+    assert.match(bash.data?.output ?? "", /PI_OMP_CLEAR_CONTEXT_FIXTURE/);
+    const beforeMessages = await runtime.command("clear-context-smoke", "get_messages");
+    assert.equal(beforeMessages.success, true);
+    assert.match(JSON.stringify(beforeMessages.data?.messages), /PI_OMP_CLEAR_CONTEXT_FIXTURE/, "the isolated fixture must exist before clear");
+    const replaced = [];
+    const clear = await runtime.clearContextAndSync({
+      sessionId: "clear-context-smoke",
+      replaceTranscript: async (sessionId, messages) => { replaced.push({ sessionId, messages }); },
+    });
+    assert.ok(Number.isSafeInteger(clear.droppedCount));
+    assert.deepEqual(clear.messages, []);
+    assert.deepEqual(replaced, [{ sessionId: "clear-context-smoke", messages: [] }]);
+    assert.equal(await runtime.pendingClearContextTranscriptSync("clear-context-smoke"), null, "success retires the clear journal only after the mirror write");
+    const after = await runtime.command("clear-context-smoke", "get_state");
+    assert.equal(after.data?.sessionId, before.data.sessionId, "clear preserves the native session identity");
+    assert.equal(after.data?.sessionName, before.data.sessionName, "clear preserves the native session title");
+    const messages = await runtime.command("clear-context-smoke", "get_messages");
+    assert.equal(messages.success, true);
+    assert.ok(Array.isArray(messages.data?.messages));
+    assert.deepEqual(messages.data.messages, [], "the cleared context no longer exposes old messages to the model context");
+    const tree = await runtime.command("clear-context-smoke", "get_tree");
+    assert.equal(tree.success, true);
+    assert.ok(Array.isArray(tree.data?.tree));
+    const treeEntries = entriesInTree(tree.data?.tree);
+    assert.ok(treeEntries.some((entry) => entry.type === "reset_boundary"), "the preserved native tree records the clear boundary");
+
+    const secondBash = await runtime.command("clear-context-smoke", "bash", { command: "echo PI_OMP_CLEAR_CONTEXT_RECOVERY_FIXTURE" });
+    assert.equal(secondBash.success, true, JSON.stringify(secondBash.error ?? secondBash));
+    await assert.rejects(
+      runtime.clearContextAndSync({
+        sessionId: "clear-context-smoke",
+        replaceTranscript: async () => { throw new Error("injected PI mirror write failure"); },
+      }),
+      /恢复记录已保留/,
+    );
+    assert.ok(await runtime.pendingClearContextTranscriptSync("clear-context-smoke"), "a failed Host replacement must keep the intent journal");
+    await runtime.stopAll();
+    recoveryRuntime = new OmpRpcRuntime({ rootDir, manager: { getExecutablePath: async () => binary }, emit() {} });
+    await recoveryRuntime.attach({ sessionId: "clear-context-smoke", cwd: rootDir }, { includeMessages: false });
+    const reopenedState = await recoveryRuntime.command("clear-context-smoke", "get_state");
+    assert.equal(await realpath(reopenedState.data?.sessionFile), nativeSessionFile, "reopen must restore the same native OMP file before recovery");
+    await recoveryRuntime.attach({ sessionId: "clear-context-other-session", cwd: rootDir }, { includeMessages: false });
+    const otherState = await recoveryRuntime.command("clear-context-other-session", "get_state");
+    await recoveryRuntime.restoreForkParentMapping("clear-context-smoke", await realpath(otherState.data?.sessionFile));
+    const mismatchedWrites = [];
+    await assert.rejects(
+      recoveryRuntime.recoverClearContextTranscriptSync("clear-context-smoke", async (sessionId, messages) => {
+        mismatchedWrites.push({ sessionId, messages });
+      }),
+      /outside the current PI session folder/,
+      "a journal must not overwrite a different OMP transcript even if the chat reconnects to it",
+    );
+    assert.deepEqual(mismatchedWrites, []);
+    assert.ok(await recoveryRuntime.pendingClearContextTranscriptSync("clear-context-smoke"), "a mismatched native file must leave the recovery journal intact");
+    await recoveryRuntime.restoreForkParentMapping("clear-context-smoke", nativeSessionFile);
+    const recoveredWrites = [];
+    const recovered = await recoveryRuntime.recoverClearContextTranscriptSync("clear-context-smoke", async (sessionId, messages) => {
+      recoveredWrites.push({ sessionId, messages });
+    });
+    assert.equal(recovered.recovered, true);
+    assert.deepEqual(recovered.messages, []);
+    assert.deepEqual(recoveredWrites, [{ sessionId: "clear-context-smoke", messages: [] }]);
+    assert.equal(await recoveryRuntime.pendingClearContextTranscriptSync("clear-context-smoke"), null, "recovery retires the intent only after the Host replacement succeeds");
+    await recoveryRuntime.stopAll();
+  } finally {
+    await runtime.stopAll();
+    await recoveryRuntime?.stopAll();
+    await removeTestDirectoryWithRetries(rootDir);
+  }
+});
+
 test("native OMP 18.20.2+ supports per-session cache warming controls", async (t) => {
   const binary = process.env.PI_OMP_BINARY;
   if (!binary) { t.skip("Set PI_OMP_BINARY to verify native cache warming controls."); return; }
