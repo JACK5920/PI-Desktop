@@ -8,7 +8,6 @@ import type {
   AgentActivity,
   ContextCompactionMark,
 } from "@pi-desktop/shared";
-import { formatCompactTokenCount } from "@pi-desktop/shared";
 import {
   type AssistantTurnEntry,
   type TranscriptEntry,
@@ -26,6 +25,7 @@ import {
 } from "./shared";
 import { activityItemsEqual } from "./ActivityGroup";
 import { MessageRow } from "./MessageRow";
+import { CompactionRow } from "./CompactionRow";
 import { assistantTurnMenuItems } from "./menu-items";
 import {
   useChatTextActions,
@@ -364,28 +364,3 @@ export const AssistantTurn = memo(function AssistantTurn({
     </div>
   );
 }, assistantTurnPropsEqual);
-
-/**
- * The transcript trace of one compaction, matching Codex's `ContextCompaction`
- * turn item: a divider that says the earlier turns above it are now a summary.
- * It carries no actions — nothing about a persisted checkpoint is undoable.
- */
-export function CompactionRow({ mark }: { mark: ContextCompactionMark & { summary?: string } }) {
-  const { t } = useTranslation();
-  return (
-    <div className="transcript-compaction-row" role="separator">
-      <span className="transcript-compaction-label">
-        {t("chat.compactionRow", { times: mark.generation })}
-      </span>
-      <span className="transcript-compaction-detail" title={mark.summarized && !mark.fallback && mark.summary?.trim() ? mark.summary : undefined}>
-        {mark.fallback
-          ? t("chat.compactionRowSummaryFailed")
-          : mark.summarized
-            ? t("chat.compactionRowSummary", {
-                tokens: formatCompactTokenCount(mark.summaryTokens),
-              })
-            : t("chat.compactionRowNoSummary")}
-      </span>
-    </div>
-  );
-}

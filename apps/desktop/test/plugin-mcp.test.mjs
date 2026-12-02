@@ -458,6 +458,43 @@ test("legacy MCP HTTP+SSE fallback is limited to initialize 400/404/405", async 
   }
 });
 
+test("closing while an initialize rejection body is cancelling starts no legacy traffic", async (t) => {
+  const requests = [];
+  let signalCancelStarted;
+  let releaseCancel;
+  const cancelStarted = new Promise((resolve) => { signalCancelStarted = resolve; });
+  const cancelSettled = new Promise((resolve) => { releaseCancel = resolve; });
+  const responseBody = new ReadableStream({
+    cancel() {
+      signalCancelStarted();
+      return cancelSettled;
+    },
+  });
+  const client = new McpServerClient({
+    rootPath: mkdtempSync(join(tmpdir(), "pi-mcp-close-race-")),
+    server: { id: "legacy-close-race", transport: "http", url: "https://legacy.example/mcp" },
+    values: {},
+    fetchImpl: async (_url, options) => {
+      requests.push(options.method);
+      if (options.method === "POST") return new Response(responseBody, { status: 405 });
+      throw new Error("legacy fallback must not be opened after close");
+    },
+    connectTimeoutMs: 5_000,
+  });
+  t.after(() => client.close());
+
+  const connecting = client.connect().then(
+    () => "resolved",
+    (error) => `rejected:${error.code ?? error.message}`,
+  );
+  await cancelStarted;
+  client.close();
+  releaseCancel();
+
+  assert.equal(await connecting, "rejected:UNAVAILABLE");
+  assert.deepEqual(requests, ["POST"]);
+});
+
 test("legacy MCP event streams allow long sessions while bounding each event", async (t) => {
   const fixture = legacySseFixture({ extraStreamMessages: 5 });
   const client = new McpServerClient({

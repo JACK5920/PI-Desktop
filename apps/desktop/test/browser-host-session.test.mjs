@@ -11,7 +11,7 @@ function deferred() {
   return { promise, resolve };
 }
 function harness() {
-  const roots = [], loads = [], panes = [], published = [], reveals = [];
+  const roots = [], loads = [], panes = [], published = [], presentationPublished = [], reveals = [];
   const createPane = (onState) => {
     let state = null;
     const pane = {
@@ -40,6 +40,7 @@ function harness() {
       return done.promise.then(root => root ? [root, "/scratch/" + sessionId] : ["/scratch/" + sessionId]);
     },
     onState: (state) => published.push(state),
+    onPresentationState: (state) => presentationPublished.push(state),
     onRevealView: (sessionId, tabId) => reveals.push({ sessionId, tabId }),
   });
   const surface = (visible = true) => host.setChromeSurface({
@@ -48,7 +49,7 @@ function harness() {
   });
   surface();
   host.setGuestHole("pi.browser", { x: 0, y: 30, width: 400, height: 570 });
-  return { host, roots, loads, panes, published, reveals, surface };
+  return { host, roots, loads, panes, published, presentationPublished, reveals, surface };
 }
 async function open(h, sessionId, tabId, url) {
   h.host.setChromeSession(sessionId, tabId, url);
@@ -161,6 +162,17 @@ test("closing the panel keeps a pending page hidden until the panel returns", as
   h.surface(); assert.equal(h.panes[0].visible, true);
 });
 
+test("attaching the Browser toolbar replays a page that was already loaded", async () => {
+  const h = harness();
+  h.host.setChromeSurface(null);
+  await open(h, "A", "a", "https://fixture.invalid/already-loaded");
+  h.presentationPublished.length = 0;
+
+  h.surface(true);
+
+  assert.equal(h.presentationPublished.at(-1)?.url, "https://fixture.invalid/already-loaded");
+});
+
 test("Browser reveal opens the calling session and waits for its visible view", async () => {
   const h = harness();
   await open(h, "A", "a", "https://fixture.invalid/current");
@@ -247,6 +259,22 @@ test("closing a tab and disposing the host cancel pending ownership and release 
   h.host.setChromeSession("A", "a"); assert.equal(h.host.getState().url, "A.html");
   h.host.disposeGuest(); assert.equal(h.panes.every((pane) => pane.disposed), true);
   assert.equal(h.host.getState(), null);
+});
+
+test("closing a connected resource tab clears its implicit navigation target", async () => {
+  const h = harness();
+  const opening = h.host.openTab({ url: "https://fixture.invalid/resource" }, "A");
+  h.roots.at(-1).resolve("/projects/A"); await settled();
+  h.loads.at(-1).finish();
+  const opened = await opening;
+  assert.match(opened.tabId, /^plugin:pi\.browser\/browser:/);
+
+  h.host.closeTab("A", opened.tabId);
+  const navigation = h.host.navigate({ url: "https://fixture.invalid/default-tab" }, "A");
+  h.roots.at(-1).resolve("/projects/A"); await settled();
+  h.loads.at(-1).finish();
+
+  assert.equal((await navigation)?.tabId, "plugin:pi.browser/browser");
 });
 
 test("a failed tab never exposes a sibling page", async () => {

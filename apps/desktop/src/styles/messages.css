@@ -2232,8 +2232,10 @@
  * The flanking pseudo-elements only centre it — no rule is drawn (D297). */
 .transcript-compaction-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  width: 100%;
   margin: 14px 0;
   color: var(--ds-text-muted);
   font-size: var(--text-2xs);
@@ -2248,6 +2250,71 @@
 
 .transcript-compaction-detail {
   color: var(--ds-text-secondary);
+}
+
+.transcript-compaction-disclosure {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.transcript-compaction-disclosure > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.transcript-compaction-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.transcript-compaction-disclosure > summary::after {
+  display: inline-block;
+  margin-inline-start: 4px;
+  content: "▾";
+  transition: transform 120ms ease;
+}
+
+.transcript-compaction-disclosure[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+.transcript-compaction-disclosure > summary:focus-visible {
+  border-radius: var(--radius-3xs);
+  outline: 2px solid var(--ds-text-primary);
+  outline-offset: 2px;
+}
+
+.transcript-compaction-summary {
+  width: min(100%, 80ch);
+  max-height: none;
+  margin: 8px auto 0;
+  overflow: visible;
+  border-radius: var(--radius-sm);
+  background: var(--ds-tile);
+  padding: 8px 12px;
+  color: var(--ds-text-primary);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.transcript-compaction-summary > :first-child {
+  margin-top: 0;
+}
+
+.transcript-compaction-summary > :last-child {
+  margin-bottom: 0;
+}
+
+.transcript-compaction-row:has(.transcript-compaction-disclosure[open]) {
+  justify-content: center;
+}
+
+.transcript-compaction-row:has(.transcript-compaction-disclosure[open])::before,
+.transcript-compaction-row:has(.transcript-compaction-disclosure[open])::after {
+  display: none;
+}
+
+.transcript-compaction-disclosure[open] {
+  flex: 1 0 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {

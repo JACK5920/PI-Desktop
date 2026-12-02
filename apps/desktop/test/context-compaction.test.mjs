@@ -26,6 +26,7 @@ const [
   hostSessions,
   hostTranscripts,
   transcript,
+  compactionRow,
   inspector,
   turns,
   styles,
@@ -49,6 +50,7 @@ const [
   read("../../../crates/host-core/src/sessions.rs"),
   read("../../../crates/host-core/src/transcripts.rs"),
   readTranscriptSource(),
+  read("../src/features/chat/transcript/CompactionRow.tsx"),
   read("../src/components/ContextUsageInspector.tsx"),
   read("../src/lib/assistant-turns.ts"),
   loadStyles(),
@@ -372,10 +374,13 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   // One transcript row each, anchored on the message the checkpoint covers.
   assert.match(turns, /\{ kind: "compaction"; mark: ContextCompactionMark \}/);
   assert.match(turns, /anchored\.get\(message\.id\)/);
-  assert.match(transcript, /function CompactionRow\(\{ mark \}/);
-  assert.match(transcript, /chat\.compactionRow/);
-  assert.match(transcript, /mark\.summarized/);
-  assert.match(transcript, /chat\.compactionRowNoSummary/);
+  assert.match(transcript, /<CompactionRow mark=\{entry\.mark\} \/>/);
+  assert.match(compactionRow, /chat\.compactionRow/);
+  assert.match(compactionRow, /mark\.summarized/);
+  assert.match(compactionRow, /chat\.compactionRowNoSummary/);
+  assert.match(compactionRow, /<details className="transcript-compaction-disclosure">/);
+  assert.match(compactionRow, /<Markdown source=\{summary\} renderDiagrams=\{false\} \/>/);
+  assert.match(styles, /\.transcript-compaction-summary \{/);
   // A retained-tail recovery is labelled as a failed summary, never as a
   // summary of N tokens (#543).
   assert.match(transcript, /mark\.fallback/);
