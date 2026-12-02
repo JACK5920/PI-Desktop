@@ -1118,10 +1118,10 @@
 }
 
 /* Preset ladders above the two numeric limit inputs (#202): the same
-   segmented-track language as the thinking chips, five stops per ladder. */
+   segmented-track language as thinking chips; catalog values may add a stop. */
 .provider-limit-presets {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(42px, 1fr));
   align-items: stretch;
   gap: 3px;
   width: 100%;

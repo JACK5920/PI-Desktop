@@ -33,6 +33,7 @@ import {
   CONTEXT_WINDOW_PRESETS,
   MAX_OUTPUT_PRESETS,
   matchPresetIndex,
+  presetsIncludingModelLimit,
 } from "../../lib/model-limit-presets";
 import { api } from "../../lib/api";
 import { Button, Field, HelpIcon, Input, Tooltip, TooltipButton, cx } from "../ui";
@@ -639,6 +640,16 @@ export function ModelSelectionPanes({
               // the number still follows it.
               const publishedContextWindow = publishedModelLimit(info, "contextWindow");
               const publishedMaxTokens = publishedModelLimit(info, "maxTokens");
+              const contextLimitPresets = presetsIncludingModelLimit(
+                CONTEXT_WINDOW_PRESETS,
+                publishedContextWindow,
+                formatTokenCount,
+              );
+              const outputLimitPresets = presetsIncludingModelLimit(
+                MAX_OUTPUT_PRESETS,
+                publishedMaxTokens,
+                formatTokenCount,
+              );
               const followsCatalog =
                 binding.contextWindowSource !== "user" &&
                 publishedContextWindow !== undefined;
@@ -762,10 +773,10 @@ export function ModelSelectionPanes({
                           role="group"
                           aria-label={t("settings.contextWindow")}
                         >
-                          {CONTEXT_WINDOW_PRESETS.map((preset, index) => {
+                          {contextLimitPresets.map((preset, index) => {
                             const on =
                               matchPresetIndex(
-                                CONTEXT_WINDOW_PRESETS,
+                                contextLimitPresets,
                                 binding.contextWindow,
                               ) === index;
                             return (
@@ -776,8 +787,8 @@ export function ModelSelectionPanes({
                                   "provider-thinking-chip",
                                   on && "selected",
                                 )}
-                                ariaLabel={preset.label}
-                                tooltip={preset.label}
+                                ariaLabel={`${preset.label} (${preset.tokens.toLocaleString()})`}
+                                tooltip={`${preset.label} · ${preset.tokens.toLocaleString()}`}
                                 aria-pressed={on}
                                 onClick={() =>
                                   updateBinding(binding.id, {
@@ -813,10 +824,10 @@ export function ModelSelectionPanes({
                           role="group"
                           aria-label={t("settings.maxOutput")}
                         >
-                          {MAX_OUTPUT_PRESETS.map((preset, index) => {
+                          {outputLimitPresets.map((preset, index) => {
                             const on =
                               matchPresetIndex(
-                                MAX_OUTPUT_PRESETS,
+                                outputLimitPresets,
                                 binding.maxTokens,
                               ) === index;
                             return (
@@ -827,8 +838,8 @@ export function ModelSelectionPanes({
                                   "provider-thinking-chip",
                                   on && "selected",
                                 )}
-                                ariaLabel={preset.label}
-                                tooltip={preset.label}
+                                ariaLabel={`${preset.label} (${preset.tokens.toLocaleString()})`}
+                                tooltip={`${preset.label} · ${preset.tokens.toLocaleString()}`}
                                 aria-pressed={on}
                                 onClick={() =>
                                   updateBinding(binding.id, {

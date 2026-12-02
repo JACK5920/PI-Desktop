@@ -49,7 +49,7 @@ import {
   macosWindowSurfaceOptions,
   mainWindowBackgroundOptions,
 } from "../window-background";
-import { recoverRendererAfterGone } from "../renderer-recovery";
+import { clearRendererRecoveryScope, recoverRendererAfterGone } from "../renderer-recovery";
 import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 
 function windowsIconPath(): string | undefined {
@@ -549,11 +549,18 @@ export async function createWindow({
   window.webContents.on("render-process-gone", (_event, details) => {
     windowState.notificationViewingSessionId = null;
     recoverRendererAfterGone(details, {
+      scopeId: window.id,
       isCurrentWindow: windowState.mainWindow === window,
       quitting: windowState.quitting,
       windowCloseAccepted,
       windowDestroyed: window.isDestroyed(),
       webContentsDestroyed: window.webContents.isDestroyed(),
+      isRecoveryScopeActive: () =>
+        windowState.mainWindow === window &&
+        !windowState.quitting &&
+        !windowCloseAccepted &&
+        !window.isDestroyed() &&
+        !window.webContents.isDestroyed(),
       gpuFallbackMode: process.argv.includes("--pi-renderer-gpu-fallback"),
       reload: () => {
         if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
@@ -810,6 +817,7 @@ export async function createWindow({
     () => pluginViews.hideVisibleView(),
   );
   window.on("closed", () => {
+    clearRendererRecoveryScope(window.id);
     screen.removeListener("display-metrics-changed", reconcileDisplayTopology);
     screen.removeListener("display-added", reconcileDisplayTopology);
     screen.removeListener("display-removed", reconcileDisplayTopology);
