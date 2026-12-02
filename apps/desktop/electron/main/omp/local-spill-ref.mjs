@@ -44,18 +44,21 @@ export function getOmpLocalRootPath({
   return pathApi.join(tempDirectory, "omp-local", safeSessionId(nativeSessionId));
 }
 
-/** Read only the small first JSONL header; native transcripts may be very large. */
+/** Read the small JSONL prefix for the durable session entry; newer OMP files may start with a title metadata entry. */
 export async function readOmpNativeSessionId(sessionFile) {
   let handle;
   try {
     handle = await open(sessionFile, "r");
     const buffer = Buffer.alloc(MAX_SESSION_HEADER_BYTES);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const newline = buffer.indexOf(0x0a, 0);
-    if (newline < 0 && bytesRead === buffer.length) return null;
-    const line = buffer.subarray(0, newline < 0 ? bytesRead : newline).toString("utf8").trim();
-    const header = JSON.parse(line);
-    return header && typeof header.id === "string" && header.id.trim() ? header.id : null;
+    const prefix = buffer.subarray(0, bytesRead).toString("utf8");
+    for (const line of prefix.split("\n")) {
+      if (!line.trim()) continue;
+      let entry;
+      try { entry = JSON.parse(line); } catch { return null; }
+      if (entry?.type === "session" && typeof entry.id === "string" && entry.id.trim()) return entry.id;
+    }
+    return null;
   } catch {
     return null;
   } finally {

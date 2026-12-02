@@ -164,6 +164,13 @@ instruction, or credential destination therefore invalidates the old approval.
 An applied conflict choice records both candidate digests. The next sync
 folds that exact unchanged pair into the chosen canonical entity and publishes
 it with CAS. Changed candidates still require a new explicit choice.
+When a selected entity is omitted on one side while the other side contains an
+edit, the omitted side is treated as a deletion and both candidates are kept
+for explicit resolution. When the canonical entity is absent on both sides
+but either captured manifest still contains `:local` / `:remote` conflict
+candidates, those candidates remain pending and the merge must not synthesize
+a second tombstone for the canonical key. This prevents repeated polling from
+turning an unresolved conflict into an accidental delete.
 Missing provider references are retained as dependency approvals instead of
 being written as unusable defaults; unrelated entities can continue applying.
 The host never activates staged executable content merely because a UI flag is

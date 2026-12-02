@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeTheme, screen, type Tray } from "electron";
+import { app, BrowserWindow, dialog, nativeTheme, screen, type Tray } from "electron";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -50,6 +50,7 @@ import {
   mainWindowBackgroundOptions,
 } from "../window-background";
 import { recoverRendererAfterGone } from "../renderer-recovery";
+import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 
 function windowsIconPath(): string | undefined {
   if (process.platform !== "win32") return undefined;
@@ -104,6 +105,7 @@ export type WindowMenuRendererReadyGate = {
 export type WindowLifecycleDependencies = {
   state: WindowLifecycleState;
   dataDir: string;
+  getLocale: () => string;
   windowMinWidth: number;
   windowMinHeight: number;
   windowBoundsSettleMs: number;
@@ -128,6 +130,7 @@ export type WindowLifecycleDependencies = {
 export async function createWindow({
   state: windowState,
   dataDir,
+  getLocale,
   windowMinWidth,
   windowMinHeight,
   windowBoundsSettleMs,
@@ -551,11 +554,45 @@ export async function createWindow({
       windowCloseAccepted,
       windowDestroyed: window.isDestroyed(),
       webContentsDestroyed: window.webContents.isDestroyed(),
-      reload: () => window.webContents.reload(),
-      log: (rendererDetails, reloaded) => {
+      gpuFallbackMode: process.argv.includes("--pi-renderer-gpu-fallback"),
+      reload: () => {
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+          window.webContents.reload();
+        }
+      },
+      restartWithoutGpu: () => {
+        const args = process.argv
+          .slice(1)
+          .filter((arg) => arg !== "--disable-gpu" && arg !== "--pi-renderer-gpu-fallback");
+        app.relaunch({
+          args: [...args, "--disable-gpu", "--pi-renderer-gpu-fallback"],
+        });
+        app.quit();
+      },
+      showRepeatedCrashNotice: () => {
+        const copy = catalogs[resolveLocale(getLocale())].app;
+        void dialog
+          .showMessageBox(window, {
+            type: "error",
+            title: copy.rendererRecoveryFailedTitle,
+            message: copy.rendererRecoveryFailedMessage,
+            detail: copy.rendererRecoveryFailedDetail,
+            buttons: [copy.rendererRecoveryRestart, copy.rendererRecoveryQuit],
+            defaultId: 0,
+            cancelId: 1,
+            noLink: true,
+          })
+          .then(({ response }) => {
+            if (response === 0) app.relaunch();
+            app.quit();
+          })
+          .catch(() => app.quit());
+      },
+      log: (rendererDetails, action) => {
+        const reloaded = action === "reload";
         logger.app(
           "diagnostics",
-          rendererDetails.reason === "clean-exit" ? "info" : "warn",
+          action === "none" && rendererDetails.reason === "clean-exit" ? "info" : "warn",
           "renderer process exited",
           {
             event: "rendererProcessGone",
@@ -563,6 +600,7 @@ export async function createWindow({
               reason: rendererDetails.reason,
               exitCode: rendererDetails.exitCode,
               reloaded,
+              recoveryAction: action,
             },
           },
         );

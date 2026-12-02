@@ -649,9 +649,41 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registrar.handleWithEvent(IPC.invoke.ompRpcAttach, async (event, input) => {
     const context = await ompSessionContext(event, input);
     await recoverOmpForkTranscriptSync(context.sessionId);
+    const pendingClear = await ompRpcRuntime!.pendingClearContextTranscriptSync(context.sessionId);
+    if (pendingClear) {
+      await ompRpcRuntime!.connect(context);
+      const host = getHost();
+      if (!host) throw new Error("PI Host is unavailable while recovering an OMP clear-context operation");
+      await ompRpcRuntime!.recoverClearContextTranscriptSync(
+        context.sessionId,
+        (id, messages) => host.call("session.replaceMessages", { sessionId: id, messages }),
+      );
+    }
     // The composer's model picker only needs provider/model metadata, and the
     // full transcript is the slowest part of an attach on long sessions.
     return ompRpcRuntime!.attach(context, { includeMessages: input?.skipMessages !== true });
+  });
+  registrar.handleWithEvent(IPC.invoke.ompRpcClearContext, async (event, input) => {
+    const context = await ompSessionContext(event, input);
+    const host = getHost();
+    if (!host) throw new Error("PI Host 不可用");
+    const sourceResult = await host.call<{ session?: Record<string, any> | null }>("session.get", { id: context.sessionId, messageLimit: 1 });
+    const source = sourceResult.session;
+    if (!source || source.agentEngine !== "omp") throw new Error("只能清空 OMP 原生会话上下文");
+    if (source.remoteWorkspace) throw new Error("远程 OMP 会话暂不支持清空上下文同步");
+    await recoverOmpForkTranscriptSync(context.sessionId);
+    await ompRpcRuntime!.connect(context);
+    const pendingClear = await ompRpcRuntime!.pendingClearContextTranscriptSync(context.sessionId);
+    if (pendingClear) {
+      await ompRpcRuntime!.recoverClearContextTranscriptSync(
+        context.sessionId,
+        (id, messages) => host.call("session.replaceMessages", { sessionId: id, messages }),
+      );
+    }
+    return ompRpcRuntime!.clearContextAndSync({
+      sessionId: context.sessionId,
+      replaceTranscript: (id, messages) => host.call("session.replaceMessages", { sessionId: id, messages }),
+    });
   });
   registrar.handleWithEvent(IPC.invoke.ompRpcCommand, async (event, input) => {
     const context = await ompSessionContext(event, input);

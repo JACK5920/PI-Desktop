@@ -169,6 +169,7 @@ export function MessageMeta({
   responseModelId,
   usage,
   responseDurationMs,
+  thinkingDurationMs,
   responseOutputTokens,
   responseOutputEstimated,
 }: {
@@ -177,6 +178,7 @@ export function MessageMeta({
   responseModelId?: string;
   usage?: MessageUsage;
   responseDurationMs?: number;
+  thinkingDurationMs?: number;
   responseOutputTokens?: number;
   responseOutputEstimated?: boolean;
 }) {
@@ -191,7 +193,7 @@ export function MessageMeta({
     usage !== undefined && turnUsageBreakdown(usage).totalTokens > 0;
   const showThroughput = !usage && throughput !== undefined;
   const displayModel = modelId ?? responseModelId;
-  if (!engine && !displayModel && !showThroughput && !showTurnUsage) {
+  if (!engine && !displayModel && !showThroughput && !showTurnUsage && !(engine === "omp" && thinkingDurationMs !== undefined)) {
     return null;
   }
   return (
@@ -212,6 +214,11 @@ export function MessageMeta({
           <span className="message-meta-chip model" title={displayModel}>{displayModel}</span>
         )
       ) : null}
+      {engine === "omp" && typeof thinkingDurationMs === "number" && thinkingDurationMs > 0 ? (
+        <span className="message-meta-chip omp-thinking-duration" title={t("chat.thoughtFor", { time: formatThinkingDuration(thinkingDurationMs) })}>
+          {t("chat.thoughtFor", { time: formatThinkingDuration(thinkingDurationMs) })}
+        </span>
+      ) : null}
       {usage && showTurnUsage ? (
         <TurnUsageCapsule
           usage={usage}
@@ -228,6 +235,14 @@ export function MessageMeta({
       ) : null}
     </div>
   );
+}
+
+function formatThinkingDuration(durationMs: number): string {
+  if (durationMs < 10_000) return `${(durationMs / 1_000).toFixed(1)}s`;
+  const totalSeconds = Math.floor(durationMs / 1_000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return minutes > 0 ? `${minutes}m ${seconds}s` : `${totalSeconds}s`;
 }
 
 export function AssistantErrorMessage({ message }: { message: UiMessage }) {

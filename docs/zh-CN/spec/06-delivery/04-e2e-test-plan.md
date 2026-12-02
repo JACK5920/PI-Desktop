@@ -10402,10 +10402,10 @@ PluginPack 产物的解包目录，仅用于开发验证。验收 #1711 前需�
 - **自动化：** `apps/desktop/test/mini-window-mode.test.mjs` 覆盖窗口几何、状态快照、IPC 契约及输入框无分隔线契约。原生窗口定位和交互恢复仍需在目标平台运行桌面 E2E 验收。
 - **状态：** 已有单元测试/源码契约覆盖；原生平台验证仍待完成。
 
-### E2E-OMP-19.2-rpc-gui-parity
+### E2E-OMP-19.4.1-rpc-gui-parity
 
-- **前置条件：** OMP 19.2.0 可执行文件、临时 profile、合成模型目录和临时会话目录。不使用真实账号、不发起外部服务商请求、模型生成或用户会话。
-- **步骤：** 协商 RPC v2；读取状态与命令清单；查询已配置的 `@role`；应用角色和 `auto` 思考强度；检查空队列下的中止/交付响应，以及空会话的 resume 响应。再通过生产适配器和展示数据模型输入 retry-fallback、Agent Loop 错误、子代理等待/重试/模型进度 fixture。
-- **预期：** 原生 picker 返回并应用已配置角色；后续能力刷新失败不会把模型切换误报为失败；原生无操作/错误响应保持可见；Agent Loop 错误与服务商错误区分；仅展示 OMP 实际提供的子代理等待、重试、回退元数据。不发起外部模型请求。
-- **自动化覆盖：** `omp-rpc-command-parity.test.mjs`、`omp-rpc-frame-parity.test.mjs`、`omp-rpc-native-integration.test.mjs`、`omp-thinking-level-refresh.test.mjs`、`omp-session-controls.test.mjs`、`omp-subagent-progress.test.mjs` 和 `omp-subagent-turn-group.test.mjs`。
+- **前置条件：** OMP 19.4.1 可执行文件、临时 profile、合成模型目录和临时会话目录。不使用真实账号、不发起外部服务商请求、模型生成或用户会话。
+- **步骤：** 协商 RPC v2；读取状态与命令清单；加载含直接规则和路径作用域规则的受管 `toolInterceptor` overlay；映射实时与历史 OMP 对话记录中的思考块耗时；序列化自定义 `api.x.ai` 模型和一个非 xAI 对照模型；查询已配置的 `@role` 并应用角色与 `auto` effort；检查空队列下的中止/交付响应及空会话的 resume 响应。再通过生产适配器和展示数据模型输入 retry-fallback、Agent Loop 错误、子代理等待/重试/模型进度 fixture。
+- **预期：** OMP 接受已校验的 profile overlay；只有自定义 xAI 端点获得 `x-grok-conv-id`；GUI 将 OMP 思考耗时与回复总耗时分开显示，并可从原生历史恢复，其他服务商设置保持不变。原生 picker 返回并应用已配置角色；后续能力刷新失败不会把模型切换误报为失败；原生无操作/错误响应保持可见；Agent Loop 错误与服务商错误区分；仅展示 OMP 实际提供的子代理等待、重试、回退元数据。`clear_context` 只能通过专用、空闲时可用且明确确认的会话操作执行；核验活动分支重置边界、原生文件身份和 PI transcript 镜像替换，并覆盖 Host 写入中断后的恢复。会话或分支不匹配时必须拒绝修改，且该命令仍不得进入 Renderer 通用 RPC 白名单。不发起外部模型请求。
+- **自动化覆盖：** `omp-rpc-command-parity.test.mjs`、`omp-rpc-frame-parity.test.mjs`、`omp-rpc-native-integration.test.mjs`、`omp-thinking-level-refresh.test.mjs`、`omp-session-controls.test.mjs`、`omp-subagent-progress.test.mjs`、`omp-subagent-turn-group.test.mjs`、`omp-profile-settings.test.mjs` 和 `omp-custom-model.test.mjs`。
 - **规格：** `03-runtime/23-omp-rpc-gui-parity.md` 与 `03-runtime/08-error-codes.md`。

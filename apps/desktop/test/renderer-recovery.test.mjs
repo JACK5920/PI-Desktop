@@ -10,8 +10,11 @@ function recovery(overrides = {}) {
     windowCloseAccepted: false,
     windowDestroyed: false,
     webContentsDestroyed: false,
+    gpuFallbackMode: false,
     reload: () => calls.reload++,
-    log: (details, reloaded) => calls.logs.push({ details, reloaded }),
+    restartWithoutGpu: () => calls.gpuFallback = (calls.gpuFallback ?? 0) + 1,
+    showRepeatedCrashNotice: () => calls.notice = (calls.notice ?? 0) + 1,
+    log: (details, action) => calls.logs.push({ details, action }),
     ...overrides,
   };
   return { calls, dependencies };
@@ -32,7 +35,7 @@ describe("recoverRendererAfterGone", () => {
 
     assert.equal(recoverRendererAfterGone(details, dependencies), true);
     assert.equal(calls.reload, 1);
-    assert.deepEqual(calls.logs, [{ details, reloaded: true }]);
+    assert.deepEqual(calls.logs, [{ details, action: "reload" }]);
   });
 
   it("clean exits and windows outside the live main lifecycle are not reloaded", () => {
@@ -54,7 +57,7 @@ describe("recoverRendererAfterGone", () => {
       const { calls, dependencies } = recovery(overrides);
       assert.equal(recoverRendererAfterGone(details, dependencies), false);
       assert.equal(calls.reload, 0);
-      assert.deepEqual(calls.logs, [{ details, reloaded: false }]);
+      assert.deepEqual(calls.logs, [{ details, action: "none" }]);
     }
   });
 
@@ -105,5 +108,40 @@ describe("recoverRendererAfterGone", () => {
     const second = recovery();
     assert.equal(recoverRendererAfterGone(details, second.dependencies), true);
     assert.equal(second.calls.reload, 1, "should reload immediately after cooldown");
+  });
+
+  it("restarts once with GPU disabled after the bounded reload budget", () => {
+    mock.timers.enable({ apis: ["Date", "setTimeout"] });
+    mock.timers.tick(10_000);
+    const details = { reason: "crashed", exitCode: 1 };
+    const first = recovery();
+    const second = recovery();
+    const fallback = recovery();
+
+    assert.equal(recoverRendererAfterGone(details, first.dependencies), true);
+    assert.equal(recoverRendererAfterGone(details, second.dependencies), true);
+    assert.equal(second.calls.reload, 0, "the second retry is cooldown-delayed");
+    assert.equal(recoverRendererAfterGone(details, fallback.dependencies), true);
+    assert.equal(fallback.calls.gpuFallback, 1);
+    assert.equal(fallback.calls.reload, 0);
+    assert.deepEqual(fallback.calls.logs, [{ details, action: "gpu-fallback" }]);
+
+    mock.timers.tick(2_000);
+    assert.equal(second.calls.reload, 0, "the stale cooldown retry is cancelled");
+  });
+
+  it("stops automatic reloads and shows a notice if GPU fallback also crashes", () => {
+    mock.timers.enable({ apis: ["Date", "setTimeout"] });
+    mock.timers.tick(10_000);
+    const details = { reason: "crashed", exitCode: 1 };
+    recoverRendererAfterGone(details, recovery().dependencies);
+    mock.timers.tick(2_500);
+    recoverRendererAfterGone(details, recovery().dependencies);
+    const final = recovery({ gpuFallbackMode: true });
+
+    assert.equal(recoverRendererAfterGone(details, final.dependencies), false);
+    assert.equal(final.calls.reload, 0);
+    assert.equal(final.calls.notice, 1);
+    assert.deepEqual(final.calls.logs, [{ details, action: "stopped" }]);
   });
 });

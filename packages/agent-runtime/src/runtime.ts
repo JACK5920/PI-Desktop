@@ -4583,7 +4583,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    */
   private async resolveSubagentModel(
     key: string,
+    signal?: AbortSignal,
   ): Promise<RuntimeProviderConfig | undefined> {
+    signal?.throwIfAborted();
     const grants = this.subagentOverrideProviders;
     const cached = grants[key];
     if (cached) return cached;
@@ -4593,7 +4595,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         { key },
       );
       // A late response cannot authorize work in a newer turn or after disposal.
-      if (this.disposed || grants !== this.subagentOverrideProviders) return undefined;
+      if (
+        signal?.aborted ||
+        this.disposed ||
+        grants !== this.subagentOverrideProviders
+      ) {
+        signal?.throwIfAborted();
+        return undefined;
+      }
       if (result && typeof result === "object" && "modelId" in result) {
         const provider = result as RuntimeProviderConfig;
         const pinned = this.subagentProviders[key];
@@ -4616,8 +4625,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         return provider;
       }
     } catch {
+      signal?.throwIfAborted();
       // Host does not support on-demand resolution or the key is invalid.
     }
+    signal?.throwIfAborted();
     return undefined;
   }
 
@@ -4946,6 +4957,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       // here so the intent survives a tool built outside that path.
       executionMode: "parallel",
       execute: async (toolCallId, params, signal) => {
+        signal?.throwIfAborted();
         const requested = isRecord(params) ? String(params.agent ?? "") : "";
         const definition = this.subagents.find(
           (candidate) => candidate.name === normalizeSubagentName(requested),
@@ -5000,8 +5012,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               : this.subagentOverrideProviders[modelOverride];
             if (!provider) {
               try {
-                provider = await this.resolveSubagentModel(modelOverride);
+                provider = await this.resolveSubagentModel(modelOverride, signal);
               } catch {
+                signal?.throwIfAborted();
                 // Resolution failed; fall through to the error below.
               }
             }
@@ -5025,6 +5038,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             );
           }
         }
+        signal?.throwIfAborted();
         const declaredToolNames = resolveSubagentToolNames(
           definition,
           [...this.toolCatalog.keys()],

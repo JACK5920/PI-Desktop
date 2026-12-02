@@ -39,6 +39,20 @@ function thinkingContent(value: unknown): string {
   }).join("");
 }
 
+function thinkingDuration(value: unknown): number | undefined {
+  if (!Array.isArray(value)) return undefined;
+  let total = 0;
+  let found = false;
+  for (const block of value) {
+    if (block?.type !== "thinking") continue;
+    const duration = finiteAmount(block.duration);
+    if (duration === undefined) continue;
+    total += duration;
+    found = true;
+  }
+  return found ? Math.floor(total) : undefined;
+}
+
 function orderedInlineContent(value: unknown): Array<
   | { type: "text"; text: string }
   | { type: "image"; dataUrl: string; mimeType: string }
@@ -153,6 +167,7 @@ export function ompMessageToUiMessage(value: unknown, messageId: string, status:
     : []);
   // OMP times are milliseconds as floats; the durable side stores integers.
   const duration = isAssistant ? finiteCount(message.duration) : undefined;
+  const thinkingDurationMs = isAssistant ? thinkingDuration(message.content) : undefined;
   const ttft = isAssistant ? finiteCount(message.ttft) : undefined;
   return {
     id: messageId,
@@ -168,6 +183,7 @@ export function ompMessageToUiMessage(value: unknown, messageId: string, status:
       },
     } : {}),
     ...(thinkingContent(message.content) ? { thinking: thinkingContent(message.content) } : {}),
+    ...(thinkingDurationMs !== undefined ? { thinkingDurationMs } : {}),
     ...(inlineImages.length ? { inlineImages } : {}),
     ...(orderedContent.some((block) => block.type === "image") ? { inlineContent: orderedContent } : {}),
     createdAt,

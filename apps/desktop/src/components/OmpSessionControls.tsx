@@ -327,6 +327,11 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
     showToast(typeof result?.savedPath === "string" ? t("settings.omp.sessionHandoffSaved", { path: result.savedPath }) : t("settings.omp.sessionHandoffEmpty"), { variant: "info" });
   };
 
+  const queue = state.queuedMessages ?? { steering: [], followUp: [] };
+  const isBusy = state.isStreaming === true || state.isCompacting === true;
+  const selectedTreeRow = treeRows.find((row) => row.id === selectedTreeEntry);
+  const canForkSelectedTreeRow = !!selectedTreeRow && ["user", "assistant"].includes(selectedTreeRow.role ?? "");
+
   const copyLastAssistantText = async () => {
     if (!sessionId || busy) return;
     setBusy(true);
@@ -341,10 +346,23 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
     } finally { setBusy(false); }
   };
 
-  const queue = state.queuedMessages ?? { steering: [], followUp: [] };
-  const isBusy = state.isStreaming === true || state.isCompacting === true;
-  const selectedTreeRow = treeRows.find((row) => row.id === selectedTreeEntry);
-  const canForkSelectedTreeRow = !!selectedTreeRow && ["user", "assistant"].includes(selectedTreeRow.role ?? "");
+  const clearContext = async () => {
+    if (!sessionId || busy || isBusy || bashRunning || state.hasPendingAsyncWork === true) return;
+    const queuedCount = queue.steering.length + queue.followUp.length;
+    if (!window.confirm(t("settings.omp.clearContextConfirm", { count: queuedCount }))) return;
+    setBusy(true);
+    try {
+      const result = await api.clearOmpContext({ sessionId });
+      useAppStore.getState().syncNativeSessionTranscript(sessionId, result.messages);
+      const refreshResults = await Promise.allSettled([refresh(sessionId), refreshTree(sessionId), refreshStats(sessionId), refreshForkableMessages(sessionId)]);
+      const refreshFailed = refreshResults.some((item) => item.status === "rejected");
+      showToast(refreshFailed
+        ? t("settings.omp.clearContextRefreshFailed")
+        : t("settings.omp.clearContextSuccess", { droppedCount: result.droppedCount, queuedCount }), { variant: refreshFailed ? "info" : "success" });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
+    } finally { setBusy(false); }
+  };
 
   return <div className="omp-native-command-picker omp-session-controls">
     <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.sessionControls")} ariaLabel={t("settings.omp.sessionControls")} aria-expanded={open} onClick={() => { const next = !open; setOpen(next); if (next) void Promise.all([refresh(), refreshTree(), refreshStats(), refreshForkableMessages()]).catch((error) => showToast(error instanceof Error ? error.message : String(error), { variant: "error" })); }}><IconMore size={15} aria-hidden="true" /></TooltipButton>
@@ -400,6 +418,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         <label>{t("settings.omp.compactInstructions")}<input value={compactInstructions} onChange={(event) => setCompactInstructions(event.target.value)} placeholder={t("settings.omp.compactInstructionsOptional")} /></label>
         <button type="button" disabled={busy || isBusy} onClick={() => void run("compact", compactInstructions.trim() ? { customInstructions: compactInstructions.trim() } : {})}>{state.isCompacting ? t("settings.omp.compacting") : t("settings.omp.compactNow")}</button>
         {state.hasPendingAsyncWork ? <button type="button" disabled={busy} onClick={() => void run("abort_retry")}>{t("settings.omp.abortRetry")}</button> : null}
+        {(Number(state.messageCount) > 0 || queue.steering.length > 0 || queue.followUp.length > 0) ? <button type="button" className="omp-session-clear-context" disabled={busy || isBusy || bashRunning || state.hasPendingAsyncWork === true} onClick={() => void clearContext()}>{t("settings.omp.clearContext")}</button> : null}
         <div className="omp-session-inline"><button type="button" disabled={busy || isBusy} onClick={() => void exportSession()}>{t("settings.omp.exportSession")}</button><button type="button" disabled={busy || isBusy} onClick={() => void handoff()}>{t("settings.omp.createHandoff")}</button></div>
       </section>
       <section className="omp-session-section"><strong>{t("settings.omp.nativeBash")}</strong><small>{t("settings.omp.nativeBashHint")}</small><label><input type="checkbox" checked={bashExcludeFromContext} disabled={state.supportsBashExcludeFromContext !== true || busy || bashRunning} onChange={(event) => setBashExcludeFromContext(event.target.checked)} />{t("settings.omp.bashExcludeFromContext")}</label>{state.supportsBashExcludeFromContext !== true ? <small>{t("settings.omp.bashExcludeFromContextUnsupported")}</small> : null}<span className="omp-session-inline"><input value={bash} onChange={(event) => setBash(event.target.value)} placeholder={t("settings.omp.nativeBashPlaceholder")} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void executeBash(); } }} /><button type="button" disabled={bashRunning || !bash.trim()} onClick={() => void executeBash()}>{bashRunning ? t("settings.omp.bashRunning") : t("settings.omp.runBash")}</button></span>{bashRunning ? <button type="button" disabled={busy} onClick={() => void run("abort_bash")}>{t("settings.omp.abortBash")}</button> : null}{bashOutput ? <pre className="omp-session-bash-output">{bashOutput}</pre> : null}</section>

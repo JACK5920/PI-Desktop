@@ -860,6 +860,23 @@ export type OmpModelOverride = {
 export type OmpModelOverrideInput = OmpModelOverride & { key: string };
 
 export type OmpCustomModelApiStyle = "openai-completions" | "openai-responses" | "anthropic-messages" | "google-generative-ai";
+export type OmpToolInterceptorRule = {
+  path?: string;
+  paths?: string[];
+  pathPrefix?: string;
+  pathPrefixes?: string[];
+  rules?: OmpToolInterceptorRule[];
+  values?: OmpToolInterceptorRule[];
+  items?: OmpToolInterceptorRule[];
+  tools?: string[];
+  message?: string;
+  pattern?: string;
+  question?: string;
+  flags?: string;
+  threshold?: number;
+  suggestedTool?: string;
+  whenPolicy?: "prompt" | "allow";
+};
 
 /** One model stored under a custom OMP service, with what the picker kept. */
 export type OmpCustomModelEntry = {
@@ -1101,8 +1118,25 @@ export const api = {
   setOmpHiddenModels: (hiddenModels: string[]) => invoke<{ hiddenModels: string[] }>(IPC.invoke.ompModelVisibilitySet, { hiddenModels }),
   getOmpModelOverrides: () => invoke<{ overrides: Record<string, OmpModelOverride> }>(IPC.invoke.ompModelOverrideGet),
   setOmpModelOverride: (input: OmpModelOverrideInput) => invoke<{ overrides: Record<string, OmpModelOverride> }>(IPC.invoke.ompModelOverrideSet, input),
-  getOmpProfileSettings: () => invoke<{ defaultThinkingLevel: string | null; worktreeOnExit: "keep" | "ask" | "remove" | "force" | null; configPath: string }>(IPC.invoke.ompProfileSettingsGet),
-  setOmpProfileSettings: (input: { defaultThinkingLevel?: string | null; worktreeOnExit?: "keep" | "ask" | "remove" | "force" | null }) => invoke<{ defaultThinkingLevel: string | null; worktreeOnExit: "keep" | "ask" | "remove" | "force" | null; configPath: string }>(IPC.invoke.ompProfileSettingsSet, input),
+  getOmpProfileSettings: () => invoke<{
+    defaultThinkingLevel: string | null;
+    worktreeOnExit: "keep" | "ask" | "remove" | "force" | null;
+    toolInterceptorEnabled: boolean | null;
+    toolInterceptorRules: OmpToolInterceptorRule[] | null;
+    configPath: string;
+  }>(IPC.invoke.ompProfileSettingsGet),
+  setOmpProfileSettings: (input: {
+    defaultThinkingLevel?: string | null;
+    worktreeOnExit?: "keep" | "ask" | "remove" | "force" | null;
+    toolInterceptorEnabled?: boolean | null;
+    toolInterceptorRules?: OmpToolInterceptorRule[] | null;
+  }) => invoke<{
+    defaultThinkingLevel: string | null;
+    worktreeOnExit: "keep" | "ask" | "remove" | "force" | null;
+    toolInterceptorEnabled: boolean | null;
+    toolInterceptorRules: OmpToolInterceptorRule[] | null;
+    configPath: string;
+  }>(IPC.invoke.ompProfileSettingsSet, input),
   stopOmpManagement: () => invoke<{ ok: boolean }>(IPC.invoke.ompManagementStop),
   onOmpEngineProgress: (listener: (progress: OmpEngineProgress) => void) => {
     if (!window.piDesktop?.on) return () => undefined;
@@ -1151,6 +1185,8 @@ export const api = {
   },
   attachOmpRpc: (input: { sessionId: string; skipMessages?: boolean }) =>
     invoke<{ runId: string; state: unknown; messages: unknown }>(IPC.invoke.ompRpcAttach, input),
+  clearOmpContext: (input: { sessionId: string }) =>
+    invoke<{ droppedCount: number; messages: UiMessage[] }>(IPC.invoke.ompRpcClearContext, input),
   forkOmpSession: (input: { sessionId: string; entryId: string }) =>
     invoke<{ session: SessionSummary; parentMessages: UiMessage[] }>(IPC.invoke.ompRpcForkSession, input)
       .then((result) => ({ ...result, session: normalizeSession(result.session) })),

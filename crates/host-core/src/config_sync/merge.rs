@@ -99,11 +99,34 @@ fn merge_application_fields(
     Some(result)
 }
 
+/// Synthesize the delete implied by a record that is absent on one side but
+/// present in the acknowledged base.
+fn implicit_tombstone(base: &PortableEntity) -> PortableEntity {
+    PortableEntity {
+        domain: base.domain.clone(),
+        entity_id: base.entity_id.clone(),
+        label: base.label.clone(),
+        deleted: true,
+        requires_approval: false,
+        secret_bearing: base.secret_bearing,
+        mapping_required: base.mapping_required,
+        digest: base.digest.clone(),
+        payload: base.payload.clone(),
+        resource_ids: Vec::new(),
+    }
+}
+
+fn has_conflict_candidates(keys: &BTreeSet<(String, String)>, base: &PortableEntity) -> bool {
+    ["local", "remote"]
+        .iter()
+        .any(|suffix| keys.contains(&(base.domain.clone(), format!("{}:{suffix}", base.entity_id))))
+}
+
 /// Merge a captured local state and a remote revision against the last
-/// acknowledged common base. A missing entity is meaningful only when it is
-/// present in the base; callers represent that deletion as a tombstone before
-/// invoking this function. This keeps category opt-out from becoming an
-/// accidental remote delete.
+/// acknowledged common base. Category opt-out must retain the acknowledged
+/// value in the captured local state; only selected deletions may be inferred
+/// from absence. Existing conflict candidates are retained as their own
+/// entities and must not make the absent canonical key look deleted.
 pub fn three_way(
     base: Option<&RevisionManifest>,
     local: &RevisionManifest,
@@ -112,6 +135,8 @@ pub fn three_way(
     let base = index(base);
     let local = index(Some(local));
     let remote = index(remote);
+    let candidate_keys: BTreeSet<(String, String)> =
+        local.keys().chain(remote.keys()).cloned().collect();
     let mut keys = BTreeSet::new();
     keys.extend(base.keys().cloned());
     keys.extend(local.keys().cloned());
@@ -196,49 +221,35 @@ pub fn three_way(
                 local.cloned().into_iter().collect()
             }
             (Some(base), None, Some(remote)) if same_version(remote, base) => {
-                vec![PortableEntity {
-                    domain: base.domain.clone(),
-                    entity_id: base.entity_id.clone(),
-                    label: base.label.clone(),
-                    deleted: true,
-                    requires_approval: false,
-                    secret_bearing: base.secret_bearing,
-                    mapping_required: base.mapping_required,
-                    digest: base.digest.clone(),
-                    payload: base.payload.clone(),
-                    resource_ids: Vec::new(),
-                }]
+                vec![implicit_tombstone(base)]
             }
             (Some(base), Some(local), None) if same_version(local, base) => {
-                vec![PortableEntity {
-                    domain: base.domain.clone(),
-                    entity_id: base.entity_id.clone(),
-                    label: base.label.clone(),
-                    deleted: true,
-                    requires_approval: false,
-                    secret_bearing: base.secret_bearing,
-                    mapping_required: base.mapping_required,
-                    digest: base.digest.clone(),
-                    payload: base.payload.clone(),
-                    resource_ids: Vec::new(),
-                }]
+                vec![implicit_tombstone(base)]
             }
-            (Some(base), None, None) => vec![PortableEntity {
-                domain: base.domain.clone(),
-                entity_id: base.entity_id.clone(),
-                label: base.label.clone(),
-                deleted: true,
-                requires_approval: false,
-                secret_bearing: base.secret_bearing,
-                mapping_required: base.mapping_required,
-                digest: base.digest.clone(),
-                payload: base.payload.clone(),
-                resource_ids: Vec::new(),
-            }],
+            (Some(base), None, None) if has_conflict_candidates(&candidate_keys, base) => {
+                // A prior merge may have replaced the canonical key with
+                // `:local` / `:remote` candidates. Their presence is not a
+                // deletion of the original entity.
+                vec![]
+            }
+            (Some(base), None, None) => vec![implicit_tombstone(base)],
+            // One side has no record while the other changed it relative to
+            // the base. Absence means deletion, not an invalid merge state.
+            (Some(_), Some(local), None) if local.deleted => vec![local.clone()],
+            (Some(_), None, Some(remote)) if remote.deleted => vec![remote.clone()],
+            (Some(base), Some(local), None) if has_conflict_candidates(&candidate_keys, base) => {
+                // The remote head already carries an unresolved local/remote
+                // pair for this entity; do not reinterpret it as a deletion.
+                vec![local.clone()]
+            }
             (Some(base), local, remote) => {
-                let local = local.ok_or_else(|| anyhow::anyhow!("local merge state missing"))?;
-                let remote = remote.ok_or_else(|| anyhow::anyhow!("remote merge state missing"))?;
-                let (local_candidate, remote_candidate) = choose_conflict(local, remote);
+                let (local, remote) = match (local, remote) {
+                    (Some(local), Some(remote)) => (local.clone(), remote.clone()),
+                    (Some(local), None) => (local.clone(), implicit_tombstone(base)),
+                    (None, Some(remote)) => (implicit_tombstone(base), remote.clone()),
+                    (None, None) => bail!("CONFIG_SYNC_INVALID: merge state is empty"),
+                };
+                let (local_candidate, remote_candidate) = choose_conflict(&local, &remote);
                 conflicts.push(MergeConflict {
                     domain: base.domain.clone(),
                     entity_id: base.entity_id.clone(),
@@ -525,5 +536,64 @@ mod tests {
         assert_eq!(merged.entities.len(), 2);
         assert!(merged.entities.iter().any(|entity| entity.deleted));
         assert!(merged.entities.iter().any(|entity| !entity.deleted));
+    }
+
+    #[test]
+    fn implicit_local_deletion_conflicts_with_remote_edit() {
+        let base = manifest(vec![entity("a", "base")]);
+        let local = manifest(vec![]);
+        let remote = manifest(vec![entity("a", "remote-edit")]);
+
+        let merged = three_way(Some(&base), &local, Some(&remote)).expect("delete versus edit");
+
+        assert_eq!(merged.conflicts.len(), 1);
+        assert_eq!(merged.conflicts[0].reason, "delete-versus-edit");
+        assert_eq!(merged.entities.len(), 2);
+        assert!(merged
+            .entities
+            .iter()
+            .any(|item| item.entity_id == "a:local" && item.deleted));
+        assert!(merged
+            .entities
+            .iter()
+            .any(|item| item.entity_id == "a:remote" && !item.deleted));
+    }
+
+    #[test]
+    fn implicit_deletions_on_both_sides_converge_to_a_tombstone() {
+        let base = manifest(vec![entity("a", "base")]);
+        let local = manifest(vec![]);
+        let remote = manifest(vec![]);
+
+        let merged = three_way(Some(&base), &local, Some(&remote)).expect("both deleted");
+
+        assert!(merged.conflicts.is_empty());
+        assert_eq!(merged.entities.len(), 1);
+        assert_eq!(merged.entities[0].entity_id, "a");
+        assert!(merged.entities[0].deleted);
+    }
+
+    #[test]
+    fn pending_local_conflict_candidates_are_not_reinterpreted_as_deletion() {
+        let base = manifest(vec![entity("a", "base")]);
+        let local = manifest(vec![
+            entity("a:local", "candidate-local"),
+            entity("a:remote", "candidate-remote"),
+        ]);
+        let remote = manifest(vec![]);
+
+        let merged =
+            three_way(Some(&base), &local, Some(&remote)).expect("preserve conflict candidates");
+
+        assert!(merged.conflicts.is_empty());
+        assert!(!merged.entities.iter().any(|item| item.entity_id == "a"));
+        assert!(merged
+            .entities
+            .iter()
+            .any(|item| item.entity_id == "a:local"));
+        assert!(merged
+            .entities
+            .iter()
+            .any(|item| item.entity_id == "a:remote"));
     }
 }

@@ -26,6 +26,7 @@ export type AssistantTurnSummary = {
   latestUsageMessage?: UiMessage;
   usage?: MessageUsage;
   responseDurationMs?: number;
+  thinkingDurationMs?: number;
   responseOutputTokens?: number;
   responseOutputEstimated: boolean;
   hasError: boolean;
@@ -83,7 +84,7 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
       result.actionMessage = reply.message;
       result.hasContent = true;
     }
-    if (message.modelId || message.usage || message.responseDurationMs || message.responseOutputTokens) {
+    if (message.modelId || message.usage || message.responseDurationMs || message.thinkingDurationMs || message.responseOutputTokens) {
       result.metaMessage = message;
     }
     result.hasError ||= Boolean(message.error);
@@ -91,6 +92,10 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
     const duration = message.responseDurationMs;
     if (typeof duration === "number" && Number.isFinite(duration) && duration > 0) {
       result.responseDurationMs = (result.responseDurationMs ?? 0) + duration;
+    }
+    const thinkingDuration = message.thinkingDurationMs;
+    if (typeof thinkingDuration === "number" && Number.isFinite(thinkingDuration) && thinkingDuration >= 0) {
+      result.thinkingDurationMs = (result.thinkingDurationMs ?? 0) + thinkingDuration;
     }
     const output = message.usage?.outputTokens ?? message.responseOutputTokens;
     if (typeof output === "number" && Number.isFinite(output) && output > 0) {

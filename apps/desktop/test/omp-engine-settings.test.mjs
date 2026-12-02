@@ -130,6 +130,25 @@ test("OMP profile worktree exit settings require a UI confirmation for force cle
   assert.match(settingsIpc, /worktreeOnExit/);
 });
 
+test("OMP profile exposes a validated native tool interceptor editor without changing PI approval controls", async () => {
+  const profile = await readFile(new URL("../src/components/settings/OmpProfileSettings.tsx", import.meta.url), "utf8");
+  const profileModule = await readFile(new URL("../electron/main/omp/profile-settings.mjs", import.meta.url), "utf8");
+  const en = await readFile(new URL("../../../packages/i18n/src/locales/en/index.ts", import.meta.url), "utf8");
+  const zh = await readFile(new URL("../../../packages/i18n/src/locales/zh-CN/index.ts", import.meta.url), "utf8");
+  assert.match(profile, /Textarea/);
+  assert.match(profile, /JSON\.parse\(toolInterceptorRulesDraft\)/);
+  assert.match(profile, /toolInterceptorRules: null/);
+  assert.match(profileModule, /TOOL_INTERCEPTOR_RULE_KEYS/);
+  assert.match(profileModule, /new RegExp\(pattern, flags/);
+  assert.match(profileModule, /threshold/);
+  assert.match(profileModule, /whenPolicy/);
+  assert.match(profileModule, /unknown field/);
+  for (const locale of [en, zh]) {
+    assert.match(locale, /profileToolInterceptorTitle:/);
+    assert.match(locale, /profileToolInterceptorRulesDescription:/);
+  }
+});
+
 test("OMP thinking-level names and the composer label use separate locale keys", async () => {
   const picker = await readFile(new URL("../src/features/chat/composer/ComposerOmpModelPicker.tsx", import.meta.url), "utf8");
   const en = await readFile(new URL("../../../packages/i18n/src/locales/en/index.ts", import.meta.url), "utf8");

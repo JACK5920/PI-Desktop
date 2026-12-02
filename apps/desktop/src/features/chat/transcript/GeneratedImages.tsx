@@ -5,12 +5,13 @@ import { useReferencedImageDataUrl } from "../../../lib/use-referenced-image-dat
 import { toolResultPayload } from "../../../lib/tool-presentation";
 import { useAppStore } from "../../../stores/app-store";
 import { Button, TooltipButton } from "../../../components/ui";
-import { IconDownload } from "../../../components/icons";
+import { IconCopy, IconDownload } from "../../../components/icons";
 import { GeneratedImageViewer } from "./GeneratedImageViewer";
 import { GeneratedImageThumbnail, type GeneratedImageRef } from "./GeneratedImageThumbnail";
 import { generatedImageDownloadName } from "./generated-image-download";
 import { ContextMenu } from "../../../components/ContextMenu";
 import { useChatFileMenu } from "../../../hooks/use-chat-file-menu";
+import { copyGeneratedImageToClipboard } from "./generated-image-clipboard.mjs";
 
 function ImageResult({
   path,
@@ -24,8 +25,21 @@ function ImageResult({
   onOpen: (trigger: HTMLButtonElement) => void;
 }) {
   const { t } = useTranslation();
+  const [copying, setCopying] = useState(false);
   const dataUrl = useReferencedImageDataUrl(path, mimeType);
   const downloadName = generatedImageDownloadName(dataUrl, index);
+  const copyImage = async () => {
+    if (!dataUrl || copying) return;
+    setCopying(true);
+    try {
+      await copyGeneratedImageToClipboard(dataUrl);
+      useAppStore.getState().showToast(t("settings.generatedImageCopied"), { variant: "success" });
+    } catch {
+      useAppStore.getState().showToast(t("settings.generatedImageCopyFailed"), { variant: "error" });
+    } finally {
+      setCopying(false);
+    }
+  };
   return (
     <figure className="generated-image-card" data-file-ref={path}>
       <TooltipButton
@@ -41,6 +55,17 @@ function ImageResult({
         )}
       </TooltipButton>
       <figcaption className="generated-image-actions">
+        {dataUrl ? (
+          <TooltipButton
+            type="button"
+            className="generated-image-copy"
+            disabled={copying}
+            onClick={() => void copyImage()}
+            tooltip={t("settings.copyGeneratedImage")}
+          >
+            <IconCopy size={18} />
+          </TooltipButton>
+        ) : null}
         {downloadName && dataUrl ? (
           <a href={dataUrl} download={downloadName} aria-label={t("settings.downloadGeneratedImage")} title={t("settings.downloadGeneratedImage")}>
             <IconDownload size={18} />

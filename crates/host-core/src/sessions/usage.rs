@@ -50,6 +50,40 @@ fn known_cost(record: &Value) -> bool {
                 .is_some_and(|n| n.is_finite() && n >= 0.0)
         })
 }
+
+/// Replayed snapshots for the same physical request can enrich token
+/// breakdowns without representing a second charge. Keep the first snapshot's
+/// values when both sides disagree, but fill fields it did not report and
+/// prefer a complete known cost over an unknown/estimated one.
+fn merge_equal_count_replay(previous: &Value, incoming: &Value) -> Value {
+    let (preferred, other) = match (
+        known_cost(previous),
+        known_cost(incoming),
+        previous.get("costStatus").and_then(Value::as_str) == Some("reported"),
+        incoming.get("costStatus").and_then(Value::as_str) == Some("reported"),
+    ) {
+        (false, true, _, _) | (true, true, false, true) => (incoming, previous),
+        _ => (previous, incoming),
+    };
+    let mut merged = preferred.as_object().cloned().unwrap_or_default();
+    if let Some(fields) = other.as_object() {
+        for (key, value) in fields {
+            if key != "cost" && key != "costStatus" {
+                merged.entry(key.clone()).or_insert_with(|| value.clone());
+            }
+        }
+    }
+    if !known_cost(preferred) && known_cost(other) {
+        if let Some(cost) = other.get("cost") {
+            merged.insert("cost".into(), cost.clone());
+        }
+        if let Some(status) = other.get("costStatus") {
+            merged.insert("costStatus".into(), status.clone());
+        }
+    }
+    Value::Object(merged)
+}
+
 fn sum_counts(records: &[Value], key: &str) -> i64 {
     records.iter().fold(0_i64, |total, record| {
         total.saturating_add(count(record, key))
@@ -110,14 +144,10 @@ pub(super) fn merge_usage(existing: Option<&Value>, incoming: &Value) -> Value {
             let previous = &records[index];
             let incoming_count = count(record, "totalTokens");
             let previous_count = count(previous, "totalTokens");
-            if incoming_count > previous_count
-                || (incoming_count == previous_count
-                    && (!known_cost(previous)
-                        || (known_cost(record)
-                            && record.get("costStatus").and_then(Value::as_str)
-                                == Some("reported"))))
-            {
+            if incoming_count > previous_count {
                 records[index] = record.clone();
+            } else if incoming_count == previous_count {
+                records[index] = merge_equal_count_replay(previous, record);
             }
         } else {
             records.push(record.clone());
@@ -322,6 +352,31 @@ mod tests {
             assert_eq!(total["costStatus"], "reported");
             assert_eq!(total["cost"]["total"], 0.15);
         }
+    }
+
+    #[test]
+    fn equal_token_replay_fills_missing_usage_breakdown_without_double_counting() {
+        let mut sparse = operation("request", false);
+        let mut detailed = operation("request", false);
+        detailed["cacheReadTokens"] = json!(7);
+        detailed["cacheWriteTokens"] = json!(2);
+        detailed["reasoningTokens"] = json!(5);
+        detailed["providerId"] = json!("provider-a");
+
+        for (left, right) in [(&sparse, &detailed), (&detailed, &sparse)] {
+            let merged = merge_usage(Some(left), right);
+            assert_eq!(merged["totalTokens"], 15);
+            assert_eq!(merged["operations"].as_array().unwrap().len(), 1);
+            let operation = &merged["operations"][0];
+            assert_eq!(operation["cacheReadTokens"], 7);
+            assert_eq!(operation["cacheWriteTokens"], 2);
+            assert_eq!(operation["reasoningTokens"], 5);
+            assert_eq!(operation["providerId"], "provider-a");
+        }
+        sparse["cacheReadTokens"] = json!(1);
+        detailed["cacheReadTokens"] = json!(7);
+        let conflicting = merge_usage(Some(&sparse), &detailed);
+        assert_eq!(conflicting["operations"][0]["cacheReadTokens"], 1);
     }
 
     #[test]

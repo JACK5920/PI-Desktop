@@ -17,6 +17,13 @@ const LEGACY_RECORDS_FILE = "pi-custom-model.json";
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_MAX_TOKENS = 8_192;
+let modelsJsonMutationQueue: Promise<void> = Promise.resolve();
+
+async function withModelsJsonMutation<T>(operation: () => Promise<T>): Promise<T> {
+  const result = modelsJsonMutationQueue.then(operation, operation);
+  modelsJsonMutationQueue = result.then(() => undefined, () => undefined);
+  return result;
+}
 
 export type OmpCustomModelApi = "openai-completions" | "openai-responses" | "anthropic-messages" | "google-generative-ai";
 
@@ -111,6 +118,12 @@ export function normalizeOmpCustomModelBaseUrl(input: string): string {
   const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
   if (url.protocol !== "https:" && !loopback) throw new Error("非本机服务必须使用 HTTPS");
   return url.toString().replace(/\/$/, "");
+}
+
+function isXaiApiEndpoint(baseUrl: string, api: OmpCustomModelApi): boolean {
+  if (api !== "openai-completions" && api !== "openai-responses") return false;
+  try { return new URL(baseUrl).hostname.toLowerCase() === "api.x.ai"; }
+  catch { return false; }
 }
 
 function isThinkingLevel(value: unknown): value is OmpThinkingLevel {
@@ -376,6 +389,53 @@ async function syncProviderOverrides(profileDir: string, providerId: string, ent
   }
 }
 
+/**
+ * Upgrade already-saved app-managed xAI providers before the OMP child reads
+ * models.json. This is idempotent, leaves credentials and unrelated providers
+ * untouched, and preserves any explicit session-header override.
+ */
+async function ensureXaiPromptCacheSessionHeaders(profileDir: string, providers: StoredProvider[]): Promise<void> {
+  const xaiProviderIds = new Set(providers
+    .filter((provider) => isXaiApiEndpoint(provider.baseUrl, provider.api))
+    .map((provider) => ompCustomModelProviderId(provider.id)));
+  if (xaiProviderIds.size === 0) return;
+
+  await withModelsJsonMutation(async () => {
+    const path = join(profileDir, "models.json");
+    let root: Record<string, any>;
+    try { root = await readJson(path); }
+    catch { return; } // Preserve the existing engine error path for a corrupt catalog.
+    const rows = root.providers && typeof root.providers === "object" && !Array.isArray(root.providers)
+      ? root.providers
+      : null;
+    if (!rows) return;
+
+    let changed = false;
+    const nextRows = { ...rows };
+    for (const providerId of xaiProviderIds) {
+      const row = rows[providerId];
+      if (!row || typeof row !== "object" || Array.isArray(row) ||
+        !isXaiApiEndpoint(typeof row.baseUrl === "string" ? row.baseUrl : "", row.api)) continue;
+      if (!Array.isArray(row.models)) continue;
+      const models = row.models.map((model: unknown) => {
+        if (!model || typeof model !== "object" || Array.isArray(model)) return model;
+        const record = model as Record<string, unknown>;
+        const currentCompat = record.compat;
+        if (currentCompat !== undefined && currentCompat !== null &&
+          (typeof currentCompat !== "object" || Array.isArray(currentCompat))) return model;
+        const compat = (currentCompat ?? {}) as Record<string, unknown>;
+        if (typeof compat.promptCacheSessionHeader === "string" && compat.promptCacheSessionHeader.length > 0) return model;
+        changed = true;
+        return { ...record, compat: { ...compat, promptCacheSessionHeader: "x-grok-conv-id" } };
+      });
+      if (models.some((model: unknown, index: number) => model !== row.models[index])) {
+        nextRows[providerId] = { ...row, models };
+      }
+    }
+    if (changed) await atomicJson(path, { ...root, providers: nextRows });
+  });
+}
+
 async function clearProviderOverrides(profileDir: string, providerId: string): Promise<void> {
   const prefix = `${encodeURIComponent(providerId)}::`;
   let existing: Record<string, unknown> = {};
@@ -404,6 +464,7 @@ export async function readOmpCustomModelKeys(
   getSecret: (id: string) => Promise<string | null>,
 ): Promise<Record<string, string>> {
   const providers = await readStoredProviders(profileDir);
+  await ensureXaiPromptCacheSessionHeaders(profileDir, providers);
   const entries = await Promise.all(providers.map(async (provider) => {
     if (provider.auth !== "apiKey") return null;
     const value = await getSecret(provider.id);
@@ -437,40 +498,47 @@ export async function saveOmpCustomModel(
     id = uniqueId(providers, slugify(entries[0].id || providerName));
   }
   const providerId = ompCustomModelProviderId(id);
-  const root = await readJson(join(profileDir, "models.json"));
-  const rows = root.providers && typeof root.providers === "object" && !Array.isArray(root.providers)
-    ? root.providers
-    : {};
   const keyProvided = apiKey.length > 0;
   if (input.auth === "none") await secrets.delete(id);
   else if (keyProvided) await secrets.set(id, apiKey);
   const configured = input.auth === "none" || keyProvided || await secrets.has(id);
   if (!configured) throw new Error("请填写 API Key，或将认证方式切换为“无需 API Key”");
+  const xaiEndpoint = isXaiApiEndpoint(baseUrl, input.api);
 
-  rows[providerId] = {
-    baseUrl,
-    api: input.api,
-    auth: input.auth,
-    ...(input.auth === "apiKey" ? { apiKey: ompCustomModelEnvName(id), authHeader: true } : {}),
-    models: entries.map((entry) => {
-      const map = thinkingLevelMap(entry.thinkingLevels);
-      return {
-        id: entry.id,
-        ...(entry.displayName ? { name: entry.displayName } : {}),
-        contextWindow: entry.contextWindow,
-        maxTokens: entry.maxTokens,
-        input: entry.supportsImages ? ["text", "image"] : ["text"],
-        supportsTools: true,
-        reasoning: entry.thinkingLevels.some((level) => level !== "off"),
-        ...(map ? { thinkingLevelMap: map } : {}),
-        ...(typeof entry.supportsReasoningEffort === "boolean"
-          ? { compat: { supportsReasoningEffort: entry.supportsReasoningEffort } }
-          : {}),
-      };
-    }),
-  };
   await mkdir(profileDir, { recursive: true });
-  await atomicJson(join(profileDir, "models.json"), { ...root, providers: rows });
+  await withModelsJsonMutation(async () => {
+    const root = await readJson(join(profileDir, "models.json"));
+    const rows = root.providers && typeof root.providers === "object" && !Array.isArray(root.providers)
+      ? root.providers
+      : {};
+    rows[providerId] = {
+      baseUrl,
+      api: input.api,
+      auth: input.auth,
+      ...(input.auth === "apiKey" ? { apiKey: ompCustomModelEnvName(id), authHeader: true } : {}),
+      models: entries.map((entry) => {
+        const map = thinkingLevelMap(entry.thinkingLevels);
+        const compat = {
+          ...(typeof entry.supportsReasoningEffort === "boolean"
+            ? { supportsReasoningEffort: entry.supportsReasoningEffort }
+            : {}),
+          ...(xaiEndpoint ? { promptCacheSessionHeader: "x-grok-conv-id" } : {}),
+        };
+        return {
+          id: entry.id,
+          ...(entry.displayName ? { name: entry.displayName } : {}),
+          contextWindow: entry.contextWindow,
+          maxTokens: entry.maxTokens,
+          input: entry.supportsImages ? ["text", "image"] : ["text"],
+          supportsTools: true,
+          reasoning: entry.thinkingLevels.some((level) => level !== "off"),
+          ...(map ? { thinkingLevelMap: map } : {}),
+          ...(Object.keys(compat).length ? { compat } : {}),
+        };
+      }),
+    };
+    await atomicJson(join(profileDir, "models.json"), { ...root, providers: rows });
+  });
 
   const stored: StoredProvider = {
     id,
@@ -520,18 +588,20 @@ export async function updateOmpCustomModelTuning(
   const supportsImages = patch.supportsImages ?? current.supportsImages;
   const nextEntry: OmpCustomModelEntry = { ...current, contextWindow, maxTokens, supportsImages };
 
-  const path = join(profileDir, "models.json");
-  const root = await readJson(path);
-  const rows = root.providers && typeof root.providers === "object" && !Array.isArray(root.providers) ? root.providers : null;
-  const row = rows?.[providerId];
-  if (row && typeof row === "object" && Array.isArray(row.models)) {
-    row.models = row.models.map((model: Record<string, unknown>) =>
-      model && typeof model === "object" && model.id === nextEntry.id
-        ? { ...model, contextWindow, maxTokens, input: supportsImages ? ["text", "image"] : ["text"] }
-        : model,
-    );
-    await atomicJson(path, { ...root, providers: rows });
-  }
+  await withModelsJsonMutation(async () => {
+    const path = join(profileDir, "models.json");
+    const root = await readJson(path);
+    const rows = root.providers && typeof root.providers === "object" && !Array.isArray(root.providers) ? root.providers : null;
+    const row = rows?.[providerId];
+    if (row && typeof row === "object" && Array.isArray(row.models)) {
+      row.models = row.models.map((model: Record<string, unknown>) =>
+        model && typeof model === "object" && model.id === nextEntry.id
+          ? { ...model, contextWindow, maxTokens, input: supportsImages ? ["text", "image"] : ["text"] }
+          : model,
+      );
+      await atomicJson(path, { ...root, providers: rows });
+    }
+  });
   const nextProvider: StoredProvider = {
     ...provider,
     models: provider.models.map((entry, index) => (index === entryIndex ? nextEntry : entry)),
@@ -551,13 +621,15 @@ export async function removeOmpCustomModel(
   if (!ID_PATTERN.test(id)) throw new Error("自定义模型标识无效");
   const providers = await readStoredProviders(profileDir);
   const providerId = ompCustomModelProviderId(id);
-  const path = join(profileDir, "models.json");
-  const current = await readJson(path);
-  if (current.providers && typeof current.providers === "object") {
-    const rows = { ...current.providers };
-    delete rows[providerId];
-    await atomicJson(path, { ...current, providers: rows });
-  }
+  await withModelsJsonMutation(async () => {
+    const path = join(profileDir, "models.json");
+    const current = await readJson(path);
+    if (current.providers && typeof current.providers === "object") {
+      const rows = { ...current.providers };
+      delete rows[providerId];
+      await atomicJson(path, { ...current, providers: rows });
+    }
+  });
   const selectedPath = join(profileDir, "pi-selected-model.json");
   const selected = await readJson(selectedPath);
   if (selected.provider === providerId) {

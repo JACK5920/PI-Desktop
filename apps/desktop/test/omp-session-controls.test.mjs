@@ -103,6 +103,9 @@ test("OMP session panel routes mutations through native RPC and clearly separate
   assert.match(component, /command: "get_session_lease"/);
   assert.match(component, /sessionLeaseState/);
   assert.match(component, /command: "get_last_assistant_text"/);
+  assert.match(component, /clearOmpContext\(\{ sessionId \}\)/);
+  assert.match(component, /window\.confirm\(t\("settings\.omp\.clearContextConfirm"/);
+  assert.match(component, /syncNativeSessionTranscript\(sessionId, result\.messages\)/);
   const picker = await readFile(new URL("../src/features/chat/composer/ComposerOmpModelPicker.tsx", import.meta.url), "utf8");
   assert.match(picker, /command: "set_slow_mode"/);
   assert.match(picker, /slowModeSupported/);

@@ -85,6 +85,75 @@ export type OmpForkTranscriptSync = {
   createdAt: number;
 };
 
+export type OmpClearContextTranscriptSync = {
+  sessionId: string;
+  nativeSessionId: string;
+  /** Canonical OMP transcript path is durable across RPC process restarts; get_state.sessionId is not. */
+  nativeSessionFile?: string;
+  /** Prior PI mapping, so an interrupted pre-clear operation can roll back without changing session selection. */
+  previousSessionFile?: string | null;
+  beforeLeafId: string | null;
+  beforeResetBoundaryIds: string[];
+  createdAt: number;
+};
+
+function inspectOmpResetBoundaryTree(value: unknown): {
+  leafId: string | null;
+  resetBoundaries: Array<{ id: string; parentId: string | null }>;
+  activePath: Set<string>;
+} {
+  const root = value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+  const byId = new Map<string, { id: string; parentId: string | null; type: string }>();
+  const visit = (nodes: unknown) => {
+    if (!Array.isArray(nodes)) return;
+    for (const node of nodes) {
+      if (!node || typeof node !== "object" || Array.isArray(node)) continue;
+      const record = node as Record<string, unknown>;
+      const entry = record.entry && typeof record.entry === "object" && !Array.isArray(record.entry)
+        ? record.entry as Record<string, unknown>
+        : null;
+      if (entry && typeof entry.id === "string" && entry.id) {
+        byId.set(entry.id, {
+          id: entry.id,
+          parentId: typeof entry.parentId === "string" ? entry.parentId : null,
+          type: typeof entry.type === "string" ? entry.type : "",
+        });
+      }
+      visit(record.children);
+    }
+  };
+  visit(root.tree);
+  const leafId = typeof root.leafId === "string" && root.leafId ? root.leafId : null;
+  const activePath = new Set<string>();
+  let cursor = leafId;
+  while (cursor && !activePath.has(cursor)) {
+    activePath.add(cursor);
+    cursor = byId.get(cursor)?.parentId ?? null;
+  }
+  return {
+    leafId,
+    resetBoundaries: [...byId.values()]
+      .filter((entry) => entry.type === "reset_boundary")
+      .map(({ id, parentId }) => ({ id, parentId })),
+    activePath,
+  };
+}
+
+function clearBoundaryTransition(
+  before: OmpClearContextTranscriptSync,
+  afterTree: unknown,
+): "not-cleared" | "cleared" | "different-branch" {
+  const after = inspectOmpResetBoundaryTree(afterTree);
+  const previousIds = new Set(before.beforeResetBoundaryIds);
+  const fresh = after.resetBoundaries.filter((entry) =>
+    !previousIds.has(entry.id) && entry.parentId === before.beforeLeafId,
+  );
+  if (fresh.some((entry) => after.activePath.has(entry.id))) return "cleared";
+  return fresh.length > 0 ? "different-branch" : "not-cleared";
+}
+
 function sessionKey(sessionId: string): string {
   return createHash("sha256").update(sessionId).digest("hex").slice(0, 32);
 }
@@ -154,6 +223,7 @@ export class OmpRpcRuntime {
   private mappingWrites: Promise<void> = Promise.resolve();
   private nativeMessageMappingWrites: Promise<void> = Promise.resolve();
   private forkSyncWrites: Promise<void> = Promise.resolve();
+  private clearContextSyncWrites: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: {
     rootDir: string;
@@ -566,6 +636,228 @@ export class OmpRpcRuntime {
     await operation;
   }
 
+  private clearContextTranscriptSyncPath(): string {
+    return join(this.options.rootDir, "runtime", "clear-context-transcript-sync.json");
+  }
+
+  private async readClearContextTranscriptSyncs(): Promise<OmpClearContextTranscriptSync[]> {
+    try {
+      const raw = JSON.parse(await readFile(this.clearContextTranscriptSyncPath(), "utf8"));
+      if (!raw || ![1, 2].includes(raw.version) || !Array.isArray(raw.pending)) throw new Error("OMP clear-context sync journal has an unsupported format");
+      return raw.pending.filter((item: any) => item && typeof item.sessionId === "string" && typeof item.nativeSessionId === "string" &&
+        (item.nativeSessionFile === undefined || (typeof item.nativeSessionFile === "string" && isAbsolute(item.nativeSessionFile))) &&
+        (item.previousSessionFile === undefined || item.previousSessionFile === null || (typeof item.previousSessionFile === "string" && isAbsolute(item.previousSessionFile))) &&
+        (item.beforeLeafId === null || typeof item.beforeLeafId === "string") &&
+        Array.isArray(item.beforeResetBoundaryIds) && item.beforeResetBoundaryIds.every((id: unknown) => typeof id === "string") &&
+        Number.isFinite(item.createdAt));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+  }
+
+  private async writeClearContextTranscriptSyncs(pending: OmpClearContextTranscriptSync[]): Promise<void> {
+    const destination = this.clearContextTranscriptSyncPath();
+    await mkdir(dirname(destination), { recursive: true });
+    const temporary = `${destination}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temporary, JSON.stringify({ version: 2, pending }), { encoding: "utf8", mode: 0o600, flag: "wx" });
+      await rename(temporary, destination);
+    } catch (error) {
+      await rm(temporary, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private async updateClearContextTranscriptSyncs(update: (pending: OmpClearContextTranscriptSync[]) => OmpClearContextTranscriptSync[]): Promise<void> {
+    const operation = this.clearContextSyncWrites.then(async () => this.writeClearContextTranscriptSyncs(update(await this.readClearContextTranscriptSyncs())));
+    this.clearContextSyncWrites = operation.catch(() => undefined);
+    await operation;
+  }
+
+  async beginClearContextTranscriptSync(sessionId: string, nativeSessionId: string, nativeSessionFile: string, previousSessionFile: string | null, beforeTreeSnapshot: unknown): Promise<void> {
+    const before = inspectOmpResetBoundaryTree(beforeTreeSnapshot);
+    if (!sessionId || !nativeSessionId || !isAbsolute(nativeSessionFile) || !before.leafId) throw new Error("OMP 当前没有可核验的原生会话或活动分支，无法安全清空上下文");
+    await this.updateClearContextTranscriptSyncs((pending) => [
+      ...pending.filter((item) => item.sessionId !== sessionId),
+      {
+        sessionId,
+        nativeSessionId,
+        nativeSessionFile,
+        previousSessionFile,
+        beforeLeafId: before.leafId,
+        beforeResetBoundaryIds: before.resetBoundaries.map((entry) => entry.id),
+        createdAt: Date.now(),
+      },
+    ]);
+  }
+
+  async pendingClearContextTranscriptSync(sessionId: string): Promise<OmpClearContextTranscriptSync | null> {
+    return (await this.readClearContextTranscriptSyncs()).find((item) => item.sessionId === sessionId) ?? null;
+  }
+
+  async completeClearContextTranscriptSync(sessionId: string): Promise<void> {
+    await this.updateClearContextTranscriptSyncs((pending) => pending.filter((item) => item.sessionId !== sessionId));
+  }
+
+  private async readClearedOmpTranscript(sessionId: string, pending: OmpClearContextTranscriptSync): Promise<unknown[]> {
+    const treeResult = await this.command(sessionId, "get_tree", {}, REQUEST_TIMEOUT_MS, true);
+    if (!treeResult.success) throw frameError(treeResult);
+    const transition = clearBoundaryTransition(pending, treeResult.data);
+    if (transition === "different-branch") {
+      throw new Error("OMP 清空边界存在于其他分支；为避免覆盖错误对话，桌面记录保持未同步");
+    }
+    if (transition !== "cleared") throw new Error("OMP 未能确认当前活动分支的清空边界；桌面记录保持未同步");
+    const messagesResult = await this.command(sessionId, "get_messages", {}, REQUEST_TIMEOUT_MS, true);
+    if (!messagesResult.success) throw frameError(messagesResult);
+    const snapshot = normalizeOmpTranscriptSnapshot(messagesResult.data);
+    if (!snapshot.ok) throw new Error(`OMP 清空后的历史无法安全同步到桌面：${snapshot.reason}`);
+    return snapshot.messages;
+  }
+
+  /**
+   * Clear the native OMP context and replace its PI mirror from the verified
+   * active reset branch. The durable intent makes a successful native clear
+   * replayable if the Host write or the desktop process fails afterwards.
+   */
+  async clearContextAndSync(input: {
+    sessionId: string;
+    replaceTranscript: (sessionId: string, messages: unknown[]) => Promise<unknown>;
+  }): Promise<{ droppedCount: number; messages: unknown[] }> {
+    const sessionId = input.sessionId.trim();
+    if (!sessionId || typeof input.replaceTranscript !== "function") throw new Error("Invalid OMP clear-context request");
+    return this.withPromptAdmission(sessionId, async () => {
+      const session = this.sessions.get(sessionId);
+      if (!session || session.closing) throw new Error("OMP RPC 会话尚未连接");
+      if (session.forking || session.mappingPrompt) throw new Error("OMP 会话正在执行另一项原生历史操作");
+      session.forking = true;
+      let journalStarted = false;
+      let commandStarted = false;
+      let commandRejected = false;
+      let mappingPinned = false;
+      let previousSessionFile: string | null = null;
+      try {
+        if (session.busy || session.pending.size > 0) throw Object.assign(new Error("OMP 会话仍有未完成工作，暂不能清空上下文"), { errorCode: "AGENT_BUSY" });
+        const stateResult = await this.command(sessionId, "get_state", {}, REQUEST_TIMEOUT_MS, true);
+        if (!stateResult.success) throw frameError(stateResult);
+        const state = stateResult.data && typeof stateResult.data === "object" ? stateResult.data as Record<string, unknown> : {};
+        if (state.isStreaming === true || state.isCompacting === true || state.hasPendingAsyncWork === true) {
+          throw Object.assign(new Error("OMP 会话仍有未完成工作，暂不能清空上下文"), { errorCode: "AGENT_BUSY" });
+        }
+        const beforeTree = await this.command(sessionId, "get_tree", {}, REQUEST_TIMEOUT_MS, true);
+        if (!beforeTree.success) throw frameError(beforeTree);
+        const before = inspectOmpResetBoundaryTree(beforeTree.data);
+        if (!before.leafId) throw new Error("OMP 当前没有可核验的活动分支，无法安全清空上下文");
+        const liveSessionId = typeof state.sessionId === "string" ? state.sessionId : "";
+        if (!liveSessionId) throw new Error("OMP 未报告当前会话 ID，无法安全清空上下文");
+        const nativeSessionFile = await this.resolveCurrentSessionFile(sessionId, state.sessionFile);
+        const nativeSessionId = await readOmpNativeSessionId(nativeSessionFile);
+        if (!nativeSessionId) throw new Error("OMP 原生会话文件缺少可核验的持久 ID，无法安全清空上下文");
+        previousSessionFile = await this.readSessionMapping(sessionId);
+        await this.updateSessionMappings({ [sessionId]: nativeSessionFile });
+        mappingPinned = true;
+        try {
+          await this.beginClearContextTranscriptSync(sessionId, nativeSessionId, nativeSessionFile, previousSessionFile, beforeTree.data);
+        } catch (error) {
+          await this.updateSessionMappings({ [sessionId]: previousSessionFile }).catch(() => undefined);
+          mappingPinned = false;
+          throw error;
+        }
+        journalStarted = true;
+        commandStarted = true;
+        const result = await this.command(sessionId, "clear_context", {}, REQUEST_TIMEOUT_MS, true);
+        if (!result.success) {
+          commandRejected = true;
+          throw frameError(result);
+        }
+        const rawDroppedCount = (result.data as Record<string, unknown> | undefined)?.droppedCount;
+        if (!Number.isSafeInteger(rawDroppedCount) || Number(rawDroppedCount) < 0) {
+          throw new Error("OMP clear_context response omitted a valid droppedCount");
+        }
+        const droppedCount = Number(rawDroppedCount);
+        const afterState = await this.command(sessionId, "get_state", {}, REQUEST_TIMEOUT_MS, true);
+        if (!afterState.success) throw frameError(afterState);
+        const afterStateData = afterState.data as Record<string, unknown> | undefined;
+        const afterNativeSessionFile = await this.resolveCurrentSessionFile(sessionId, afterStateData?.sessionFile);
+        if (!sameNativePath(nativeSessionFile, afterNativeSessionFile) || afterStateData?.sessionId !== liveSessionId) {
+          throw new Error("OMP 清空后当前原生会话发生变化，拒绝同步桌面记录");
+        }
+        const pending = await this.pendingClearContextTranscriptSync(sessionId);
+        if (!pending) throw new Error("OMP 清空后的恢复记录丢失，拒绝修改桌面对话");
+        const messages = await this.readClearedOmpTranscript(sessionId, pending);
+        await input.replaceTranscript(sessionId, messages);
+        await this.completeClearContextTranscriptSync(sessionId);
+        journalStarted = false;
+        return { droppedCount, messages };
+      } catch (error) {
+        if (journalStarted && (!commandStarted || commandRejected)) {
+          if (mappingPinned) await this.updateSessionMappings({ [sessionId]: previousSessionFile }).catch(() => undefined);
+          await this.completeClearContextTranscriptSync(sessionId).catch(() => undefined);
+          mappingPinned = false;
+        } else if (mappingPinned && !journalStarted) {
+          await this.updateSessionMappings({ [sessionId]: previousSessionFile }).catch(() => undefined);
+        }
+        if (journalStarted && commandStarted && !commandRejected) {
+          const detail = error instanceof Error ? error.message : String(error);
+          throw new Error(`OMP 清空状态可能已生效，但桌面对话同步暂未完成；恢复记录已保留，重新打开该对话会自动重试。${detail ? ` ${detail}` : ""}`, { cause: error });
+        }
+        throw error;
+      } finally {
+        session.forking = false;
+      }
+    });
+  }
+
+  /** Replay a clear-context Host mirror write after an interrupted desktop operation. */
+  async recoverClearContextTranscriptSync(
+    sessionId: string,
+    replaceTranscript: (sessionId: string, messages: unknown[]) => Promise<unknown>,
+  ): Promise<{ recovered: boolean; messages?: unknown[] }> {
+    const pending = await this.pendingClearContextTranscriptSync(sessionId);
+    if (!pending) return { recovered: false };
+    const session = this.sessions.get(sessionId);
+    if (!session || session.closing) throw new Error("OMP RPC 会话尚未连接，无法恢复清空后的桌面对话");
+    if (session.forking || session.mappingPrompt) throw new Error("OMP 会话正在执行另一项原生历史操作，清空恢复记录已保留");
+    session.forking = true;
+    try {
+      if (session.busy || session.pending.size > 0) throw new Error("OMP 会话仍有未完成工作，清空恢复记录已保留");
+      const treeResult = await this.command(sessionId, "get_tree", {}, REQUEST_TIMEOUT_MS, true);
+      if (!treeResult.success) throw frameError(treeResult);
+      const stateResult = await this.command(sessionId, "get_state", {}, REQUEST_TIMEOUT_MS, true);
+      if (!stateResult.success) throw frameError(stateResult);
+      const state = stateResult.data as Record<string, unknown> | undefined;
+      if (!pending.nativeSessionFile) throw new Error("清空恢复记录缺少原生会话文件身份；记录已保留，拒绝修改桌面对话");
+      const currentNativeSessionFile = await this.resolveCurrentSessionFile(sessionId, state?.sessionFile);
+      if (!sameNativePath(currentNativeSessionFile, pending.nativeSessionFile)) {
+        throw new Error("OMP 当前原生会话文件与清空恢复记录不一致；恢复记录已保留");
+      }
+      const currentNativeSessionId = await readOmpNativeSessionId(currentNativeSessionFile);
+      if (!currentNativeSessionId || currentNativeSessionId !== pending.nativeSessionId) {
+        throw new Error("OMP 当前原生会话持久 ID 与清空恢复记录不一致；恢复记录已保留");
+      }
+      const transition = clearBoundaryTransition(pending, treeResult.data);
+      if (transition === "not-cleared") {
+        // The journal is written before dispatch. No new reset node means the
+        // command never took effect; do not rewrite the PI transcript.
+        await this.updateSessionMappings({ [sessionId]: pending.previousSessionFile ?? null });
+        await this.completeClearContextTranscriptSync(sessionId);
+        return { recovered: false };
+      }
+      if (transition === "different-branch") {
+        throw new Error("OMP 清空边界不在当前活动分支；恢复记录已保留以避免历史错配");
+      }
+      const messagesResult = await this.command(sessionId, "get_messages", {}, REQUEST_TIMEOUT_MS, true);
+      if (!messagesResult.success) throw frameError(messagesResult);
+      const snapshot = normalizeOmpTranscriptSnapshot(messagesResult.data);
+      if (!snapshot.ok) throw new Error(`OMP 清空后的历史无法安全恢复：${snapshot.reason}`);
+      await replaceTranscript(sessionId, snapshot.messages);
+      await this.completeClearContextTranscriptSync(sessionId);
+      return { recovered: true, messages: snapshot.messages };
+    } finally {
+      session.forking = false;
+    }
+  }
+
   async beginForkTranscriptSync(parentSessionId: string, childSessionId: string, parentSessionFile?: string): Promise<void> {
     await this.updateForkTranscriptSyncs((pending) => [
       ...pending.filter((item) => item.parentSessionId !== parentSessionId && item.childSessionId !== childSessionId),
@@ -642,6 +934,14 @@ export class OmpRpcRuntime {
     const directory = await realpath(expectedSessionDir);
     if (dirname(file).toLowerCase() !== directory.toLowerCase()) throw new Error("OMP native session file is outside the current PI session folder");
     return file;
+  }
+
+  private async resolveCurrentSessionFile(sessionId: string, value: unknown): Promise<string> {
+    const mappedSessionFile = await this.readSessionMapping(sessionId);
+    const expectedSessionDir = mappedSessionFile
+      ? dirname(mappedSessionFile)
+      : join(this.options.rootDir, "runtime", "sessions", sessionKey(sessionId));
+    return this.resolveSessionFile(value, expectedSessionDir);
   }
 
   private async resolveTransitionSessionFile(value: unknown, expectedSessionDir: string): Promise<string> {

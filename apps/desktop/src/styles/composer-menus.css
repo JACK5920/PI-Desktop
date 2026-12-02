@@ -1299,6 +1299,7 @@
 .omp-session-panel > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .omp-session-panel button { flex: 0 0 auto; min-height: 27px; padding: 4px 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text-primary); cursor: pointer; font-size: var(--text-xs); }
 .omp-session-panel button:disabled { opacity: .5; cursor: not-allowed; }
+.omp-session-panel .omp-session-clear-context { border-color: color-mix(in srgb, var(--danger, #d54b4b) 48%, var(--border-subtle)); color: var(--danger, #d54b4b); }
 .omp-session-panel input, .omp-session-panel select { min-width: 0; padding: 6px 7px; border: 1px solid var(--border-subtle); border-radius: var(--radius-xs); background: var(--surface-1); color: var(--text-primary); }
 .omp-session-panel small { color: var(--text-muted); font-size: var(--text-2xs); }
 .omp-session-summary { display: flex; align-items: center; gap: 8px; padding: 7px; border-radius: var(--radius-sm); background: var(--surface-2); }
