@@ -1079,7 +1079,9 @@ core set rather than the on-demand catalog of §7.1:
   result details record the effective `modelId` and resolved `thinkingLevel`
   used for that run. The level is resolved after inheritance and target-model
   capability clamping; `omit` records that no provider thinking override was
-  sent.
+  sent. If the Task is cancelled while the authorization RPC is pending, the
+  late response is discarded and cannot populate the runtime's override cache
+  or start a delegate. A later Task must resolve authorization again.
 - `TaskWait(delegationIds?, mode?, minCompleted?, timeoutSeconds?)` — converges
   on running delegations (defaults to all of them) and returns their reports;
   `mode: "any"` with `minCompleted` converges as soon as the first N settle.

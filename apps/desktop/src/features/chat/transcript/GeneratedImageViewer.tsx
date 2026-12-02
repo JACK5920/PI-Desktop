@@ -2,7 +2,7 @@ import { useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
 import { useChatNativeFilesAllowed, useChatSessionCapability } from "../../../hooks/use-chat-session-capability";
 import { useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { IconChevronLeft, IconChevronRight, IconClose, IconDownload, IconExternal, IconFolder, IconMinus, IconPlus } from "../../../components/icons";
+import { IconChevronLeft, IconChevronRight, IconClose, IconCopy, IconDownload, IconExternal, IconFolder, IconMinus, IconPlus } from "../../../components/icons";
 import { Button, TooltipButton } from "../../../components/ui";
 import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
 import { api } from "../../../lib/api";
@@ -14,6 +14,7 @@ import { generatedImageDownloadName } from "./generated-image-download";
 import { GeneratedImageThumbnail, type GeneratedImageRef } from "./GeneratedImageThumbnail";
 import { ContextMenu } from "../../../components/ContextMenu";
 import { useChatFileMenu } from "../../../hooks/use-chat-file-menu";
+import { copyGeneratedImageToClipboard } from "./generated-image-clipboard.mjs";
 
 export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose, focusReturnRef }: {
   images: GeneratedImageRef[];
@@ -36,6 +37,7 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
   const [natural, setNatural] = useState<{ src: string; width: number; height: number } | null>(null);
   const [manualZoom, setManualZoom] = useState<{ src: string; value: number } | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [copying, setCopying] = useState(false);
   const selected = images[selectedIndex];
   const src = useReferencedImageDataUrl(selected?.path, selected?.mimeType);
   const size = selected && src && failedSrc !== src
@@ -127,6 +129,18 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
       useAppStore.getState().showToast(t("settings.imageRevealFailed"), { variant: "error" });
     }
   };
+  const copyImage = async () => {
+    if (!src || copying) return;
+    setCopying(true);
+    try {
+      await copyGeneratedImageToClipboard(src);
+      useAppStore.getState().showToast(t("settings.generatedImageCopied"), { variant: "success" });
+    } catch {
+      useAppStore.getState().showToast(t("settings.generatedImageCopyFailed"), { variant: "error" });
+    } finally {
+      setCopying(false);
+    }
+  };
   if (!selected) return null;
 
   return portalToBody(
@@ -150,6 +164,7 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
         <div className="generated-image-viewer-header-actions">
           <TooltipButton type="button" onClick={() => { closeViewer(); void openFile(selected.path); }} tooltip={t("chat.previewFile")}><IconExternal size={18} /></TooltipButton>
           {nativeFilesAllowed ? <TooltipButton type="button" onClick={() => void reveal()} tooltip={t("settings.revealGeneratedImage")}><IconFolder size={18} /></TooltipButton> : null}
+          {src ? <TooltipButton type="button" disabled={copying} onClick={() => void copyImage()} tooltip={t("settings.copyGeneratedImage")}><IconCopy size={18} /></TooltipButton> : null}
           {src && downloadName ? <a href={src} download={downloadName} aria-label={t("settings.downloadGeneratedImage")} title={t("settings.downloadGeneratedImage")}><IconDownload size={18} /></a> : null}
         </div>
       </header>

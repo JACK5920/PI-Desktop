@@ -32,6 +32,9 @@ import {
 import { useSessionTiming } from "../features/chat/context-usage/useSessionTiming";
 import { useSessionUsageCost } from "../features/chat/context-usage/useSessionUsageCost";
 import { formatUsageCost } from "../lib/usage-cost";
+import { api } from "../lib/api";
+import { IconChevronDown } from "./icons";
+import { readCompactionSummary } from "./context-compaction-summary.mjs";
 
 const CONTEXT_RING_RADIUS = 9;
 const CONTEXT_RING_CIRCUMFERENCE = 2 * Math.PI * CONTEXT_RING_RADIUS;
@@ -69,9 +72,18 @@ export function ContextUsageInspector({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [expandedCompactionKey, setExpandedCompactionKey] = useState<string | null>(null);
+  const [loadedSummary, setLoadedSummary] = useState<{ key: string; text: string } | null>(null);
+  const [summaryLoad, setSummaryLoad] = useState<{ key: string; status: "loading" | "error" } | null>(null);
+  const summaryRequestRef = useRef(0);
   const [popoverPosition, setPopoverPosition] =
     useState<ContextInspectorPlacement | null>(null);
   const sessionId = useAppStore((state) => state.activeSessionId);
+  const compactionKey = sessionId && compaction ? `${sessionId}:${compaction.id}` : null;
+  const storedCompactionSummary = compaction?.summary?.trim() ? compaction.summary : undefined;
+  const compactionSummary = storedCompactionSummary ?? (loadedSummary?.key === compactionKey ? loadedSummary.text : undefined);
+  const compactionSummaryOpen = !!compactionKey && expandedCompactionKey === compactionKey;
+  const compactionSummaryAvailable = !!compaction?.summarized && !compaction.fallback;
   const session = useAppStore((state) =>
     state.sessions.find((candidate) => candidate.id === state.activeSessionId),
   );
@@ -182,6 +194,35 @@ export function ContextUsageInspector({
     setOpen(false);
     setPopoverPosition(null);
   }, []);
+
+  const loadCompactionSummary = async () => {
+    if (!sessionId || !compaction) return;
+    const key = `${sessionId}:${compaction.id}`;
+    const request = ++summaryRequestRef.current;
+    setSummaryLoad({ key, status: "loading" });
+    try {
+      const result = await api.getSession(sessionId, { messageLimit: 1 });
+      const summary = readCompactionSummary(result.session, compaction.id);
+      if (!summary) throw new Error("compaction summary unavailable");
+      if (request !== summaryRequestRef.current || useAppStore.getState().activeSessionId !== sessionId) return;
+      setLoadedSummary({ key, text: summary });
+      setSummaryLoad(null);
+    } catch {
+      if (request === summaryRequestRef.current && useAppStore.getState().activeSessionId === sessionId) {
+        setSummaryLoad({ key, status: "error" });
+      }
+    }
+  };
+
+  const toggleCompactionSummary = () => {
+    if (!compactionKey || !compactionSummaryAvailable) return;
+    if (compactionSummaryOpen) {
+      setExpandedCompactionKey(null);
+      return;
+    }
+    setExpandedCompactionKey(compactionKey);
+    if (!compactionSummary && summaryLoad?.key !== compactionKey) void loadCompactionSummary();
+  };
 
   // The panel is click-toggled rather than hover-opened: reading the token
   // breakdown takes long enough that a pointer leaving the trigger should not
@@ -476,12 +517,42 @@ export function ContextUsageInspector({
         </div>
       </div>
       {compaction ? (
-        <div className="context-inspector-compaction">
-          <span>
-            {t("chat.usageCompaction", { times: compaction.generation })}
-          </span>
-          <strong title={compaction.summarized && !compaction.fallback && compaction.summary?.trim() ? compaction.summary : undefined}>~{formatCompactTokenCount(compaction.summaryTokens)}</strong>
-        </div>
+        <>
+          <div className="context-inspector-compaction">
+            <span>{t("chat.usageCompaction", { times: compaction.generation })}</span>
+            {compactionSummaryAvailable ? (
+              <button
+                type="button"
+                className="context-inspector-compaction-toggle"
+                aria-expanded={compactionSummaryOpen}
+                aria-controls={compactionSummaryOpen ? `${panelId}-compaction-summary` : undefined}
+                aria-label={t("chat.usageCompactionSummary")}
+                onClick={toggleCompactionSummary}
+              >
+                <span>~{formatCompactTokenCount(compaction.summaryTokens)}</span>
+                <IconChevronDown size={13} aria-hidden="true" />
+              </button>
+            ) : (
+              <strong>~{formatCompactTokenCount(compaction.summaryTokens)}</strong>
+            )}
+          </div>
+          {compactionSummaryOpen ? (
+            <div id={`${panelId}-compaction-summary`} className="context-inspector-compaction-summary" role="region" aria-label={t("chat.usageCompactionSummary")}>
+              {compactionSummary ? (
+                <p>{compactionSummary}</p>
+              ) : summaryLoad?.key === compactionKey && summaryLoad.status === "loading" ? (
+                <p role="status">{t("chat.usageCompactionSummaryLoading")}</p>
+              ) : summaryLoad?.key === compactionKey && summaryLoad.status === "error" ? (
+                <div className="context-inspector-compaction-summary-error" role="status">
+                  <span>{t("chat.usageCompactionSummaryLoadFailed")}</span>
+                  <button type="button" onClick={() => void loadCompactionSummary()}>{t("chat.usageCompactionSummaryRetry")}</button>
+                </div>
+              ) : (
+                <p role="status">{t("chat.usageCompactionSummaryLoading")}</p>
+              )}
+            </div>
+          ) : null}
+        </>
       ) : null}
     </div>
   ) : null;

@@ -2104,6 +2104,10 @@ existing message/turn usage. `session.recordUsage` merges identities into the
 existing turn `usage_json`; no schema migration or historical rewrite is needed.
 Identified records are idempotent across event replay, outbox retries, tool results
 and parent/subagent rollups. Legacy token-only rows remain readable and additive.
+Repeated snapshots for one operation with the same token total merge missing
+usage breakdown fields instead of replacing them; an already-known complete
+cost is preserved when a replay omits cost details. The operation is still
+counted once.
 An unknown price is distinct from a known zero price; partial known costs remain
 on the individual operations. Late usage targets its captured turn and does not
 revive it or debit the currently active turn. Immediate nested parent and owning

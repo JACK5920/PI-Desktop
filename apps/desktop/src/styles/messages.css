@@ -2195,6 +2195,39 @@
   font-weight: var(--font-weight-medium);
 }
 
+.context-inspector-compaction-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ds-text-secondary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.context-inspector-compaction-toggle:hover { background: var(--ds-bg-hover); color: var(--ds-text-primary); }
+.context-inspector-compaction-toggle:focus-visible { outline: 2px solid var(--ds-border-focus); outline-offset: 2px; }
+.context-inspector-compaction-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.context-inspector-compaction-summary {
+  max-height: 150px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-secondary);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-relaxed);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.context-inspector-compaction-summary p { margin: 0; }
+.context-inspector-compaction-summary-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.context-inspector-compaction-summary-error button { border: 0; background: transparent; color: var(--ds-text-primary); text-decoration: underline; cursor: pointer; }
+
 /* One transcript row per compaction: a quiet centred label the eye can skip.
  * The flanking pseudo-elements only centre it — no rule is drawn (D297). */
 .transcript-compaction-row {

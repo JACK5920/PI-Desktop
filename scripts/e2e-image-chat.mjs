@@ -255,6 +255,7 @@ try {
   assert.ok(await evaluate(`document.querySelector('.generated-image-preview img')?.checkVisibility() && !document.querySelector('.generated-image-set')?.closest('[inert]')`), "selected image remains visible outside collapsed tool details");
   assert.equal(await evaluate(`document.querySelectorAll('.generated-image-thumbnails button').length`),2);
   assert.equal(await evaluate(`document.querySelectorAll('.generated-image-thumbnails button[aria-current="true"]').length`),1);
+  assert.ok(await evaluate(`!!document.querySelector('.generated-image-actions button[aria-label="复制图片"]')`), "generated image exposes a copy-to-clipboard action");
   const downloadDir = join(root, "downloads");
   mkdirSync(downloadDir);
   await send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: downloadDir });
@@ -288,6 +289,7 @@ try {
   assert.equal(await evaluate(`document.querySelectorAll('.generated-image-viewer-thumb').length`),2);
   assert.ok(await evaluate(`document.querySelectorAll('.generated-image-viewer-thumb')[1]?.getAttribute('aria-current') === 'true'`));
   assert.ok(await evaluate(`!!document.querySelector('.generated-image-viewer-header-actions button[aria-label="在文件夹中显示"]')`));
+  assert.ok(await evaluate(`!!document.querySelector('.generated-image-viewer-header-actions button[aria-label="复制图片"]')`), "image viewer exposes a copy-to-clipboard action");
   await waitFor(() => evaluate(`document.querySelector('.generated-image-viewer-viewport img')?.dataset.sized === 'true'`),5000,"viewer image sized");
   await evaluate(`(() => {
     const target = document.querySelectorAll('.generated-image-viewer-thumb img')[0];

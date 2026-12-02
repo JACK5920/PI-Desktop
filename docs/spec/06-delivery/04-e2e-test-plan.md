@@ -1055,6 +1055,7 @@
   `IMAGE_UNSAFE_URL`, and real private addresses remain blocked in both cases.
   Covered by `packages/agent-runtime/src/image-generation/download.test.ts`,
   not by the driver below.
+- **Generated image controls:** Inline cards and the full-screen viewer expose a localized copy-to-clipboard action as well as download. The desktop node tests verify data-URL validation, PNG passthrough, JPEG/WebP-to-PNG conversion, clipboard invocation, and failure before writing for unsupported data. The rendered Electron path asserts both copy actions are present; it does not overwrite the user's real clipboard.
 - **Status:** Automated in `node scripts/e2e-image-chat.mjs`; optional screenshots
   use `PI_IMAGE_CHAT_EVIDENCE_DIR`. The images are deterministic raster fixtures,
   not evidence of real-model quality or provider compatibility.
@@ -8115,7 +8116,12 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
     rather than mid-turn.
   - Opening the context usage inspector after a checkpoint shows one line with
     the compaction count and the newest summary's token estimate; before any
-    checkpoint that line is absent.
+    checkpoint that line is absent. When a real summary exists, activating its
+    token count expands the plain-text summary in a bounded scroll region; if
+    the live event omitted the body, the inspector fetches only the newest
+    session page and reads the matching checkpoint. Fresh-window and fallback
+    checkpoints do not masquerade as generated summaries; loading failures
+    offer a localized retry.
   - The context usage indicator exposes the same localized remaining-context
     summary on hover and keyboard focus, and its tooltip remains visible above
     the home/docked composer without clipping.
@@ -11504,7 +11510,9 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
      `projects` entities are ignored on sync/restore, preserving local projects
      and cloud history. Exercise disjoint edits,
      same-entity conflicts and explicit choice convergence, remote deletion
-     versus offline edit, and repeated polling. Credential opt-out must not
+     versus offline edit, implicit selected deletion versus remote edit, and
+     repeated polling while `:local` / `:remote` candidates are still pending.
+     Credential opt-out must not
      manufacture local edits or prevent deletion convergence. No real executable
      capability is run.
   4. Configure backup mode. Verify remote configuration is not applied, backup
@@ -11639,6 +11647,25 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   integration; visual confirmation of the existing delete/reset controls is
   unchanged and not required for this data-path fix.
 
+#### E2E-SESSION-usage-replay-retains-enrichment
+
+- **Preconditions:** An isolated Host database and deterministic usage
+  payloads; no provider credentials or live model requests.
+- **Steps:** Record one physical request with `operationId`, token total and
+  known cost. Replay the same operation with the same `totalTokens`, unknown
+  or missing cost, and additional `cacheReadTokens`, `cacheWriteTokens`,
+  `reasoningTokens`, and provider metadata. Replay both payload orders, repeat
+  the writes, then read the durable turn usage and cost roll-up.
+- **Expected:** The ledger contains one operation, the turn total is not
+  doubled, missing breakdown fields are retained, known cost is not downgraded,
+  and repeated delivery remains idempotent.
+- **Coverage:** `sessions::usage` tests cover the merge and persistence rules;
+  this scenario does not claim a full Electron restart/outbox journey.
+- **Specs:** `03-runtime/04-data-storage.md` — Physical operation usage ledger.
+- **Acceptance:** F / Quality. **Milestone:** Maintenance.
+- **Status:** Automated host-core regression; full cross-process crash/replay
+  remains outside this scenario.
+
 ## 8. Traceability Matrix
 
 | Acceptance | Scenarios |
@@ -11652,6 +11679,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 | C / F / Quality — Saved project isolation | E2E-SCHEDULED-manual-workspace-binding |
 | C / F / Quality — Desktop automations | E2E-SCHEDULED-desktop-automation-lifecycle |
 | F / Security / Quality — Portable configuration sync | E2E-CONFIG-SYNC-s3-portable-configuration |
+| F / Quality — Physical usage replay enrichment | E2E-SESSION-usage-replay-retains-enrichment |
 | A / C — Unicode stdio framing | E2E-RPC-unicode-separators |
 | C / G / Quality — Plugins navigation | E2E-NAV-plugins-button-goes-back |
 | C / D / Quality — Sidebar row states | E2E-LAYOUT-sidebar-row-states |
@@ -14618,7 +14646,9 @@ are withdrawn with ADR 0165.
   `provider/modelId`. 9) Pin an unselected model to one definition; attempt to
   use it as another definition's explicit override, then invoke its owner with
   no override. 10) Remove a previously enabled override key and start another
-  prompt in the same idle session.
+  prompt in the same idle session. 11) Defer an on-demand model authorization
+  response, cancel the Task, then return the response and try the override in
+  a new Task.
 - **Expected**:
   1. Saving and reopening the provider preserves the
      `availableForSubagents` opt-in, including after an application restart.
@@ -14648,6 +14678,9 @@ are withdrawn with ADR 0165.
      provider request. On-demand authorization does not retire an idle runtime;
      changed launch opt-in does, so a stale cached binding grants no selection
      rights.
+  9. A response arriving after Task cancellation does not start a delegate or
+     populate the on-demand grant cache; a later Task must pass the normal
+     authorization check again.
 - **Specs linked**: `03-runtime/02-agent-runtime.md` §5f,
   `03-runtime/11-provider-model-system.md` §7,
   `03-runtime/12-provider-config-schema.md` §2,
@@ -17962,17 +17995,25 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   ready on chat, and CDP enabled by the E2E harness.
 - **Steps**: Set a renderer-only sentinel, trigger `Page.crash`, then reconnect
   to the existing page target if the renderer's CDP connection closes. Wait for
-  the chat surface to return and inspect the isolated diagnostics log.
-- **Expected**: The renderer document is recreated in the same app window, the
-  chat surface becomes usable, and `renderer.process.gone` records the exit
-  reason, exit code, and reload decision. The app does not open a second window.
+  the chat surface to return and inspect the isolated diagnostics log. Separately
+  drive the recovery policy with repeated crashes in a deterministic unit test;
+  exercise its one-time GPU-disabled relaunch and final native notice choices.
+- **Expected**: The first unexpected renderer exit recreates the document in the
+  same app window, the chat surface becomes usable, and `renderer.process.gone`
+  records the exit reason, exit code, reload decision and recovery action. Two
+  reloads per minute are the maximum; the next event requests one normal restart
+  with GPU acceleration disabled. If that process still crashes repeatedly,
+  automatic recovery stops and the localized dialog offers restart or quit. The
+  app does not open duplicate windows and does not replay interrupted agent work.
 - **Specs linked**: `03-runtime/07-process-model.md`,
   `03-runtime/09-logging-and-observability.md`
 - **Acceptance**: A, H, Quality
 - **Milestone**: Post-M6 desktop shell maintenance
-- **Status**: Automated by `pnpm test:e2e:layout` with CDP `Page.crash`; the
-  deterministic `renderer-recovery.test.mjs` covers clean exit, accepted close,
+- **Status**: `pnpm test:e2e:layout` exercises the first CDP `Page.crash` reload;
+  `renderer-recovery.test.mjs` covers the bounded retry budget, delayed reload
+  cancellation, GPU fallback decision, final notice, clean exit, accepted close,
   app shutdown, stale windows, destroyed contents, and future Electron reasons.
+  The native app relaunch/dialog interaction is not a desktop E2E assertion yet.
 
 #### E2E-AGENT-alt-enter-steers-active-turn: Enter follows up and Alt+Enter steers the active turn
 

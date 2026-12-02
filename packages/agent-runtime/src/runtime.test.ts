@@ -10126,6 +10126,32 @@ describe("DesktopAgentRuntime subagents", () => {
     } finally { await runtime.dispose(); }
   });
 
+  it("discards an on-demand grant returned after the Task was cancelled", async () => {
+    let resolveGrant: (value: RuntimeProviderConfig) => void = () => {};
+    const host = { call: vi.fn().mockImplementation((method: string) => method === "provider.resolveSubagentModel"
+      ? new Promise<RuntimeProviderConfig>((resolve) => { resolveGrant = resolve; }) : Promise.resolve(undefined)) };
+    const runtime = createRuntime({ subagents: [explorer], host });
+    subagentRuns.calls.length = 0;
+    subagentRuns.deferred = false;
+    const controller = new AbortController();
+
+    try {
+      const pending = taskTool(runtime).execute(
+        "cancelled-task",
+        { agent: "explorer", task: "Search.", model: "new/new-model" },
+        controller.signal,
+      );
+      controller.abort();
+      resolveGrant({ ...provider, modelId: "new-model", modelConfig: undefined });
+
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+      expect((runtime as any).subagentOverrideProviders["new/new-model"]).toBeUndefined();
+      expect(subagentRuns.calls).toHaveLength(0);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("keeps Write/Edit sequential until Host file batch support is negotiated", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     const catalog = (runtime as any).toolCatalog as Map<string, any>;

@@ -331,6 +331,7 @@ export function createApplicationLifecycle({
     return createWindow({
       state: state,
       dataDir,
+      getLocale: () => appearanceState.updaterLocale || app.getLocale(),
       windowMinWidth,
       windowMinHeight,
       windowBoundsSettleMs,
