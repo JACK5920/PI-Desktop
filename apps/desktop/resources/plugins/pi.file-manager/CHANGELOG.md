@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.1-pi.1 — Desktop integration
+
+- 基于上游 File Manager 0.13.0（PI-Desktop PR #2557）更新视图：支持多个文件标签页及各自独立草稿，并在目录、文件和表格加载时显示轻量骨架；刷新时保留已有内容并尊重减少动态效果设置。
+- 保留 Desktop 现有的 SSH 远程只读浏览/预览和路径凭据过滤；远程文件/目录菜单仍可安全刷新。不引入上游 Git 面板中的暂存、提交、拉取、推送或强推能力。远程工作区仍不能搜索、编辑或调用 Git。
+- 主进程文件操作与远程 Host 读取通道保持不变；本次只更新视图构建产物与版本/来源记录。
+
 ## Unreleased
 
 - Fix local file and folder creation/rename rejecting all valid names after returning a directory-entry object instead of the validated name; reject empty, traversal, reserved Windows, separator, control-character and trailing-dot names explicitly. Settle timed-out Git requests at the deadline and close inherited output pipes so a child process cannot keep the request pending.

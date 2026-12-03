@@ -1,113 +1,93 @@
-# Vendored File Manager: scoped remote-read hotfix
+# Vendored File Manager: upstream 0.13.0 view with Desktop adapters
 
-This directory is the actual plugin loaded and packaged by Desktop. It now
-contains the remote-read consumer required by issue #1711. It follows the
-existing Desktop hotfix convention introduced by commit
-`73d8932ade73471277b9a51afac90ee9867d97c8`, rather than representing an
-unpublished plugin contribution as an official upstream release.
+This is the plugin loaded by PI-Desktop. The shipped view now incorporates the
+compatible File Manager 0.13.0 UI from the original PI-Desktop repository, while
+retaining Desktop's hardened runtime and SSH remote-read adapter. This local
+integration is not represented as a marketplace release.
 
 ## Source and distribution provenance
 
 | Field | Value |
 | --- | --- |
-| Upstream repository | https://github.com/Tioit-Wang/pi-desktop-plugin-file-manager |
-| Released reference tag | `v0.9.0` |
-| Released reference commit | `92ccff9b7c1102d1664915c44ae1e5f3bb5c56a6` |
-| Integration source | https://github.com/Seraph-x/pi-desktop-plugin-file-manager/tree/f47ce21fab3c59f3f4b94d30f3e3a0c8124447e1 |
-| Integration commit | `f47ce21fab3c59f3f4b94d30f3e3a0c8124447e1` |
-| Companion upstream proposal | https://github.com/Tioit-Wang/pi-desktop-plugin-file-manager/pull/5 |
-| Bundled source version | `0.9.1-pi.2` — Desktop hotfix, not an upstream release |
+| Original Desktop repository | https://github.com/vastsa/PI-Desktop |
+| Upstream File Manager change | PR #2557; view source commit `6466e52bfd329ba961e81d2537753522ce664fb7` |
+| Upstream view manifest version | `0.13.0` |
+| Runtime base plugin | https://github.com/Tioit-Wang/pi-desktop-plugin-file-manager; tag `v0.9.0`, commit `92ccff9b7c1102d1664915c44ae1e5f3bb5c56a6` |
+| Desktop runtime integration | https://github.com/Seraph-x/pi-desktop-plugin-file-manager/tree/f47ce21fab3c59f3f4b94d30f3e3a0c8124447e1; commit `f47ce21fab3c59f3f4b94d30f3e3a0c8124447e1` |
+| Bundled version | `0.13.1-pi.1` — Desktop integration based on upstream view 0.13.0 |
 | License | MIT; preserve the bundled `LICENSE` and PDF.js notices |
-| Previous locally packed runtime | `pi.file-manager-0.9.1-pi.1.piplug`, 6921923 bytes, SHA-256 `e8b6041cb5d3d4eab2b68a1e7fa61a8c7089235d9918f4a418541bd60cd109b3`; this is the prior artifact, not the current `.2` source |
-| Marketplace publication | Not published; no marketplace artifact or accepted upstream tag is claimed for this hotfix |
+| Marketplace publication | Not published; no marketplace artifact or accepted upstream tag is claimed for this integration |
 
-The released reference tag is retained unchanged. The integration source is a
-separate, immutable contribution commit. Its remote consumer uses public
-`pi.fs.list` / `pi.fs.readPreview`, not local filesystem reads for opaque remote
-identities. Remote editing/search/Git/watch remain unavailable explicitly.
+## What was absorbed
 
-The hotfix is strictly newer than both the previous bundled `0.5.3-pi.1` and
-marketplace `0.9.0`, so `sync_builtin` can repair either installation. A future
-stable upstream `0.9.1` is strictly newer and can replace it normally. The
-source candidate version `0.9.1` is not reused as a supposedly released version.
+- Multiple open documents in a tab strip, with independent editor/view state and
+  unsaved drafts per file; save or close one document without replacing its
+  neighbors.
+- Lightweight, content-shaped loading skeletons; keep existing content visible
+  during background refresh and honor reduced-motion preferences.
+- Existing Desktop theme-token search styling remains in the built view.
 
-## Build inputs
+The upstream Git panel's mutating and network features were deliberately not
+included: no staging, commit, branch mutation, fetch, pull, push, or force-push
+actions ship in this view. The existing local Git status/diff display remains
+read-only. The runtime still exposes only the existing `fm.*` channels; all 18
+channels referenced by the new view have matching handlers in `main.js`.
 
-The recorded build used Node 24.13.0, Vite 5.4.21, TypeScript 5.9.3,
-React 18.3.1 and PDF.js 6.4.299, reusing the existing plugin dependency tree.
-The exact source tree and its dependency lockfiles are pinned by the integration
-commit above. Native file-watch verification ran outside the filesystem sandbox
-so the synthetic filesystem events could reach Node.
+## Desktop behavior retained
 
-## Local changes from the pinned integration source
+- `main.js` and `remote-workspace.js` retain the local path-validation,
+  credential-path filtering, atomic save, and audit behavior. They were not
+  replaced by upstream runtime code during this view update.
+- SSH workspaces use the scoped Host SDK for directory listing and text/image
+  previews only. Opaque remote paths are never passed to local Node `fs` or a
+  child process. Remote writes, search, watch, and Git remain unavailable.
+- Remote file/folder context menus retain a safe Refresh action; refreshing a
+  file reloads its parent directory through the Host list API.
+- `remote-workspace.js` validates the workspace identity before returning a
+  result and filters credential-like entries before they appear in the tree.
+- The view retains its `fs.read` manifest permission for host-mediated open,
+  reveal, and browser actions; the plugin's own local file operations remain
+  governed by the existing runtime checks.
+- `package.json` remains a CommonJS scope marker for the plugin; the bundled
+  MIT `LICENSE` and PDF.js notices are preserved.
 
-1. Apply `patches/file-manager-search-theme.patch` to
-   `views-src/src/styles/index.css`, then rebuild the production view. This
-   retains the theme-token search-control repair already shipped in Desktop
-   by #1861 and proposed upstream in plugin PR #6. No minified JavaScript is
-   edited by hand. The patch changes only CodeMirror search fields/buttons.
-2. Apply `patches/file-manager-runtime.patch` to this plugin's `main.js`. It
-   restores the validated file name before constructing directory entries,
-   rejects invalid and reserved names, and settles timed-out Git requests
-   without waiting for inherited pipes to close.
-3. `remote-workspace.js` has a Desktop-local credential-path filter for remote
-   directory listings. The plugin applies the same deny rules to remote entry
-   names before they reach the file tree; the Host remains the authority for
-   path-scoped reads.
-4. The manifest now identifies the new bundled source as `0.9.1-pi.2` and
-   retains `license: MIT`. The Desktop changelog and README include local
-   integration notes; they are not represented as upstream release notes.
-5. Keep Desktop's MIT `LICENSE` and `package.json` CommonJS marker. The latter
-   scopes Node's module interpretation to this plugin; other bundled plugins
-   retain their own module format.
+The local version is `0.13.1-pi.1` so it sorts newer than upstream 0.13.0 while
+remaining clearly distinguishable from an upstream/marketplace release.
 
-The pinned integration commit remains the provenance base, not a claim that
-the current files are byte-identical to it. `main.js`, `remote-workspace.js`,
-`README.md`, `CHANGELOG.md` and `manifest.json` contain the documented local
-changes. `views/assets/index.js` is the checked-in production view rebuilt from
-the integration source plus the theme patch. The runtime pack has eight files;
-the two Desktop-local license/module files are added when vendoring.
-QA dependencies, tests and `views-src/` are not included in the shipped plugin.
-The pinned changelog contains trailing spaces; its narrow `.gitattributes`
-exception preserves those upstream bytes rather than silently rewriting them.
+## Build and verification
+
+The audited source tree was built with Node 24.13.0, Vite 5.4.21,
+TypeScript 5.9.3, React 18.3.1, and PDF.js 6.4.299, reusing the source's
+existing dependencies. The view bundle was produced by Vite, not hand-edited.
+The source patch removes the upstream Git workspace/sync UI before building;
+the bundled-plugin regression test checks that the prohibited action surfaces
+are absent. Source typecheck, source verification, and build passed before the
+artifact was copied into the Desktop plugin.
+
+Desktop regression commands:
+
+```powershell
+node --test test/bundled-plugins.test.mjs test/bundled-remote-file-manager.test.mjs
+```
+
+The remote test uses the actual bundled view and plugin runtime against a
+temporary Host fixture to verify remote listing and read-only preview. It does
+not use a live SSH host or user workspace.
 
 ## Shipped checksums (SHA-256)
 
-Every runtime file, including the new remote helper and PDF license notices,
-is recorded here. `UPSTREAM.md` is the provenance record, not a runtime input.
+Every runtime file, including the remote helper and PDF license notices, is
+recorded here. `UPSTREAM.md` is the provenance record, not a runtime input.
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
-| `CHANGELOG.md` | 36431 | `f97a23f737733e1db348685047cf7dfbd26e31b2ac0e311f6760de01fd6f99be` |
+| `CHANGELOG.md` | 37110 | `0c7fc384e34ff0428fd05c6722c02d13a7ebf09f03f9bf2cb44b853789e6b562` |
 | `LICENSE` | 1067 | `ebaec3ae096498a39f6b86e3ac8017e39818fb5aaff80b452349f94bc275ec0d` |
 | `README.md` | 42609 | `2a853984ccde5d01cdd2254492d804a848acd96b2671cdf2522c9a1be23c14b0` |
 | `main.js` | 125461 | `dd420b930f4739d502bf80638f26c152e483413653d8b15bed6c170f74d28c60` |
-| `manifest.json` | 39991 | `7b098de7c45b66d0df70e389302b0eb60190406937a392cd047d6e93e83dd35f` |
+| `manifest.json` | 40865 | `88adbd44849c5708cf5a6e8b7163cba91d1e5a2ab2802acb8f7aa802f726d761` |
 | `package.json` | 25 | `8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a` |
 | `remote-workspace.js` | 4150 | `aa8526fcf30220f58f21b278fc2736de9a1d2abedab9d320462a936add77b79c` |
-| `views/assets/index.js` | 6616929 | `0e415df8a14b4414a53ce3e2add8bb2cc155c67de21a43582a4dc217ae1a85e0` |
+| `views/assets/index.js` | 6644653 | `0fbfdfe6a5ea54f45d200a4036c98b306616e08925c727ef19a5dcd786b0e003` |
 | `views/assets/pdfjs-LICENSES.txt` | 61789 | `a8b04e2e9022721482079ee5c85b9f05ae129e6a2cfd59ea67f2629a3fc23640` |
 | `views/index.html` | 345 | `771fd3d8afdea7fca75ed1f1918c1ce93ad1c87babdb321cfb85e910465cd2c1` |
-
-## Reproducing or updating this hotfix
-
-1. Export the exact integration commit above as LF blobs. Reuse the plugin's
-   compatible build dependencies; do not copy QA dependencies into the runtime.
-2. Apply the checked-in theme patch from the Desktop checkout with `git apply`.
-3. Run the source typecheck, every verification script (including native file
-   watching), and `vite build` in `views-src`.
-4. Apply the three documented manifest edits, then run
-   `node scripts/prepare-package.mjs` and the official `pi-plugin check` and
-   `pi-plugin pack` against `dist/runtime`. Compare unpacked artifact files to
-   the installed resource files byte for byte; retain both local metadata files.
-5. Refresh this provenance record and all runtime checksums. Run
-   `bundled-plugins.test.mjs` and `bundled-remote-file-manager.test.mjs`, then
-   `node scripts/e2e-remote-file-manager.mjs` **without** a directory argument.
-   The default journey must list and read real remote fixture files through the
-   actual bundled process/view, Desktop broker, RACP and Host filesystem.
-6. Run the bundled light/dark editor-search journey and local edit/save controls.
-   Validate the final candidate after incorporating current `origin/main`.
-7. When the companion change is accepted and officially published, replace the
-   integration pin with that real tag/commit and marketplace provenance; preserve
-   the search-theme fix if that release does not yet contain it. Do not rewrite
-   an existing upstream tag or label the local artifact as a marketplace release.

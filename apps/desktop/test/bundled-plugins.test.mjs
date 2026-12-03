@@ -72,16 +72,18 @@ test("the file manager search panel remains readable in both themes", () => {
   );
 });
 
-test("the vendored copy stays traceable to its upstream release", () => {
+test("the vendored copy stays traceable to its upstream source and local integration", () => {
   assert.match(upstream, /github\.com\/Tioit-Wang\/pi-desktop-plugin-file-manager/);
   assert.match(upstream, /92ccff9b7c1102d1664915c44ae1e5f3bb5c56a6/);
   assert.match(upstream, /f47ce21fab3c59f3f4b94d30f3e3a0c8124447e1/);
-  // The bundled hotfix is intentionally newer than its upstream base while
-  // remaining below the next stable upstream release.
+  assert.match(upstream, /6466e52bfd329ba961e81d2537753522ce664fb7/);
+  assert.match(upstream, /File Manager 0\.13\.0/);
+  // Keep the Desktop integration version explicit; it is not mislabeled as an
+  // upstream plugin or marketplace release.
   const tag = upstream.match(/`v(\d+\.\d+\.\d+)`/);
   assert.ok(tag, "UPSTREAM.md must name the vendored base tag");
   assert.equal(tag[1], "0.9.0");
-  assert.equal(manifest.version, "0.9.1-pi.2");
+  assert.equal(manifest.version, "0.13.1-pi.1");
   assert.match(upstream, /Not published; no marketplace artifact/);
   // Every upstream or locally rebuilt file hashes to a recorded value, so a
   // silent edit cannot pass as the released artifact or documented patch.
@@ -104,6 +106,25 @@ test("the vendored copy stays traceable to its upstream release", () => {
       upstream.includes(hash),
       `expected UPSTREAM.md to record the ${file} checksum`,
     );
+  }
+});
+
+test("File Manager 0.13 keeps multi-file drafts and skeletons without Git write or sync actions", () => {
+  assert.match(viewBundle, /fm-document-tabs/);
+  assert.match(viewBundle, /skeleton/);
+  assert.match(viewBundle, /remoteReadOnly/);
+  for (const excluded of [
+    "git.syncAction",
+    "forcePush",
+    "GitSync",
+    "git.commit",
+    "git.stage",
+    "git.push",
+    "git.pull",
+    "git.fetch",
+    "git.init",
+  ]) {
+    assert.ok(!viewBundle.includes(excluded), `must not expose ${excluded}`);
   }
 });
 
