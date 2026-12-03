@@ -45,13 +45,14 @@ const StandaloneRunRow = memo(function StandaloneRunRow({
 
 /** Shared turn content; session actions and reply slots belong to the caller. */
 export const AssistantTurnBody = memo(function AssistantTurnBody({
-  entry, isActive, delegationsLive, runtimeActivity, outcome,
+  entry, isActive, delegationsLive, runtimeActivity, outcome, parentResponseMessageId,
 }: {
   entry: AssistantTurnEntry;
   isActive: boolean;
   delegationsLive?: boolean;
   runtimeActivity?: AgentActivity;
   outcome?: SubagentOutcome;
+  parentResponseMessageId?: string;
 }) {
   const summary = getAssistantTurnSummary(entry);
   // The same preference the nested levels read: hidden reasoning is not a
@@ -115,7 +116,14 @@ export const AssistantTurnBody = memo(function AssistantTurnBody({
   const generatedImages = useMemo(() => tools
     .filter((message) => message.toolName === "GenerateImages")
     .map((message) => <GeneratedImages key={message.id} message={message} />), [tools]);
-  const partContext = { isActive, activePart, runtimeActivity, turnDelegationStatuses, turnDelegationTimings };
+  const partContext = {
+    isActive,
+    activePart,
+    runtimeActivity,
+    parentResponseMessageId,
+    turnDelegationStatuses,
+    turnDelegationTimings,
+  };
   return (
     <>
       {process.length > 0 ? (

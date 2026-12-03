@@ -1494,7 +1494,7 @@
   resize: vertical;
   font-family: var(--font-mono);
   font-size: var(--text-xs-plus);
-  line-height: 1.55;
+  line-height: var(--leading-chat);
   tab-size: 2;
 }
 /* Hidden models are dimmed instead of carrying a redundant status pill on

@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.23.1",
+    date: "2026-12-03",
+    highlights: [
+      "Ouvrez plusieurs documents dans des onglets du gestionnaire de fichiers intégré, avec des brouillons indépendants et des états de chargement plus clairs ; les espaces SSH restent en lecture seule.",
+      "Effacez le contexte d’une conversation OMP sans supprimer la session et utilisez les commandes de modèle et de session étendues d’OMP 19.4.1, avec une activité des sous-agents plus lisible en direct.",
+      "Lisez les résumés de compaction complets avec des commandes accessibles au clavier ; les sessions MCP et navigateur sont également plus fiables.",
+    ],
+  },
+  {
     version: "0.23.0",
     date: "2026-11-26",
     highlights: [

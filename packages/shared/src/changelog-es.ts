@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.23.1",
+    date: "2026-12-03",
+    highlights: [
+      "Abra varios documentos en pestañas del gestor de archivos integrado, cada uno con su propio borrador y estados de carga más claros; los espacios SSH siguen siendo de solo lectura.",
+      "Borre el contexto de una conversación de OMP sin eliminar la sesión y use los controles ampliados de modelo y sesión de OMP 19.4.1, con una actividad de subagentes en directo más clara.",
+      "Lea resúmenes de compactación completos con controles accesibles por teclado; las sesiones de MCP y del navegador también son más fiables.",
+    ],
+  },
+  {
     version: "0.23.0",
     date: "2026-11-26",
     highlights: [

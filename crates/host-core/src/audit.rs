@@ -261,7 +261,10 @@ mod tests {
         assert_eq!(value["request"]["cookie"], "***REDACTED***");
         assert_eq!(value["request"]["clientCredential"], "***REDACTED***");
         assert_eq!(value["request"]["signing_private_key"], "***REDACTED***");
-        assert_eq!(value["request"]["publicKey"], "public-material-stays-visible");
+        assert_eq!(
+            value["request"]["publicKey"],
+            "public-material-stays-visible"
+        );
     }
 
     #[test]

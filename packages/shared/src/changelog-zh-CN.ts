@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.23.1",
+    date: "2026-12-03",
+    highlights: [
+      "内置文件管理器支持同时打开多个文件、分别保存草稿，并改进加载状态；SSH 工作区仍为只读。",
+      "可清空 OMP 对话上下文而不删除会话，并使用更完整的 OMP 19.4.1 模型与会话控制，子代理实时状态也更清晰。",
+      "压缩摘要现可通过键盘操作完整展开阅读，同时提升 MCP 与浏览器会话状态的可靠性。",
+    ],
+  },
+  {
     version: "0.23.0",
     date: "2026-11-26",
     highlights: [

@@ -4146,8 +4146,16 @@ mod tests {
         std::fs::write(dir.path().join(".env"), "SECRET_TOKEN=needle\n").unwrap();
         std::fs::write(dir.path().join(".env.example"), "SECRET_TOKEN=needle\n").unwrap();
         std::fs::write(dir.path().join("server.pem"), "needle\n").unwrap();
-        std::fs::write(dir.path().join(".npmrc"), "//registry.npmjs.org/:_authToken=needle\n").unwrap();
-        std::fs::write(dir.path().join(".NPMRC"), "//registry.npmjs.org/:_authToken=needle\n").unwrap();
+        std::fs::write(
+            dir.path().join(".npmrc"),
+            "//registry.npmjs.org/:_authToken=needle\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join(".NPMRC"),
+            "//registry.npmjs.org/:_authToken=needle\n",
+        )
+        .unwrap();
         std::fs::write(dir.path().join("notes.txt"), "needle\n").unwrap();
 
         let read = execute_tool(
@@ -4170,7 +4178,11 @@ mod tests {
                 5_000,
             )
             .await;
-            assert_eq!(read.error_code.as_deref(), Some("WORKSPACE_PATH_DENIED"), "{path}");
+            assert_eq!(
+                read.error_code.as_deref(),
+                Some("WORKSPACE_PATH_DENIED"),
+                "{path}"
+            );
         }
 
         let write_npmrc = execute_tool(
@@ -4181,7 +4193,10 @@ mod tests {
             5_000,
         )
         .await;
-        assert_eq!(write_npmrc.error_code.as_deref(), Some("WORKSPACE_PATH_DENIED"));
+        assert_eq!(
+            write_npmrc.error_code.as_deref(),
+            Some("WORKSPACE_PATH_DENIED")
+        );
         assert_eq!(
             std::fs::read_to_string(dir.path().join(".npmrc")).unwrap(),
             "//registry.npmjs.org/:_authToken=needle\n",

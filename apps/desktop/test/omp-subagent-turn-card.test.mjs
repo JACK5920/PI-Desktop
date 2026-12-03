@@ -35,7 +35,10 @@ test("OMP child cards surface delivery previews and link the persisted parent re
   assert.match(card, /data-message-id/);
   assert.match(topology, /parentResponseMessageId=\{parentResponseMessageId\}/);
   const assistantTurn = await read("../src/features/chat/transcript/AssistantTurn.tsx");
-  assert.match(assistantTurn, /parentResponseMessageId: complete \? actionMessage\?\.id/);
+  assert.match(assistantTurn, /parentResponseMessageId=\{complete \? actionMessage\?\.id : undefined\}/);
+  const assistantTurnBody = await read("../src/features/chat/transcript/AssistantTurnBody.tsx");
+  assert.match(assistantTurnBody, /parentResponseMessageId,\s*turnDelegationStatuses/);
+  assert.match(assistantTurnBody, /parentResponseMessageId,\s*turnDelegationStatuses,\s*turnDelegationTimings/);
 });
 
 test("OMP conclusion and execution are separate readable views", () => {

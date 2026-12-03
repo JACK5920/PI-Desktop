@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.23.1",
+    date: "2026-12-03",
+    highlights: [
+      "內建檔案管理器支援同時開啟多個檔案、分別保存草稿，並改善載入狀態；SSH 工作區仍為唯讀。",
+      "可清除 OMP 對話內容而不刪除工作階段，並使用更完整的 OMP 19.4.1 模型與工作階段控制，子代理即時狀態也更清楚。",
+      "壓縮摘要現在可透過鍵盤操作完整展開閱讀，同時提升 MCP 與瀏覽器工作階段狀態的可靠性。",
+    ],
+  },
+  {
     version: "0.23.0",
     date: "2026-11-26",
     highlights: [

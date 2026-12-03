@@ -20,7 +20,8 @@ use std::path::{Path, PathBuf};
 pub const WORKSPACE_IGNORE_FILE: &str = ".pi-desktopignore";
 
 /// Exact file names on the security denylist (spec 15 §3).
-const SENSITIVE_FILE_NAMES: &[&str] = &["id_rsa", "id_ed25519", "credentials.json", ".env", ".npmrc"];
+const SENSITIVE_FILE_NAMES: &[&str] =
+    &["id_rsa", "id_ed25519", "credentials.json", ".env", ".npmrc"];
 
 /// File-name suffixes on the security denylist (spec 15 §3).
 const SENSITIVE_SUFFIXES: &[&str] = &[".pem", ".key", ".p12", ".pfx"];

@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.23.1",
+    date: "2026-12-03",
+    highlights: [
+      "Abra vários documentos em abas no gerenciador de arquivos integrado, com rascunhos independentes e estados de carregamento mais claros; espaços SSH continuam somente leitura.",
+      "Limpe o contexto de uma conversa OMP sem excluir a sessão e use os controles ampliados de modelo e sessão do OMP 19.4.1, com atividade dos subagentes mais clara em tempo real.",
+      "Leia resumos de compactação completos com controles acessíveis pelo teclado; as sessões MCP e do navegador também ficam mais confiáveis.",
+    ],
+  },
+  {
     version: "0.23.0",
     date: "2026-11-26",
     highlights: [

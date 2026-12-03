@@ -176,6 +176,8 @@ export class BrowserHost {
   private readonly locations = new Map<string, string>();
   private readonly selectedTabs = new Map<string, string | null>();
   private readonly connectedTabs = new Map<string, string | null>();
+  /** Sessions whose previously connected page was closed. */
+  private readonly disconnectedConnections = new Set<string>();
   private readonly revealWaiters = new Set<BrowserRevealWaiter>();
   private active: BrowserPage | null = null;
   private window: BrowserWindow | null = null;
@@ -394,6 +396,7 @@ export class BrowserHost {
     const tabId = `plugin:pi.browser/browser:${randomUUID()}`;
     const page = this.pageFor(id, tabId);
     this.selectedTabs.set(id, tabId);
+    this.disconnectedConnections.delete(id);
     this.connectedTabs.set(id, tabId);
     const navigation = this.navigatePage(page, String(input.path ?? input.url ?? "").trim());
     this.deps.onRevealView?.(id, tabId, input);
@@ -407,12 +410,21 @@ export class BrowserHost {
     if (sessionId !== undefined) {
       const id = sessionId.trim();
       if (!id) throw this.unavailableError("Browser navigation requires a session.");
-      const selected = tabId ?? this.connectedTabs.get(id) ?? this.selectedTabs.get(id) ?? DEFAULT_BROWSER_TAB_ID;
+      const selected = tabId ?? (
+        this.disconnectedConnections.has(id)
+          ? this.selectedTabs.get(id) ?? DEFAULT_BROWSER_TAB_ID
+          : this.connectedTabs.has(id)
+            ? this.connectedTabs.get(id) ?? DEFAULT_BROWSER_TAB_ID
+            : this.selectedTabs.get(id) ?? DEFAULT_BROWSER_TAB_ID
+      );
       const key = this.key(id, selected);
       const existing = this.pages.get(key);
       if (tabId !== undefined && !existing) throw this.unavailableError("The Browser tab is closed.");
       page = existing ?? this.pageFor(id, selected);
-      if (tabId === undefined) this.connectedTabs.set(id, selected);
+      if (tabId === undefined) {
+        this.disconnectedConnections.delete(id);
+        this.connectedTabs.set(id, selected);
+      }
       if (!existing) this.selectedTabs.set(id, selected);
       const navigation = target ? this.navigatePage(page, target) : Promise.resolve(this.stateFor(page));
       if (!existing) this.deps.onRevealView?.(id, selected);
@@ -479,7 +491,14 @@ export class BrowserHost {
     this.assertPluginAvailable();
     if (sessionId !== undefined) {
       const id = sessionId.trim();
-      const tab = tabId ?? this.connectedTabs.get(id) ?? this.selectedTabs.get(id);
+      // An established connection stays pinned to its tab. A closed connection
+      // is tracked separately from `null`, which is a valid default-page ID;
+      // falling through to the selected tab would silently redirect a tool.
+      const tab = tabId ?? (this.disconnectedConnections.has(id)
+        ? undefined
+        : this.connectedTabs.has(id)
+          ? this.connectedTabs.get(id)
+          : this.selectedTabs.get(id));
       const page = id && tab !== undefined ? this.pages.get(this.key(id, tab)) : undefined;
       if (!page) throw this.unavailableError("No Browser page is connected to this session. Navigate or open a preview first.");
       if (tabId === undefined) this.connectedTabs.set(id, page.tabId);
@@ -610,7 +629,10 @@ export class BrowserHost {
     }
     this.locations.delete(key);
     if (this.selectedTabs.get(sessionId) === tabId) this.selectedTabs.delete(sessionId);
-    if (this.connectedTabs.get(sessionId) === tabId) this.connectedTabs.delete(sessionId);
+    if (this.connectedTabs.has(sessionId) && this.connectedTabs.get(sessionId) === tabId) {
+      this.connectedTabs.delete(sessionId);
+      this.disconnectedConnections.add(sessionId);
+    }
   }
 
   closeSession(sessionId: string): void {
@@ -620,6 +642,7 @@ export class BrowserHost {
     }
     this.selectedTabs.delete(sessionId);
     this.connectedTabs.delete(sessionId);
+    this.disconnectedConnections.delete(sessionId);
     for (const key of this.locations.keys()) {
       if (JSON.parse(key)[0] === sessionId) this.locations.delete(key);
     }
@@ -652,6 +675,7 @@ export class BrowserHost {
     this.locations.clear();
     this.selectedTabs.clear();
     this.connectedTabs.clear();
+    this.disconnectedConnections.clear();
     this.detachPresentation();
   }
 
