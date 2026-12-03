@@ -319,7 +319,13 @@ export const AssistantTurn = memo(function AssistantTurn({
       aria-label={t("chat.assistantMessage")}
     >
       <div className="message-col">
-        <AssistantTurnBody entry={entry} isActive={isActive} delegationsLive={delegationsLive} runtimeActivity={runtimeActivity} />
+        <AssistantTurnBody
+          entry={entry}
+          isActive={isActive}
+          delegationsLive={delegationsLive}
+          runtimeActivity={runtimeActivity}
+          parentResponseMessageId={complete ? actionMessage?.id : undefined}
+        />
         {/* Mounted with the reply slots, so a streaming turn never grows it;
             plugin entry extras stay beneath it. */}
         {slotReply ? <TurnChangesCard tools={tools} /> : null}

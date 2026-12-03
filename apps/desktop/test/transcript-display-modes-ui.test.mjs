@@ -6,7 +6,7 @@ import { loadStyles } from "./helpers/styles.mjs";
 
 const activityGroupSource = await readTranscriptModule("ActivityGroup.tsx");
 const activityItemsSource = await readTranscriptModule("ActivityItems.tsx");
-const assistantTurnSource = await readTranscriptModule("AssistantTurn.tsx");
+const assistantTurnBodySource = await readTranscriptModule("AssistantTurnBody.tsx");
 const thinkingRowSource = await readTranscriptModule("shared.tsx");
 const shimmerSource = await readFile(
   new URL("../src/features/chat/transcript/TextShimmer.tsx", import.meta.url),
@@ -19,8 +19,8 @@ const turnProcessSource = await readFile(
 const stylesSource = await loadStyles();
 
 test("flat mode renders one outer process and no activity-group wrapper", () => {
-  assert.match(assistantTurnSource, /resolveTranscriptDisplayMode/);
-  assert.match(assistantTurnSource, /segmentTurnProcess\(process, displayMode\)/);
+  assert.match(assistantTurnBodySource, /resolveTranscriptDisplayMode/);
+  assert.match(assistantTurnBodySource, /segmentTurnProcess\(process, displayMode\)/);
   assert.match(activityGroupSource, /displayMode === "flat"/);
   assert.match(activityGroupSource, /return <>\{renderedItems\}<\/>/);
   assert.match(turnProcessSource, /mode === "flat"/);

@@ -229,6 +229,18 @@ test("an established connection stays on its page when the user views another ta
   await assert.rejects(h.host.snapshot("A"), { code: "UNAVAILABLE" });
 });
 
+test("a closed default page does not fall through to a newly selected tab", async (t) => {
+  const h = harness();
+  t.after(() => h.host.dispose());
+  const first = await open(h, "A", undefined, "https://fixture.invalid/default");
+  await h.host.snapshot("A");
+  await open(h, "A", "second", "https://fixture.invalid/second");
+  assert.equal((await h.host.snapshot("A")).url, "https://fixture.invalid/default");
+  h.host.closeTab("A", null);
+  await assert.rejects(h.host.snapshot("A"), { code: "UNAVAILABLE" });
+  assert.equal(first.disposed, true);
+});
+
 test("background page metadata never repaints the visible browser chrome", async (t) => {
   const h = harness();
   t.after(() => h.host.dispose());

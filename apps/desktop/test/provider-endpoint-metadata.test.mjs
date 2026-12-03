@@ -119,23 +119,32 @@ test("a custom row on a published host gets that publisher's model metadata", as
   }
 });
 
-test("a relay's list reads the shipped publisher's record for a known id", async (t) => {
+test("a relay's list enriches a supported publisher id and fails closed on conflicting claims", async (t) => {
   const row = rowOf({
     id: "row-2",
     name: "Relay",
     baseUrl: "https://relay.example/v1",
   });
   const { result } = await handlersFor(t, row, {
-    data: [{ id: "claude-sonnet-4-5" }, { id: "some-private-model" }],
+    data: [
+      { id: "deepseek-flash" },
+      { id: "claude-sonnet-4-5" },
+      { id: "some-private-model" },
+    ],
   });
 
   const byId = new Map(result.models.map((model) => [model.modelId, model]));
-  const known = byId.get("claude-sonnet-4-5");
-  assert.equal(known.catalogSource, "models.dev", "several publishers state this id");
-  // Anthropic's current published window, not larger reseller deployment values.
-  assert.equal(known.contextWindow, 200_000);
-  assert.equal(known.maxTokens, 64_000);
+  const known = byId.get("deepseek-flash");
+  assert.equal(known.catalogSource, "models.dev", "DeepSeek publishes this model id");
+  assert.equal(known.contextWindow, 1_048_576);
+  assert.equal(known.maxTokens, 393_216);
   assert.ok(known.capabilities.includes("tools"));
+  // The refreshed snapshot has no Anthropic owner row and conflicting relay
+  // limits for this exact Claude id. Do not guess a publisher's 1M deployment.
+  const ambiguous = byId.get("claude-sonnet-4-5");
+  assert.equal(ambiguous.catalogSource, undefined);
+  assert.equal(ambiguous.contextWindow, 128_000);
+  assert.deepEqual(ambiguous.capabilities, ["text"]);
   // An id no publisher states still lands on the generic seed.
   const unknown = byId.get("some-private-model");
   assert.equal(unknown.catalogSource, undefined);
@@ -150,7 +159,7 @@ test("a model-list capacity report takes precedence over catalog limits", async 
     baseUrl: "https://relay.example/v1",
   });
   const { result } = await handlersFor(t, row, {
-    data: [{ id: "claude-sonnet-4-5", context_length: 321_000, max_tokens: 12_345 }],
+    data: [{ id: "deepseek-flash", context_length: 321_000, max_tokens: 12_345 }],
   });
 
   const [model] = result.models;
@@ -168,14 +177,21 @@ test("a hand-typed id on the same relay answers with the same record", async (t)
   const { lookup } = await handlersFor(t, row, { data: [] });
 
   const known = await lookup({
-    modelId: "claude-sonnet-4-5",
+    modelId: "deepseek-flash",
     baseUrl: row.baseUrl,
     vendorKey: row.vendorKey,
     providerId: row.id,
   });
   assert.ok(known.info, "a typed id the catalog knows must reach its record");
-  assert.equal(known.info.modelId, "claude-sonnet-4-5");
+  assert.equal(known.info.modelId, "deepseek-flash");
   assert.ok(known.info.capabilities.includes("tools"));
+  const ambiguous = await lookup({
+    modelId: "claude-sonnet-4-5",
+    baseUrl: row.baseUrl,
+    vendorKey: row.vendorKey,
+    providerId: row.id,
+  });
+  assert.equal(ambiguous.info, null, "a typed id with conflicting publisher claims stays unresolved");
 
   // A private id stays generic, and the lookup never contacts the network.
   const unknown = await lookup({ modelId: "some-private-model", baseUrl: row.baseUrl });
@@ -235,10 +251,12 @@ test("a relay enriches official IDs, strips safe deployment labels, and preserve
   assert.equal(gemini.catalogSource, "models.dev");
   assert.equal(gemini.contextWindow, 1_048_576);
 
-  // Official Anthropic disambiguation still enriches exact leaves.
+  // The current snapshot has no Anthropic owner record and its other Claude
+  // publishers disagree on limits, so a relay cannot borrow a guessed record.
   const claude = byId.get("claude-sonnet-4-5");
-  assert.equal(claude.catalogSource, "models.dev");
-  assert.equal(claude.contextWindow, 200_000);
+  assert.equal(claude.catalogSource, undefined);
+  assert.equal(claude.contextWindow, 128_000);
+  assert.deepEqual(claude.capabilities, ["text"]);
 });
 test("a relay enriches a uniquely published dated leaf without reseller majority voting", async (t) => {
   /*

@@ -16,15 +16,14 @@ const [capsule, shared, css, componentSpec, ...catalogs] = await Promise.all([
   ),
 ]);
 
-test("MessageMeta places the capsule immediately after the model chip", () => {
+test("MessageMeta keeps model and OMP thought timing before the usage capsule", () => {
   const modelChip = shared.indexOf("message-meta-chip model");
+  const thinkingDuration = shared.indexOf("omp-thinking-duration");
   const capsuleUsage = shared.indexOf("<TurnUsageCapsule");
   assert.ok(modelChip > -1, "the model chip is still rendered");
   assert.ok(capsuleUsage > modelChip, "the capsule follows the model chip");
-  assert.match(
-    shared,
-    /message-meta-chip model[\s\S]{0,400}?<TurnUsageCapsule/,
-  );
+  assert.ok(thinkingDuration > modelChip, "OMP thought timing follows the model chip");
+  assert.ok(capsuleUsage > thinkingDuration, "the usage capsule follows OMP thought timing");
   assert.doesNotMatch(shared, /<TurnUsageCapsule[\s\S]{0,200}?message-meta-chip model/);
 });
 

@@ -35,7 +35,9 @@ async fn rpc_bash_created_visualization_survives_relocation_fork_and_source_dele
         _ => format!("mkdir -p '{}'; printf '%s' '<p>chart</p>' > '{}'", quote(&root), quote(&chart)),
     };
     let result = tokio::time::timeout(
-        Duration::from_secs(10),
+        // Windows CI occasionally needs longer than the production Bash
+        // budget to launch its isolated shell process on a cold runner.
+        Duration::from_secs(30),
         handle_request(
             state.clone(),
             "tools.execute",
