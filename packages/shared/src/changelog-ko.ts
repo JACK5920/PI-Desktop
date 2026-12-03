@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.23.1",
+    date: "2026-12-03",
+    highlights: [
+      "내장 파일 관리자에서 여러 문서를 각각 독립된 초안과 더 명확한 로딩 상태로 탭에 열 수 있습니다. SSH 작업 공간은 계속 읽기 전용입니다.",
+      "세션을 삭제하지 않고 OMP 대화 컨텍스트를 지우고, 더 명확한 하위 에이전트 실시간 활동 표시와 함께 OMP 19.4.1의 확장된 모델·세션 제어를 사용할 수 있습니다.",
+      "키보드로 전체 압축 요약을 펼쳐 읽을 수 있으며 MCP와 브라우저 세션 동작도 더 안정적입니다.",
+    ],
+  },
+  {
     version: "0.23.0",
     date: "2026-11-26",
     highlights: [

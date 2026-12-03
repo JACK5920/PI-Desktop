@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.23.1",
+    date: "2026-12-03",
+    highlights: [
+      "Yerleşik dosya yöneticisinde birden fazla belgeyi bağımsız taslaklar ve daha anlaşılır yükleme durumlarıyla ayrı sekmelerde açın; SSH çalışma alanları salt okunur kalır.",
+      "Oturumu silmeden OMP konuşma bağlamını temizleyin ve alt ajanların canlı etkinliğini daha net görerek OMP 19.4.1'in genişletilmiş model ve oturum denetimlerini kullanın.",
+      "Tam sıkıştırma özetlerini klavyeyle erişilebilir denetimlerle okuyun; MCP ve tarayıcı oturumları da daha güvenilir çalışır.",
+    ],
+  },
+  {
     version: "0.23.0",
     date: "2026-11-26",
     highlights: [
