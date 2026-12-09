@@ -131,6 +131,9 @@ function consoleText(args: unknown): string {
  */
 export class BrowserCdp {
   private attachedId: number | null = null;
+  private attachedContents: WebContents | null = null;
+  private attachPromise: Promise<void> | null = null;
+  private attachGeneration = 0;
   private uids = new Map<string, number>();
   private messages: BrowserConsoleMessage[] = [];
   private onDebuggerMessage?: (
@@ -147,12 +150,19 @@ export class BrowserCdp {
     if (wc.isDestroyed()) {
       throw new Error("browser guest is not available");
     }
-    if (this.isAttached(wc)) return;
+    if (this.isAttached(wc)) {
+      // A second operation must not overtake the first operation's CDP domain
+      // initialization just because Electron reports the debugger attached.
+      if (this.attachPromise) await this.attachPromise;
+      return;
+    }
     this.detach();
     if (!wc.debugger.isAttached()) {
       wc.debugger.attach(BROWSER_CDP_PROTOCOL);
     }
     this.attachedId = wc.id;
+    this.attachedContents = wc;
+    const generation = ++this.attachGeneration;
     this.onDebuggerMessage = (_event, method, params) => {
       if (method !== "Runtime.consoleAPICalled" && method !== "Console.messageAdded") {
         return;
@@ -172,23 +182,47 @@ export class BrowserCdp {
       if (this.messages.length > MAX_CONSOLE_MESSAGES) this.messages.shift();
     };
     wc.debugger.on("message", this.onDebuggerMessage);
-    await wc.debugger.sendCommand("Runtime.enable");
-    await wc.debugger.sendCommand("Console.enable");
-    await wc.debugger.sendCommand("Page.enable");
-    await wc.debugger.sendCommand("DOM.enable");
-    await wc.debugger.sendCommand("Accessibility.enable");
-    // Chromium ignores input on detached guests unless it emulates focus.
-    // This does not focus or attach a native window, so background tools can
-    // interact with their own page without disturbing the visible session.
-    await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+    const initialization = Promise.resolve().then(async () => {
+      const send = async (method: string, params?: Record<string, unknown>) => {
+        this.assertCurrentAttachment(wc, generation);
+        await wc.debugger.sendCommand(method, params);
+        this.assertCurrentAttachment(wc, generation);
+      };
+      // Runtime.enable is intentionally not part of host initialization.
+      // Runtime.evaluate/callFunctionOn work without enabling Runtime events;
+      // Console.enable supplies the console stream without subscribing to the
+      // broader Runtime domain.
+      await send("Console.enable");
+      await send("Page.enable");
+      await send("DOM.enable");
+      await send("Accessibility.enable");
+      // Chromium ignores input on detached guests unless it emulates focus.
+      // This does not focus or attach a native window, so background tools can
+      // interact with their own page without disturbing the visible session.
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    });
+    this.attachPromise = initialization;
+    try {
+      await initialization;
+    } catch (error) {
+      if (generation === this.attachGeneration) this.detach(wc);
+      throw error;
+    } finally {
+      if (this.attachPromise === initialization) this.attachPromise = null;
+    }
   }
 
   detach(wc?: WebContents): void {
-    const target = wc && !wc.isDestroyed() ? wc : null;
-    if (target?.debugger.isAttached()) {
-      if (this.onDebuggerMessage) {
-        target.debugger.off("message", this.onDebuggerMessage);
-      }
+    const attached = this.attachedContents;
+    // A stale cleanup from an old page must not detach a newer page's debugger.
+    if (wc && attached && wc !== attached) return;
+    this.attachGeneration += 1;
+    this.attachPromise = null;
+    const target = attached ?? wc ?? null;
+    if (target && !target.isDestroyed() && this.onDebuggerMessage) {
+      target.debugger.off("message", this.onDebuggerMessage);
+    }
+    if (target && !target.isDestroyed() && target.debugger.isAttached()) {
       try {
         target.debugger.detach();
       } catch {
@@ -196,8 +230,21 @@ export class BrowserCdp {
       }
     }
     this.onDebuggerMessage = undefined;
+    this.attachedContents = null;
     this.attachedId = null;
     this.uids.clear();
+  }
+
+  private assertCurrentAttachment(wc: WebContents, generation: number): void {
+    if (
+      generation !== this.attachGeneration ||
+      this.attachedContents !== wc ||
+      this.attachedId !== wc.id ||
+      wc.isDestroyed() ||
+      !wc.debugger.isAttached()
+    ) {
+      throw new Error("browser guest is not available");
+    }
   }
 
   async send(wc: WebContents, method: string, params?: unknown): Promise<unknown> {

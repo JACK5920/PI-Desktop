@@ -2335,7 +2335,9 @@ identify the platform validation still needed.
   remain denied. Disable
   hides the view and tools; `BrowserPreview` errors; http(s) chips use
   `openExternal`. Cookie CDP is denied. Guest bounds stay inside the plugin
-  view.
+  view. The first console read waits for CDP attachment initialization, and
+  concurrent operations cannot overtake that setup; host attachment does not
+  implicitly enable the Runtime event domain.
 - **Specs linked**: ADR 0170, D333, `07-plugins/03-plugin-api.md`,
   `03-runtime/03-tools-and-permissions.md`
 - **Acceptance**: E (plugin view + tool) + security allowlist

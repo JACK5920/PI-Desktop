@@ -45,6 +45,11 @@ measured bounds, visible page selection and side-panel tabs.
   input reliable without native focus or extending the public raw-CDP allowlist.
   Pointer/capture work shares a page-local viewport queue and restores throttling
   and pending bounds after success, failure or timeout.
+- CDP attachment initialization is shared by concurrent operations. Each caller
+  waits until the required Console, Page, DOM, Accessibility, and focus-emulation
+  setup completes; a failed setup detaches and removes its listener before retry.
+  Host initialization does not implicitly enable the Runtime event domain;
+  plugins may still request methods present in the explicit raw-CDP allowlist.
 - Renderer reload hides and detaches presentation, not pages. An additive,
   session-filtered `browser/getPages` IPC returns BrowserState metadata; the
   renderer restores missing tabs without reopening the panel or replacing a
