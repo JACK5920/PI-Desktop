@@ -39,11 +39,22 @@ export function UpdateBanner() {
     }
     shownManualReminderVersions.add(manualReminderVersion);
   }, [manualReminderVersion]);
-  const [dismissedState, setDismissedState] = useState<string | null>(null);
+  const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
+  useEffect(() => {
+    if (update?.status === "checking" && update.manual) {
+      setDismissedVersion(null);
+      setPresentedManualReminder(null);
+      if (update.availableVersion) {
+        shownManualReminderVersions.delete(update.availableVersion);
+      }
+    }
+  }, [update?.availableVersion, update?.manual, update?.status]);
 
   if (!update?.availableVersion) return null;
-  const stateKey = `${update.availableVersion}:${update.status}`;
-  if (stateKey === dismissedState || update.dismissed === true) return null;
+  if (
+    dismissedVersion === update.availableVersion ||
+    update.dismissed === true
+  ) return null;
 
   const visible =
     update.status === "downloaded" ||
@@ -125,7 +136,7 @@ export function UpdateBanner() {
         ariaLabel={t("updates.dismiss")}
         className="update-notice-dismiss"
         onClick={() => {
-          setDismissedState(stateKey);
+          setDismissedVersion(update.availableVersion ?? null);
           void api.updatesDismiss().catch(() => undefined);
         }}
       >

@@ -109,6 +109,21 @@ test("updater gates delivery mode by platform and delivery policy", () => {
   assert.match(updaterSource, /autoUpdater\.autoDownload = mode === "in-app"/);
   assert.match(updaterSource, /autoUpdater\.autoInstallOnAppQuit = mode === "in-app"/);
   assert.match(updaterSource, /this\.applyPreference\(preference, false\)/);
+  assert.match(
+    updaterSource,
+    /mode === "manual"[\s\S]*?cancelActiveAutomaticDownload\(\)/,
+    "switching to manual must cancel the active automatic transfer",
+  );
+  assert.match(updaterSource, /pendingCheckResult/);
+  assert.match(updaterSource, /pendingDownloadCancellation/);
+  assert.match(updaterSource, /cancelledAutomaticDownloadVersions\.has\(info\.version\)/);
+  assert.match(updaterSource, /this\.state\.mode !== "in-app" \|\|[\s\S]*?modeRevision !== this\.downloadModeRevision/);
+  const dismissBody = updaterSource.slice(
+    updaterSource.indexOf("async dismiss(): Promise<void>"),
+    updaterSource.indexOf("private persistDismissedVersionInOrder"),
+  );
+  assert.match(dismissBody, /dismissed: true/);
+  assert.doesNotMatch(dismissBody, /cancel\(|persistDismissedVersionInOrder/);
   assert.match(updaterSource, /manualReminderTracker/);
   assert.match(updaterSource, /applyPreference\(this\.preference, false\)/);
   assert.match(updaterSource, /resolveStoredUpdatePreference/);
@@ -184,12 +199,18 @@ test("renderer exposes the updates API, banner and settings row", () => {
   assert.match(bannerSource, /updates\.viewRelease/);
   assert.match(bannerSource, /updates\.whatsNew/);
   assert.match(bannerSource, /releaseNotes/);
-  assert.match(bannerSource, /availableVersion}:\$\{update\.status/);
+  assert.match(bannerSource, /dismissedVersion === update\.availableVersion/);
+  assert.match(bannerSource, /update\?\.status === "checking" && update\.manual/);
   assert.match(bannerSource, /className="update-notice"/);
   assert.match(bannerSource, /manualReminder === true/);
   assert.match(bannerSource, /role="progressbar"/);
   assert.match(settingsSource, /<UpdatesRow[\s\S]*currentVersion=\{version\?\.version\}/);
   assert.match(settingsSource, /settings=\{settings\}/);
+  assert.doesNotMatch(
+    settingsSource,
+    /preferenceLocked[\s\S]{0,100}update\.status === "downloading"/,
+    "update mode can be changed during a download",
+  );
   assert.match(settingsSource, /saveSettings=\{saveSettings\}/);
   assert.match(settingsSource, /update-settings-notes/);
   assert.match(settingsSource, /updates\.whatsNew/);

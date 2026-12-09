@@ -132,6 +132,8 @@ export class AppUpdaterController {
   private readonly manualReminderTracker = new ManualUpdateReminderTracker();
   private preference: UpdatePreference;
   private preferenceRevision = 0;
+  private downloadModeRevision = 0;
+  private pendingCheckResult: Promise<void> = Promise.resolve();
   private settingsReady: Promise<void> | null = null;
   private autoCheckStarted = false;
   private disposed = false;
@@ -141,7 +143,14 @@ export class AppUpdaterController {
   private activeDownloadCancellation?: {
     version: string;
     cancel: () => void;
+    settled: Promise<void>;
+    cancelRequested: boolean;
   };
+  /** Cancellation barrier for an automatic download being switched off. */
+  private pendingDownloadCancellation: Promise<void> = Promise.resolve();
+  private downloadCancellationPending = false;
+  /** Events from a cancelled download are ignored until its promise settles. */
+  private readonly cancelledAutomaticDownloadVersions = new Set<string>();
   private manualRequested = false;
   private initialTimer: NodeJS.Timeout | null = null;
   private intervalTimer: NodeJS.Timeout | null = null;
@@ -291,16 +300,11 @@ export class AppUpdaterController {
         ) {
           this.manualReminderTracker.hydrate(lastNotifiedVersion);
         }
-        const dismissedVersion = settings.updateDismissedVersion;
-        if (
-          typeof dismissedVersion === "string" &&
-          dismissedVersion.length > 0 &&
-          dismissedVersion.length <= 128
-        ) {
-          this.dismissedVersion = dismissedVersion;
-          if (this.state.availableVersion === dismissedVersion) {
-            this.setState({ dismissed: true });
-          }
+        // Older builds persisted dismissed notices. Dismissal is now only a
+        // session-local presentation choice; clear the legacy setting once
+        // rather than silently hiding future updates after restart.
+        if (typeof settings.updateDismissedVersion === "string") {
+          void this.persistDismissedVersionInOrder(null);
         }
         const preference = resolveStoredUpdatePreference(
           settings.updatePreference,
@@ -351,12 +355,10 @@ export class AppUpdaterController {
     );
     const preferenceChanged =
       effectivePreference !== this.preference || mode !== previousMode;
+    if (mode !== previousMode) this.downloadModeRevision += 1;
     this.preference = effectivePreference;
-    const dismissed =
-      this.state.availableVersion !== undefined &&
-      this.dismissedVersion === this.state.availableVersion;
-    this.autoUpdater.autoDownload = mode === "in-app" && !dismissed;
-    this.autoUpdater.autoInstallOnAppQuit = mode === "in-app" && !dismissed;
+    this.autoUpdater.autoDownload = mode === "in-app";
+    this.autoUpdater.autoInstallOnAppQuit = mode === "in-app";
     if (!preferenceChanged) return;
 
     const patch: Partial<UpdateState> = {
@@ -365,6 +367,7 @@ export class AppUpdaterController {
       manualReminder: false,
     };
     if (mode === "manual") {
+      this.cancelActiveAutomaticDownload();
       if (
         this.state.status === "downloading" ||
         this.state.status === "downloaded"
@@ -384,8 +387,50 @@ export class AppUpdaterController {
       previousMode === "manual" &&
       mode === "in-app"
     ) {
-      void this.check().catch(() => undefined);
+      void this.checkAfterDownloadCancellation().catch(() => undefined);
     }
+  }
+
+  private cancelActiveAutomaticDownload(): void {
+    const active = this.activeDownloadCancellation;
+    if (!active || active.cancelRequested) return;
+    active.cancelRequested = true;
+    this.cancelledAutomaticDownloadVersions.add(active.version);
+    try {
+      active.cancel();
+    } catch (error) {
+      this.logger.app("updater", "warn", "failed to cancel automatic update download", {
+        data: { detail: String(error), version: active.version },
+      });
+    }
+    this.downloadCancellationPending = true;
+    const pending = active.settled
+      .catch(() => undefined)
+      .then(() => {
+        if (this.activeDownloadCancellation === active) {
+          this.activeDownloadCancellation = undefined;
+        }
+      })
+      .finally(() => {
+        if (this.pendingDownloadCancellation === pending) {
+          this.downloadCancellationPending = false;
+        }
+      });
+    this.pendingDownloadCancellation = pending;
+  }
+
+  private async checkAfterDownloadCancellation(): Promise<void> {
+    // A feed check started before the preference switch may still be waiting
+    // to return its cancellation token. Let it settle first so that its
+    // download is cancelled before a new automatic check can start.
+    await this.pendingCheckResult;
+    await this.pendingDownloadCancellation;
+    if (this.disposed || this.state.mode !== "in-app") return;
+    // The previous download has now settled, so any subsequently emitted
+    // progress/completion event belongs to a fresh check, not that cancelled
+    // operation.
+    this.cancelledAutomaticDownloadVersions.clear();
+    await this.check();
   }
 
   setPreference(preference: UpdatePreference): void {
@@ -403,23 +448,9 @@ export class AppUpdaterController {
     const version = this.state.availableVersion;
     if (!version) return;
     this.dismissedVersion = version;
-    if (this.state.mode === "in-app") {
-      this.autoUpdater.autoDownload = false;
-      this.autoUpdater.autoInstallOnAppQuit = false;
-    }
-    this.setState({
-      status:
-        this.state.status === "downloading" || this.state.status === "downloaded"
-          ? "available"
-          : this.state.status,
-      progressPercent: undefined,
-      dismissed: true,
-    });
-    if (this.activeDownloadCancellation?.version === version) {
-      this.activeDownloadCancellation.cancel();
-      this.activeDownloadCancellation = undefined;
-    }
-    await this.persistDismissedVersionInOrder(version);
+    // Hiding the ambient notice must not cancel, downgrade, or persist the
+    // update. Settings remains the durable place to inspect/install it.
+    this.setState({ dismissed: true });
   }
 
   private persistDismissedVersionInOrder(version: string | null): Promise<void> {
@@ -437,19 +468,30 @@ export class AppUpdaterController {
 
   private trackAutomaticDownload(
     result: Awaited<ReturnType<AppUpdater["checkForUpdates"]>>,
+    modeRevision: number,
   ): void {
     const downloadPromise = result?.downloadPromise;
     const cancellationToken = result?.cancellationToken;
     if (!downloadPromise || !cancellationToken) return;
-    this.activeDownloadCancellation = {
+    const active = {
       version: result.updateInfo.version,
       cancel: () => cancellationToken.cancel(),
+      settled: Promise.resolve(),
+      cancelRequested: false,
     };
+    active.settled = Promise.resolve(downloadPromise).then(
+      () => undefined,
+      () => undefined,
+    );
+    this.activeDownloadCancellation = active;
     // electron-updater emits `error` or `update-cancelled` before rejecting
     // this promise. The event handlers own diagnostics and state transitions.
     void downloadPromise.catch(() => undefined);
-    if (this.dismissedVersion === result.updateInfo.version) {
-      cancellationToken.cancel();
+    if (
+      this.state.mode !== "in-app" ||
+      modeRevision !== this.downloadModeRevision
+    ) {
+      this.cancelActiveAutomaticDownload();
     }
   }
 
@@ -494,10 +536,9 @@ export class AppUpdaterController {
       // A newly discovered version supersedes any earlier dismissal.
       if (this.dismissedVersion && this.dismissedVersion !== info.version) {
         this.dismissedVersion = undefined;
-        void this.persistDismissedVersionInOrder(null);
       }
       const dismissed = this.dismissedVersion === info.version;
-      const automatic = this.state.mode === "in-app" && !dismissed;
+      const automatic = this.state.mode === "in-app";
       this.autoUpdater.autoDownload = automatic;
       this.autoUpdater.autoInstallOnAppQuit = automatic;
       this.setState({
@@ -508,7 +549,7 @@ export class AppUpdaterController {
         dismissed,
         manualReminder: automatic
           ? false
-          : this.manualReminderFor(info.version),
+          : this.manualRequested || this.manualReminderFor(info.version),
       });
     });
     this.autoUpdater.on("update-not-available", () => {
@@ -528,7 +569,15 @@ export class AppUpdaterController {
     });
     this.autoUpdater.on("download-progress", (progress: ProgressInfo) => {
       if (this.state.mode !== "in-app") return;
-      if (this.dismissedVersion === this.state.availableVersion) return;
+      if (this.downloadCancellationPending) {
+        // A cancellation barrier is active. Ignore events emitted by the
+        // outgoing transfer while the preference transition is in flight.
+        return;
+      }
+      if (
+        this.state.availableVersion &&
+        this.cancelledAutomaticDownloadVersions.has(this.state.availableVersion)
+      ) return;
       this.setState({
         status: "downloading",
         // Preserve notes already attached when discovery advanced to download.
@@ -538,8 +587,9 @@ export class AppUpdaterController {
       });
     });
     this.autoUpdater.on("update-downloaded", (info: UpdateInfo) => {
+      if (this.cancelledAutomaticDownloadVersions.has(info.version)) return;
       const dismissed = this.dismissedVersion === info.version;
-      const automatic = this.state.mode === "in-app" && !dismissed;
+      const automatic = this.state.mode === "in-app";
       this.activeDownloadCancellation = undefined;
       this.autoUpdater.autoInstallOnAppQuit = automatic;
       this.setState({
@@ -557,6 +607,7 @@ export class AppUpdaterController {
       if (this.activeDownloadCancellation?.version === info.version) {
         this.activeDownloadCancellation = undefined;
       }
+      if (this.cancelledAutomaticDownloadVersions.has(info.version)) return;
       if (this.dismissedVersion !== info.version) return;
       this.setState({
         status: "available",
@@ -599,6 +650,13 @@ export class AppUpdaterController {
     if (this.state.mode === "disabled") {
       throw new Error("updates are disabled in development builds");
     }
+    if (this.downloadCancellationPending) {
+      await this.pendingDownloadCancellation;
+      if (this.disposed) return this.state;
+      if (this.state.mode === "in-app") {
+        this.cancelledAutomaticDownloadVersions.clear();
+      }
+    }
     if (
       this.state.status === "checking" ||
       this.state.status === "downloading" ||
@@ -607,6 +665,10 @@ export class AppUpdaterController {
       return this.state;
     }
     this.manualRequested = Boolean(options.manual);
+    if (this.manualRequested && this.dismissedVersion) {
+      this.dismissedVersion = undefined;
+      this.setState({ dismissed: false });
+    }
     const timeoutMs = this.manualRequested
       ? MANUAL_CHECK_TIMEOUT_MS
       : AUTO_CHECK_TIMEOUT_MS;
@@ -614,11 +676,13 @@ export class AppUpdaterController {
       // Fire-and-forget relative to boot: callers must not await this from the
       // first-window path. The race only bounds *our* wait; electron-updater
       // may still finish later and emit available/up-to-date.
+      const modeRevision = this.downloadModeRevision;
       const checkPromise = this.autoUpdater.checkForUpdates();
-      void checkPromise.then(
-        (result) => this.trackAutomaticDownload(result),
+      const trackedCheckResult = checkPromise.then(
+        (result) => this.trackAutomaticDownload(result, modeRevision),
         () => undefined,
       );
+      this.pendingCheckResult = trackedCheckResult.then(() => undefined);
       await raceWithTimeout(checkPromise, timeoutMs, "update check");
     } catch (error) {
       const timedOut =
