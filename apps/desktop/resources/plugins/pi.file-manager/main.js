@@ -3334,6 +3334,38 @@ async function handleHello() {
   };
 }
 
+// Markdown links are untrusted input. The Host revalidates and audits opens.
+function parseSafeExternalUrl(value) {
+  if (typeof value !== "string") return null;
+  const raw = value.trim();
+  if (!raw || /[\u0000-\u001f\u007f]/.test(raw)) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      // Require an explicit authority form; WHATWG URL otherwise repairs "https:host".
+      if (!parsed.hostname || !/^https?:\/\//i.test(raw)) return null;
+      return parsed.href;
+    }
+    if (parsed.protocol === "mailto:" && parsed.pathname) return parsed.href;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function handleLinkOpen(payload) {
+  const url = parseSafeExternalUrl(payload?.url);
+  if (!url) throw fail("INVALID_ARGUMENT", "only valid http(s) and mailto links are opened");
+  if (typeof pi?.shell?.openExternal !== "function") {
+    throw fail("UNSUPPORTED", "this host cannot open external links");
+  }
+  try {
+    await pi.shell.openExternal(url);
+  } catch (error) {
+    throw fail(typeof error?.code === "string" ? error.code : "UNSUPPORTED", String(error?.message ?? error));
+  }
+  return { ok: true };
+}
 // ── 通道路由 ────────────────────────────────────────────────────────────────
 
 const CHANNELS = {
@@ -3357,6 +3389,7 @@ const CHANNELS = {
   // 后者只认探测结果里的 id，视图指定不了可执行文件。
   "fm.editors": handleEditors,
   "fm.openWith": handleOpenWith,
+  "fm.link.open": handleLinkOpen,
 };
 
 async function onPanelInvoke(channel, payload) {
@@ -3367,7 +3400,7 @@ async function onPanelInvoke(channel, payload) {
     if (payload?.workspacePath !== undefined && payload.workspacePath !== workspace?.path) {
       throw fail("WORKSPACE_CHANGED", "The workspace changed while the file was loading");
     }
-    if (isRemoteWorkspace(workspace) && !["fm.hello", "fm.prefs.get", "fm.prefs.set"].includes(channel)) {
+    if (isRemoteWorkspace(workspace) && !["fm.hello", "fm.prefs.get", "fm.prefs.set", "fm.link.open"].includes(channel)) {
       return await invokeRemote(pi, workspace, channel, payload ?? {}, { isDenied, maxListEntries: MAX_LIST_ENTRIES });
     }
     return await handler(payload ?? {});

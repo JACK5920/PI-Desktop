@@ -31,7 +31,7 @@ test("the file view ships as an ordinary plugin, not a privileged one", () => {
   assert.deepEqual(manifest.contributes.views.map((v) => v.id), ["manager"]);
   // Exactly the permissions a third party would have to declare for the same
   // capability — nothing host-only.
-  assert.deepEqual([...manifest.permissions].sort(), ["fs.read", "ui.view"]);
+  assert.deepEqual([...manifest.permissions].sort(), ["fs.read", "shell.openExternal", "ui.view"]);
   assert.equal(manifest.fs.read.root, "workspace");
   assert.deepEqual(manifest.fs.read.scope, ["**"]);
   // A localized title, because the panel menu shows it to the user.
@@ -45,13 +45,14 @@ test("the file view ships as an ordinary plugin, not a privileged one", () => {
 test("the file view is a sandboxed page over the public bridge", () => {
   // The two host-mediated actions, and the plugin's own panel channels. All of
   // them are public SDK surface: the page can reach nothing else.
-  for (const channel of ["fs.openDefault", "fs.reveal", "fm.read", "fm.write"]) {
+  for (const channel of ["fs.openDefault", "fs.reveal", "fm.read", "fm.write", "fm.link.open"]) {
     assert.ok(
       viewBundle.includes(channel),
       `expected the view to call ${channel} over the bridge`,
     );
   }
   assert.match(viewBundle, /pluginBridge/);
+  assert.ok(viewBundle.includes("fm.link.open"), "Markdown links use the public Host bridge");
   // No Node, no Electron, no host internals: it is a sandboxed page.
   assert.doesNotMatch(view, /require\(|import\s+.*from\s+["']node:|ipcRenderer/);
   assert.doesNotMatch(viewBundle, /require\(|ipcRenderer/);
@@ -64,11 +65,11 @@ test("the file view is a sandboxed page over the public bridge", () => {
 test("the file manager search panel remains readable in both themes", () => {
   assert.match(
     viewBundle,
-    /\.cm-editor \.cm-panel\.cm-search \.cm-textfield\{[^}]*background:var\(--surface\);color:var\(--fg\);caret-color:var\(--fg\)/,
+    /\.cm-editor \.cm-panel:is\(\.cm-search,?\.cm-dialog\) \.cm-textfield\{[^}]*background:var\(--surface\);color:var\(--fg\);caret-color:var\(--fg\)/,
   );
   assert.match(
     viewBundle,
-    /\.cm-editor \.cm-panel\.cm-search \.cm-button\{[^}]*background:var\(--surface-hover\);color:var\(--fg\)/,
+    /\.cm-editor \.cm-panel:is\(\.cm-search,?\.cm-dialog\) \.cm-button\{[^}]*background:var\(--surface-hover\);color:var\(--fg\)/,
   );
 });
 
@@ -77,13 +78,14 @@ test("the vendored copy stays traceable to its upstream source and local integra
   assert.match(upstream, /92ccff9b7c1102d1664915c44ae1e5f3bb5c56a6/);
   assert.match(upstream, /f47ce21fab3c59f3f4b94d30f3e3a0c8124447e1/);
   assert.match(upstream, /6466e52bfd329ba961e81d2537753522ce664fb7/);
-  assert.match(upstream, /File Manager 0\.13\.0/);
+  assert.match(upstream, /7b09eaafa6ca93fbe6c1dd35a9466432b5192f9c/);
+  assert.match(upstream, /File Manager 0\.14\.0/);
   // Keep the Desktop integration version explicit; it is not mislabeled as an
   // upstream plugin or marketplace release.
   const tag = upstream.match(/`v(\d+\.\d+\.\d+)`/);
   assert.ok(tag, "UPSTREAM.md must name the vendored base tag");
   assert.equal(tag[1], "0.9.0");
-  assert.equal(manifest.version, "0.13.1-pi.1");
+  assert.equal(manifest.version, "0.14.0-pi.1");
   assert.match(upstream, /Not published; no marketplace artifact/);
   // Every upstream or locally rebuilt file hashes to a recorded value, so a
   // silent edit cannot pass as the released artifact or documented patch.
@@ -109,10 +111,16 @@ test("the vendored copy stays traceable to its upstream source and local integra
   }
 });
 
-test("File Manager 0.13 keeps multi-file drafts and skeletons without Git write or sync actions", () => {
+test("File Manager 0.14 keeps multi-file drafts and skeletons without Git write or sync actions", () => {
   assert.match(viewBundle, /fm-document-tabs/);
   assert.match(viewBundle, /skeleton/);
   assert.match(viewBundle, /remoteReadOnly/);
+  assert.ok(viewBundle.includes("/^ {0,3}(#{1,6})\\s+(.*)$/"), "CommonMark ATX headings allow up to three leading spaces");
+  assert.ok(viewBundle.includes("/^ {0,3}(\\x60{3,}|~{3,})\\s*(.*?)\\s*$/"), "fenced code allows up to three leading spaces");
+  assert.ok(viewBundle.includes("split(/\\s+/)[0]"), "multi-word fence info uses its first token as language");
+  for (const excluded of ["ui.contextCards", "startComposerFileDrag"]) {
+    assert.ok(!viewBundle.includes(excluded), `must not expose unapproved ${excluded}`);
+  }
   for (const excluded of [
     "git.syncAction",
     "forcePush",
