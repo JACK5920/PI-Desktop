@@ -1263,6 +1263,14 @@
 .omp-rpc-source-label { color: var(--text-muted); font-size: var(--text-xs); }
 .omp-rpc-link-host { overflow-wrap: anywhere; font-family: var(--font-mono); }
 .omp-rpc-request-hint { padding: 8px 10px; border-left: 2px solid var(--accent); background: var(--surface-2); font-size: var(--text-sm); }
+.omp-rpc-approval-context,
+.omp-rpc-plan-file { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-1); }
+.omp-rpc-approval-context > p { overflow-wrap: anywhere; font-size: var(--text-xs); }
+.omp-rpc-approval-context code,
+.omp-rpc-plan-file code { overflow-wrap: anywhere; color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-xs); user-select: text; }
+.omp-rpc-plan-file > strong,
+.omp-rpc-approval-context > strong { font-size: var(--text-xs); }
+.omp-rpc-plan-file > button { align-self: flex-start; }
 .omp-rpc-login-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border-radius: var(--radius-sm); background: var(--surface-1); }
 .omp-rpc-login-link > span { min-width: 0; flex: 1 1 220px; overflow-wrap: anywhere; color: var(--text-secondary); font-size: var(--text-sm); }
 .omp-rpc-login-link > p { flex-basis: 100%; }
@@ -1306,6 +1314,9 @@
 .omp-session-summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-semibold); }
 .omp-session-summary > small:last-child { margin-left: auto; }
 .omp-session-section { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
+.omp-session-native-capabilities { display: flex; flex-direction: column; gap: 4px; padding: 7px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.omp-session-native-capabilities > small { color: var(--text-secondary); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.omp-session-native-capability { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: var(--text-xs); }
 .omp-session-section > label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: var(--text-xs); }
 .omp-session-section > label > select { width: 48%; }
 .omp-session-section > label > input[type="checkbox"] { margin-right: 7px; }

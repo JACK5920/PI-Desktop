@@ -21061,3 +21061,26 @@ permission-request UI below has isolated fixture automation.
   unrelated public-key material remains unchanged.
 - **Automated coverage:** `crates/host-core/src/audit.rs` unit tests.
 - **Specs:** `03-runtime/09-logging-and-observability.md`.
+
+### E2E-OMP-19.8.4-rpc-gui-parity
+
+- **Preconditions:** Run OMP 19.8.4 from an isolated test binary with a temporary
+  profile and a local synthetic compatible-model endpoint. Do not use the active
+  managed profile, user conversations, real credentials, or a public provider.
+- **Steps:** Read `get_state` and check all Fast/Plan/advisor/dictation/extended-
+  context/computer fields; toggle `/plan on` and `/plan off`; call `handoff` with
+  `local: true`; verify tool approval correlation fields and advisor catch-up
+  event route; run the three historical branch/login regressions. Exercise long
+  pasted text as a Composer file reference without changing the global paste
+  threshold.
+- **Expected:** Native state and command behavior are reflected without
+  fabricating fields; local handoff creates only an OMP artifact and makes no
+  model request; history branch fixtures consume fake responses only for
+  chat-completion POSTs; Antigravity CLI reports RPC's unsupported secret-input
+  limitation after risk acknowledgement. Audio-file attachment is recorded as
+  unavailable through public RPC (live voice/dictation are separate features).
+- **Automated coverage:** OMP 19.8.4 native integration, session-control,
+  thinking-level, extension-state, command/frame parity, Composer paste and
+  prompt-attachment tests.
+- **Specs:** `03-runtime/23-omp-rpc-gui-parity.md` and
+  `docs/project/omp-rpc-gui-parity.md`.

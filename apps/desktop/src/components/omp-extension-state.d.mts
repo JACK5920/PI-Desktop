@@ -29,3 +29,4 @@ export function updateOmpWidgetMap(
 ): OmpWidgetMap;
 
 export function normalizeOmpEditorText(value: unknown): string | null;
+export function normalizeOmpAdvisorNames(value: unknown, limit?: number): string[];

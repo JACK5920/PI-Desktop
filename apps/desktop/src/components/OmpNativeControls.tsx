@@ -5,6 +5,7 @@ import { useAppStore } from "../stores/app-store";
 import { ompSubagentImageSource } from "./omp-subagent-image.mjs";
 import { applyOmpSubagentFrame, recordOmpSubagentRoster } from "./omp-subagent-roster.mjs";
 import { ompSubagentsFromTaskFrame } from "../../electron/shared/omp-subagent-progress.mjs";
+import { normalizeOmpSessionControlState } from "./omp-session-controls.mjs";
 import { hasOmpTodoSnapshot, mergeOmpTodoMetadata, normalizeEditableOmpTodos, sameOmpTodoCore, updateEditableOmpTodoTask } from "./omp-todo-edit.mjs";
 import { OmpSessionControls } from "./OmpSessionControls";
 import { IconBot, IconChat, IconListChecks, IconMic, IconMicOff, IconTerminal, IconVolume } from "./icons";
@@ -43,6 +44,7 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
   const [muted, setMuted] = useState(false);
   const [levels, setLevels] = useState({ input: 0, output: 0 });
   const [dictating, setDictating] = useState(false);
+  const [dictationAvailable, setDictationAvailable] = useState<boolean | null>(null);
   const [transcript, setTranscript] = useState("");
   const [commands, setCommands] = useState<Array<{ name: string; description?: string }>>([]);
   const [commandsOpen, setCommandsOpen] = useState(false);
@@ -89,7 +91,7 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
     selectedAgentRef.current = null;
     agentNextByteRef.current = null;
     agentTranscriptPendingRef.current = null;
-    setLive(false); setLiveConnecting(false); setMuted(false); setLevels({ input: 0, output: 0 }); setDictating(false); setTranscript("");
+    setLive(false); setLiveConnecting(false); setMuted(false); setLevels({ input: 0, output: 0 }); setDictating(false); setDictationAvailable(null); setTranscript("");
     setCommands([]); setCommandsOpen(false); setTasksOpen(false); setOmpGoal(null); setOmpTodos([]); setTodoHistoryLoaded(false); setGoalObjective(""); setGoalTokenBudget(""); setGoalBusy(false); setBtwOpen(false); setBtwQuestion(""); setBtwFollowupRecordId(null); setBtwRecords([]);
     setTodoEdit(null); setTodoEditBusy(false);
     btwSelectedRecordIdRef.current = null; setBtwSelectedRecordId(null); btwSubmittingRef.current = false; setBtwSubmitting(false); btwHistoryRefreshRef.current = false; btwHistoryRefreshPendingRef.current = false;
@@ -143,6 +145,13 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
           setTodoHistoryLoaded(phases.length === 0);
         }).catch(() => undefined);
       }
+      if (frame.type === "config_update" || frame.type === "model_changed") {
+        void api.ompRpcCommand({ sessionId, command: "get_state" }).then((result: any) => {
+          if (!active || useAppStore.getState().activeSessionId !== sessionId) return;
+          const state = normalizeOmpSessionControlState(result?.data);
+          if (typeof state.dictationAvailable === "boolean") setDictationAvailable(state.dictationAvailable);
+        }).catch(() => undefined);
+      }
       if (frame.type.startsWith("subagent_")) {
         void api.ompRpcCommand({ sessionId, command: "get_subagents" }).then((result: any) => {
           const list = Array.isArray(result?.data?.subagents) ? result.data.subagents : [];
@@ -180,6 +189,8 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
     void api.ompRpcCommand({ sessionId, command: "get_state" }).then((result: any) => {
       const state = result?.data ?? {};
       if (!active || useAppStore.getState().activeSessionId !== sessionId) return;
+      const capabilityState = normalizeOmpSessionControlState(state);
+      if (typeof capabilityState.dictationAvailable === "boolean") setDictationAvailable(capabilityState.dictationAvailable);
       setOmpGoal(state.goal?.goal ?? null);
       const phases = Array.isArray(state.todoPhases) ? state.todoPhases : [];
       setOmpTodos(phases);
@@ -535,7 +546,7 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
     {!live && !liveConnecting ? <TooltipButton type="button" className="icon-btn icon-btn-square" disabled={dictating} tooltip={t("settings.omp.startLiveVoiceWebRtc")} ariaLabel={t("settings.omp.startLiveVoiceWebRtc")} onClick={() => void startBrowserLive()}><IconVolume size={15} aria-hidden="true" /></TooltipButton> : null}
     {live ? <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={muted ? t("settings.omp.unmuteLiveVoice") : t("settings.omp.muteLiveVoice")} ariaLabel={muted ? t("settings.omp.unmuteLiveVoice") : t("settings.omp.muteLiveVoice")} onClick={toggleMute}><IconMicOff size={15} aria-hidden="true" /></TooltipButton> : null}
     {live && !peerRef.current ? <div className="omp-live-levels" aria-label={t("settings.omp.liveAudioLevels")}><meter min="0" max="1" value={levels.input} aria-label={t("settings.omp.liveInputLevel")} /><meter min="0" max="1" value={levels.output} aria-label={t("settings.omp.liveOutputLevel")} /></div> : null}
-    <TooltipButton type="button" className={`icon-btn icon-btn-square${dictating ? " is-active" : ""}`} disabled={live || liveConnecting} tooltip={dictating ? t("settings.omp.stopDictation") : t("settings.omp.startDictation")} ariaLabel={dictating ? t("settings.omp.stopDictation") : t("settings.omp.startDictation")} onClick={toggleDictation}><IconMic size={15} aria-hidden="true" /></TooltipButton>
+    <TooltipButton type="button" className={`icon-btn icon-btn-square${dictating ? " is-active" : ""}`} disabled={live || liveConnecting || (!dictating && dictationAvailable === false)} tooltip={dictating ? t("settings.omp.stopDictation") : dictationAvailable === false ? t("settings.omp.dictationUnavailable") : t("settings.omp.startDictation")} ariaLabel={dictating ? t("settings.omp.stopDictation") : dictationAvailable === false ? t("settings.omp.dictationUnavailable") : t("settings.omp.startDictation")} onClick={toggleDictation}><IconMic size={15} aria-hidden="true" /></TooltipButton>
     <div className="omp-native-command-picker">
       <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.nativeCommands")} ariaLabel={t("settings.omp.nativeCommands")} aria-expanded={commandsOpen} onClick={() => setCommandsOpen((open) => !open)}><IconTerminal size={15} aria-hidden="true" /></TooltipButton>
       {commandsOpen ? <div className="omp-native-command-menu" role="menu" aria-label={t("settings.omp.nativeCommands")}>

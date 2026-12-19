@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeOmpEditorText, ompExtensionRequestNeedsResponse, ompSelectOptionKind, updateOmpStatusMap, updateOmpWidgetMap } from "../src/components/omp-extension-state.mjs";
+import { normalizeOmpAdvisorNames, normalizeOmpEditorText, ompExtensionRequestNeedsResponse, ompSelectOptionKind, updateOmpStatusMap, updateOmpWidgetMap } from "../src/components/omp-extension-state.mjs";
 
 test("OMP status slots update and clear independently with bounded keys and content", () => {
   let state = updateOmpStatusMap({}, "compile", "Compiling");
@@ -23,6 +23,8 @@ test("OMP widgets are keyed, placement-aware, removable, and bounded", () => {
   assert.equal(capped.wide.placement, "aboveEditor");
   assert.equal(normalizeOmpEditorText("draft"), "draft");
   assert.equal(normalizeOmpEditorText("x".repeat(64_001)), null);
+  assert.deepEqual(normalizeOmpAdvisorNames([" primary ", null, "review\nagent", "x".repeat(105)], 2), ["primary", "review agent"]);
+  assert.deepEqual(normalizeOmpAdvisorNames("review"), []);
 });
 
 test("OMP select requests preserve checkbox toggles and unmarked action rows", () => {
@@ -41,6 +43,8 @@ test("the OMP RPC interaction preserves separate statuses and widgets and does n
   const source = await (await import("node:fs/promises")).readFile(new URL("../src/components/OmpRpcInteraction.tsx", import.meta.url), "utf8");
   assert.match(source, /updateOmpStatusMap/);
   assert.match(source, /updateOmpWidgetMap/);
+  assert.match(source, /advisor_catchup_start[\s\S]*advisor_catchup_end/);
+  assert.match(source, /normalizeOmpAdvisorNames/);
   assert.match(source, /normalizeOmpEditorText/);
   assert.match(source, /checkboxSelect \? void answer\(undefined, label\)/);
   assert.match(source, /role=\{checkboxSelect \? "group" : "radiogroup"\}/);
@@ -48,4 +52,8 @@ test("the OMP RPC interaction preserves separate statuses and widgets and does n
   assert.match(source, /ompExtensionRequestNeedsResponse\(request\?\.method\)/);
   assert.match(source, /append: true/);
   assert.doesNotMatch(source, /setState\(\{ composerPrefill: \{ sessionId, text: frame\.text, fileReferences: \[\] \} \}\)/);
+  assert.match(source, /approvalToolCallId/);
+  assert.match(source, /approvalParentToolCallId/);
+  assert.match(source, /planFilePath/);
+  assert.match(source, /copyPlanPath/);
 });

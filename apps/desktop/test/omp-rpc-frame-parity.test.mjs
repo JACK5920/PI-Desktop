@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 
-// Outbound frame contract verified against OMP 19.4.1 docs/rpc.md and the
-// isolated native binary. No new session event types were added in this release.
+// Outbound frame contract verified against OMP 19.8.4 rpc-types.ts and the
+// isolated native binary.
 // `agent_pause` is deliberately absent: RPC converts it to a non-terminal
 // `agent_end` on the wire. Host update/result frames are inbound, not here.
 const OMP_SESSION_EVENT_FRAMES = [
@@ -13,7 +13,7 @@ const OMP_SESSION_EVENT_FRAMES = [
   "auto_compaction_start", "auto_compaction_end", "manual_compaction_start", "manual_compaction_end",
   "auto_retry_start", "auto_retry_end", "cache_warming_start", "cache_warming_end",
   "retry_fallback_applied", "retry_fallback_succeeded", "model_changed", "config_warnings_changed",
-  "advisor_cost_changed", "advisor_yielded", "ttsr_triggered", "todo_reminder", "todo_auto_clear",
+  "advisor_cost_changed", "advisor_yielded", "advisor_catchup_start", "advisor_catchup_end", "ttsr_triggered", "todo_reminder", "todo_auto_clear",
   "irc_message", "notice", "thinking_level_changed", "goal_updated", "queue_update",
 ];
 
@@ -49,7 +49,7 @@ const OMP_OUTBOUND_FRAME_TYPES = [
   "command_output", "prompt_result", "session_settled",
 ];
 
-test("OMP 19.4.1 outbound RPC frames all have one explicit desktop route", () => {
+test("OMP 19.8.4 outbound RPC frames all have one explicit desktop route", () => {
   const routed = [...PI_AGENT_ADAPTER_FRAMES, ...RUNTIME_CONTROL_FRAMES, ...OMP_NATIVE_EVENT_FRAMES];
   assert.equal(new Set(OMP_OUTBOUND_FRAME_TYPES).size, OMP_OUTBOUND_FRAME_TYPES.length, "upstream frame manifest must not contain duplicates");
   assert.equal(new Set(routed).size, routed.length, "desktop routing categories must not overlap");

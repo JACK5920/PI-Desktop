@@ -5,6 +5,34 @@ export function normalizeOmpSessionControlState(value) {
     ...(typeof raw.isStreaming === "boolean" ? { isStreaming: raw.isStreaming } : {}),
     ...(typeof raw.isCompacting === "boolean" ? { isCompacting: raw.isCompacting } : {}),
     ...(typeof raw.hasPendingAsyncWork === "boolean" ? { hasPendingAsyncWork: raw.hasPendingAsyncWork } : {}),
+    ...(typeof raw.fastModeEnabled === "boolean" ? { fastModeEnabled: raw.fastModeEnabled } : {}),
+    ...(typeof raw.fastModeActive === "boolean" ? { fastModeActive: raw.fastModeActive } : {}),
+    ...(typeof raw.fastModeSupported === "boolean" ? { fastModeSupported: raw.fastModeSupported } : {}),
+    ...(typeof raw.slowModeEnabled === "boolean" ? { slowModeEnabled: raw.slowModeEnabled } : {}),
+    ...(typeof raw.slowModeSupported === "boolean" ? { slowModeSupported: raw.slowModeSupported } : {}),
+    ...(raw.slowModeScope === "session" || raw.slowModeScope === "global" ? { slowModeScope: raw.slowModeScope } : {}),
+    ...(typeof raw.planModeEnabled === "boolean" ? { planModeEnabled: raw.planModeEnabled } : {}),
+    ...(typeof raw.extendedContextEnabled === "boolean" ? { extendedContextEnabled: raw.extendedContextEnabled } : {}),
+    ...(typeof raw.computerActive === "boolean" ? { computerActive: raw.computerActive } : {}),
+    ...(typeof raw.dictationAvailable === "boolean" ? { dictationAvailable: raw.dictationAvailable } : {}),
+    ...(typeof raw.advisorEnabled === "boolean" ? { advisorEnabled: raw.advisorEnabled } : {}),
+    ...(Array.isArray(raw.advisors) ? { advisors: raw.advisors.slice(0, 12).flatMap((advisor) => {
+      if (!advisor || typeof advisor !== "object") return [];
+      const name = typeof advisor.name === "string" ? advisor.name.trim().slice(0, 100) : "";
+      const status = typeof advisor.status === "string" ? advisor.status.trim().slice(0, 80) : "";
+      if (!name || !status) return [];
+      const model = advisor.model && typeof advisor.model === "object" ? advisor.model : null;
+      const provider = typeof model?.provider === "string" ? model.provider.trim().slice(0, 80) : "";
+      const id = typeof model?.id === "string" ? model.id.trim().slice(0, 120) : "";
+      return [{
+        name,
+        status,
+        ...(provider && id ? { model: { provider, id } } : {}),
+        ...(typeof advisor.yielded === "boolean" ? { yielded: advisor.yielded } : {}),
+        ...(Number.isSafeInteger(advisor.backlog) && advisor.backlog >= 0 ? { backlog: advisor.backlog } : {}),
+        ...(typeof advisor.isPaused === "boolean" ? { isPaused: advisor.isPaused } : {}),
+      }];
+    }) } : {}),
     ...(raw.steeringMode === "all" || raw.steeringMode === "one-at-a-time" ? { steeringMode: raw.steeringMode } : {}),
     ...(raw.followUpMode === "all" || raw.followUpMode === "one-at-a-time" ? { followUpMode: raw.followUpMode } : {}),
     ...(raw.interruptMode === "immediate" || raw.interruptMode === "wait" ? { interruptMode: raw.interruptMode } : {}),
@@ -13,6 +41,9 @@ export function normalizeOmpSessionControlState(value) {
     ...(typeof raw.sessionName === "string" ? { sessionName: raw.sessionName } : {}),
     ...(typeof raw.sessionFile === "string" ? { sessionFile: raw.sessionFile } : {}),
     ...(Number.isSafeInteger(raw.messageCount) && raw.messageCount >= 0 ? { messageCount: raw.messageCount } : {}),
+    ...(Number.isSafeInteger(raw.queuedMessageCount) && raw.queuedMessageCount >= 0 ? { queuedMessageCount: raw.queuedMessageCount } : {}),
+    ...(typeof raw.tokensPerSecond === "number" && Number.isFinite(raw.tokensPerSecond) && raw.tokensPerSecond >= 0 ? { tokensPerSecond: raw.tokensPerSecond } : {}),
+    ...(typeof raw.isSettled === "boolean" ? { isSettled: raw.isSettled } : {}),
     queuedMessages: {
       steering: Array.isArray(queues.steering) ? queues.steering.filter((message) => typeof message === "string") : [],
       followUp: Array.isArray(queues.followUp) ? queues.followUp.filter((message) => typeof message === "string") : [],

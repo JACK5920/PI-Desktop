@@ -116,4 +116,8 @@ test("the OMP model picker uses the refresh workflow when a model row is chosen"
   assert.match(source, /let modelApplied = false/);
   assert.match(source, /if \(modelApplied\)[\s\S]*?modelAppliedButRefreshFailed/);
   assert.match(source, /candidate\.role \? candidate\.thinkingLevel \?\? null : null/);
+  assert.match(source, /fastModeActive/);
+  assert.match(source, /fastModeSupported/);
+  assert.match(source, /set_fast_mode/);
+  assert.match(source, /fastModeForced/);
 });

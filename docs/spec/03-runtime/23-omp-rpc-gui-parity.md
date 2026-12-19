@@ -6,19 +6,31 @@
 
 ## Version and authority
 
-- The current parity baseline is OMP **19.4.1**, verified with the isolated
+- The current parity baseline is OMP **19.8.4**, verified with the isolated
   executable used by `omp-rpc-native-integration.test.mjs`.
 - The runtime negotiates the public RPC v2 protocol when offered. The pinned
   command and outbound-frame manifests in the desktop tests are the executable
   compatibility gate; update them only after checking the release source and an
   isolated native binary.
 - A compatibility test does not activate or replace the user's managed engine.
-  At this verification, the development profile's active engine remains
-  independent of the isolated 19.4.1 test binary.
+  The 19.8.4 binary is an isolated test executable, independent of the active
+  managed engine and user profile.
 - No real account, credentials, provider request, model generation, or user
   session is part of the acceptance tests.
 
-## GUI equivalents for the 19.4.1 additions
+## GUI equivalents for the 19.8.3–19.8.4 additions
+
+| Native capability | Desktop surface | Contract and regression coverage |
+| --- | --- | --- |
+| Fast state (`fastModeEnabled`, `fastModeActive`, `fastModeSupported`) | Composer mode picker distinguishes the saved toggle from actual active Fast and from whether the active model supports changing it. Forced-Fast models can be turned off only when the engine reports the toggle is enabled; an unsupported toggle is disabled with an explanation. | `omp-thinking-level-refresh.test.mjs`; isolated 19.8.4 `get_state` smoke. |
+| Plan mode (`planModeEnabled`) | OMP session controls show the current native state and switch it with `/plan on` or `/plan off`. The action is disabled while the native session is busy or has pending async work. | `omp-session-controls.test.mjs`; isolated 19.8.4 state-change test verifies both directions without a model request. |
+| Extended context, computer use, dictation, advisor status (`extendedContextEnabled`, `computerActive`, `dictationAvailable`, `advisorEnabled`, `advisors`) | Session controls display the engine-reported availability/active state; the composer dictation control is disabled when OMP explicitly reports dictation unavailable. Unknown fields remain unknown rather than being guessed. | `omp-session-controls.test.mjs`; isolated 19.8.4 `get_state` field/type checks. |
+| Advisor catch-up events | OMP RPC status surface displays the bounded reviewer names on `advisor_catchup_start` and clears the catch-up status on `advisor_catchup_end`. | `omp-extension-state.test.mjs`; 19.8.4 frame parity manifest. |
+| Tool-approval correlation and plan path (`toolCallId`, `parentToolCallId`, `planFilePath`) | Approval prompt shows the native tool-call IDs (including a parent Eval/Bash call when present); plan-approval path is bounded, displayed, and can be copied for review. | `omp-rpc-native-integration.test.mjs`; approval-dialog source regression. |
+| Local handoff (`handoff { local: true }`) | Session controls request OMP's no-model local handoff and show the engine-provided saved path; an empty session reports that no artifact was created. | Isolated 19.8.4 handoff RPC check; verifies no model POST or `agent_start`. |
+| Long pasted text | OMP's terminal paste setting defaults to 2,000 lines (0 disables auto-file) and writes a `local://` file. Desktop keeps its existing user-configurable large-paste threshold (default 600 Unicode code points): Composer stores the text in the owning session's pasted-file scratch area and submits its file reference/path to the selected engine. This is a GUI-equivalent file handoff, not the same threshold or `local://` representation; the user's global paste setting is not overwritten. | Composer paste/attachment tests and OMP prompt-attachment routing. |
+
+## Historical additions retained from 19.4.1
 
 | Native capability | Desktop surface | Contract and regression coverage |
 | --- | --- | --- |
@@ -35,7 +47,7 @@
 | `clear_context` | Dedicated OMP session action with explicit destructive confirmation. It is disabled while the native session is busy, sends the native command through a narrow main-process route, verifies the newly appended reset boundary is on the active branch, then replaces the PI transcript from OMP's post-clear `get_messages` snapshot. A durable intent journal replays the Host mirror replacement after interruption; the native session ID, title, model, settings, and older native tree remain intact. Queued inputs are reported as dropped. The command remains excluded from the generic renderer RPC allowlist. | `omp-session-controls.test.mjs`, command-parity checks, and isolated OMP 19.4.1 native clear/recovery tests. |
 
 The `omp-rpc-command-parity.test.mjs` manifest contains the 78 public commands
-verified for 19.4.1 and checks that each is accounted for by the explicit IPC
+verified for 19.8.4 and checks that each is accounted for by the explicit IPC
 allowlist, internal routing, or an explicitly documented unsupported boundary;
 it also verifies `clear_context` is only available through its dedicated
 transactional session action. The manifest is not
@@ -89,3 +101,20 @@ For an OMP release update:
 4. Run i18n validation, desktop typecheck, desktop build, and `git diff
    --check`; record the binary version and hash separately from the active
    managed engine version.
+
+## Explicit 19.8.4 RPC limits
+
+- The 19.8.4 public RPC `prompt` accepts text and `images`; it has no audio
+  attachment field. OMP's WAV/MP3 prompt attachments for supported models are
+  not expressible through this RPC command. Desktop live voice and dictation
+  remain separate RPC capabilities; they do not imply audio-file attachment
+  parity.
+- Antigravity CLI login emits the authorization URL after the risk prompt, but
+  OMP 19.8.4 then rejects the provider flow because it requires secret input
+  that RPC mode does not support. The GUI preserves the URL/error events and
+  does not claim that this provider can complete login through RPC. This is an
+  engine protocol limitation, not a missing renderer input widget.
+- OMP's terminal renderer, keyboard handling, standalone `<omp-tool-view>`,
+  and any audio or paste flow unavailable in public RPC remain outside GUI
+  parity. Equivalent desktop workflows must be documented as such, not as
+  identical TUI behavior.

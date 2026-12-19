@@ -7,6 +7,18 @@ test("OMP session control state preserves native queue and known session values 
   assert.deepEqual(normalizeOmpSessionControlState({
     isStreaming: true,
     hasPendingAsyncWork: false,
+    fastModeEnabled: false,
+    fastModeActive: true,
+    fastModeSupported: false,
+    planModeEnabled: true,
+    extendedContextEnabled: true,
+    computerActive: false,
+    dictationAvailable: true,
+    advisorEnabled: true,
+    advisors: [
+      { name: "review", status: "running", model: { provider: "openai", id: "gpt-5.2" }, yielded: false, backlog: 2, isPaused: true },
+      { name: "invalid", status: 7 },
+    ],
     steeringMode: "all",
     followUpMode: "one-at-a-time",
     interruptMode: "wait",
@@ -19,6 +31,15 @@ test("OMP session control state preserves native queue and known session values 
   }), {
     isStreaming: true,
     hasPendingAsyncWork: false,
+    fastModeEnabled: false,
+    fastModeActive: true,
+    fastModeSupported: false,
+    planModeEnabled: true,
+    extendedContextEnabled: true,
+    computerActive: false,
+    dictationAvailable: true,
+    advisorEnabled: true,
+    advisors: [{ name: "review", status: "running", model: { provider: "openai", id: "gpt-5.2" }, yielded: false, backlog: 2, isPaused: true }],
     steeringMode: "all",
     followUpMode: "one-at-a-time",
     interruptMode: "wait",
@@ -127,6 +148,12 @@ test("OMP session panel routes mutations through native RPC and clearly separate
   assert.match(component, /cache_warming_end/);
   assert.match(component, /excludeFromContext: true/);
   assert.match(component, /supportsBashExcludeFromContext/);
+  assert.match(component, /run\("handoff", \{ local: true \}\)/, "OMP should use the native local, no-model handoff variant");
+  assert.match(component, /message: state\.planModeEnabled \? "\/plan off" : "\/plan on"/);
+  assert.match(component, /extendedContextEnabled/);
+  assert.match(component, /computerActive/);
+  assert.match(component, /dictationAvailable/);
+  assert.match(component, /advisorEnabled/);
 });
 
 test("OMP 19.2 session actions expose native resume and abort-then-deliver queue controls", async () => {

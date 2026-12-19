@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
 import { flattenOmpSessionTree, normalizeOmpForkableMessages, normalizeOmpSessionControlState, ompQueuePromotionPayload, ompQueueRemovalPayload } from "./omp-session-controls.mjs";
 import { IconMore } from "./icons";
-import { TooltipButton } from "./ui";
+import { Button, TooltipButton } from "./ui";
 
 type QueueSnapshot = { steering: string[]; followUp: string[] };
 type CacheWarmingMode = "off" | "streaming" | "idle";
@@ -19,12 +19,25 @@ type CacheWarmingEvent = {
 type OmpState = {
   isStreaming?: boolean;
   isCompacting?: boolean;
+  fastModeEnabled?: boolean;
+  fastModeActive?: boolean;
+  fastModeSupported?: boolean;
+  planModeEnabled?: boolean;
+  extendedContextEnabled?: boolean;
+  computerActive?: boolean;
+  dictationAvailable?: boolean;
+  advisorEnabled?: boolean;
+  advisors?: Array<{ name: string; status: string; model?: { provider: string; id: string }; yielded?: boolean; backlog?: number; isPaused?: boolean }>;
   steeringMode?: "all" | "one-at-a-time";
   followUpMode?: "all" | "one-at-a-time";
   interruptMode?: "immediate" | "wait";
   autoCompactionEnabled?: boolean;
   supportsBashExcludeFromContext?: boolean;
   hasPendingAsyncWork?: boolean;
+  isSettled?: boolean;
+  slowModeEnabled?: boolean;
+  slowModeSupported?: boolean;
+  slowModeScope?: "session" | "global";
   queuedMessages?: QueueSnapshot;
   sessionName?: string;
   sessionFile?: string;
@@ -322,9 +335,14 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
   };
 
   const handoff = async () => {
-    const result = await run("handoff");
+    const result = await run("handoff", { local: true });
     if (result === null) return;
     showToast(typeof result?.savedPath === "string" ? t("settings.omp.sessionHandoffSaved", { path: result.savedPath }) : t("settings.omp.sessionHandoffEmpty"), { variant: "info" });
+  };
+
+  const togglePlanMode = async () => {
+    if (typeof state.planModeEnabled !== "boolean" || busy || isBusy || state.hasPendingAsyncWork === true) return;
+    await run("prompt", { message: state.planModeEnabled ? "/plan off" : "/plan on" });
   };
 
   const queue = state.queuedMessages ?? { steering: [], followUp: [] };
@@ -399,6 +417,21 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         {typeof stats.contextUsage?.percent === "number" ? <small>{t("settings.omp.sessionContextUsage", { percent: Math.max(0, Math.min(100, stats.contextUsage.percent)).toFixed(1), tokens: Number(stats.contextUsage.tokens) || 0, window: Number(stats.contextUsage.contextWindow) || 0 })}</small> : null}
       </section>
       <section className="omp-session-section"><strong>{t("settings.omp.sessionBehavior")}</strong>
+        <div className="omp-session-native-capabilities" aria-label={t("settings.omp.nativeCapabilities")}>
+          {typeof state.planModeEnabled === "boolean" ? <div className="omp-session-native-capability">
+            <span>{t("settings.omp.planMode")}</span>
+            <Button type="button" size="sm" variant={state.planModeEnabled ? "secondary" : "primary"} aria-pressed={state.planModeEnabled} disabled={busy || isBusy || state.hasPendingAsyncWork === true} onClick={() => void togglePlanMode()}>
+              {state.planModeEnabled ? t("settings.omp.planModeOn") : t("settings.omp.planModeOff")}
+            </Button>
+          </div> : null}
+          {typeof state.extendedContextEnabled === "boolean" ? <small role="status">{t("settings.omp.extendedContextStatus", { state: t(state.extendedContextEnabled ? "settings.omp.capabilityOn" : "settings.omp.capabilityOff") })}</small> : null}
+          {typeof state.computerActive === "boolean" ? <small role="status">{t("settings.omp.computerUseStatus", { state: t(state.computerActive ? "settings.omp.capabilityOn" : "settings.omp.capabilityOff") })}</small> : null}
+          {typeof state.dictationAvailable === "boolean" ? <small role="status">{t("settings.omp.dictationAvailability", { state: t(state.dictationAvailable ? "settings.omp.capabilityReady" : "settings.omp.capabilityUnavailable") })}</small> : null}
+          {typeof state.advisorEnabled === "boolean" ? <small role="status">{state.advisorEnabled
+            ? t("settings.omp.advisorStatus", { status: t("settings.omp.capabilityOn"), advisors: state.advisors?.map((advisor) => `${advisor.name}: ${advisor.status}${advisor.model ? ` (${advisor.model.provider}/${advisor.model.id})` : ""}${advisor.isPaused ? ` · ${t("settings.omp.advisorPaused")}` : ""}${advisor.backlog ? ` · ${t("settings.omp.advisorBacklog", { count: advisor.backlog })}` : ""}`).join(" · ") || t("settings.omp.advisorNoneResolved") })
+            : t("settings.omp.advisorStatus", { status: t("settings.omp.capabilityOff"), advisors: "" })}</small> : null}
+          {typeof state.isSettled === "boolean" ? <small role="status">{t("settings.omp.sessionSettledStatus", { state: t(state.isSettled ? "settings.omp.capabilityReady" : "settings.omp.capabilityOn") })}</small> : null}
+        </div>
         <label>{t("settings.omp.steeringMode")}<select value={state.steeringMode ?? "one-at-a-time"} disabled={busy} onChange={(event) => void toggle("set_steering_mode", event.target.value)}><option value="one-at-a-time">{t("settings.omp.oneAtATime")}</option><option value="all">{t("settings.omp.deliverAll")}</option></select></label>
         <label>{t("settings.omp.followUpMode")}<select value={state.followUpMode ?? "one-at-a-time"} disabled={busy} onChange={(event) => void toggle("set_follow_up_mode", event.target.value)}><option value="one-at-a-time">{t("settings.omp.oneAtATime")}</option><option value="all">{t("settings.omp.deliverAll")}</option></select></label>
         <label>{t("settings.omp.interruptMode")}<select value={state.interruptMode ?? "immediate"} disabled={busy} onChange={(event) => void toggle("set_interrupt_mode", event.target.value)}><option value="immediate">{t("settings.omp.interruptImmediately")}</option><option value="wait">{t("settings.omp.interruptAfterStep")}</option></select></label>
