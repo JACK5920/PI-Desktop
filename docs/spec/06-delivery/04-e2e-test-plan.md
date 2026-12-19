@@ -5632,15 +5632,19 @@ window; opening a normal panel afterward must still work.
 - **Preconditions**: Isolated Electron profile and a local responsive page
   taller than the visible browser viewport. No provider account is needed.
 - **Steps**: Start a full-page screenshot for pages taller than 2048px and
-  verify proportional scaling to at most 1280×2048 output pixels. Keep one
-  capture pending while resizing the browser hole twice. Repeat with raw
-  `Page.captureScreenshot`, which retains caller-supplied capture settings.
+  verify proportional scaling to at most 1280×2048 encoded pixels. Repeat
+  viewport and full-page captures with Chromium device scale factor 2 and page
+  zoom 0.8/1.25; verify the returned image still fits the same pixel limits.
+  Keep one capture pending while resizing the browser hole twice. Repeat with
+  raw `Page.captureScreenshot`, which retains caller-supplied capture settings.
   While a capture is pending, maximize, restore, enter fullscreen, and leave
   fullscreen so the panel moves or changes size. Also queue overlapping
   captures, switch resource tabs, hide and restore a captured page, fail a
   capture, close a tab with a queued capture, and recreate a destroyed guest.
-- **Expected**: Full-page Browser captures are proportionally bounded to
-  1280×2048; viewport captures are unchanged. During capture, the native guest
+- **Expected**: Browser screenshot-tool results are proportionally bounded to
+  1280×2048 encoded pixels at every device scale and page zoom; a viewport
+  image may be resized after capture without changing the guest's live viewport.
+  During capture, the native guest
   follows the panel's current position and remains clipped within its bounds;
   it never covers the conversation. Its capture-time viewport stays stable
   until completion, then `innerWidth`/`innerHeight` match the latest requested

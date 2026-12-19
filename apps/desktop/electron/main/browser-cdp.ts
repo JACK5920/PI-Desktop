@@ -41,6 +41,16 @@ const MAX_CONSOLE_MESSAGES = 100;
 const SCREENSHOT_MAX_WIDTH = 1280;
 const SCREENSHOT_MAX_HEIGHT = 2048;
 
+/** Keep the encoded screenshot inside provider limits after Chromium applies the display pixel ratio. */
+function screenshotScale(width: number, height: number, ratio: number): number {
+  if (!(width > 0) || !(height > 0) || !Number.isFinite(ratio) || ratio <= 0) return 1;
+  return Math.min(
+    1,
+    SCREENSHOT_MAX_WIDTH / (width * ratio),
+    SCREENSHOT_MAX_HEIGHT / (height * ratio),
+  );
+}
+
 export type BrowserConsoleMessage = {
   type: string;
   text: string;
@@ -285,14 +295,11 @@ export class BrowserCdp {
         contentSize?: { width?: number; height?: number };
         cssContentSize?: { width?: number; height?: number };
       };
+      const ratio = await this.devicePixelRatio(wc);
       const size = metrics.cssContentSize ?? metrics.contentSize ?? { width: 0, height: 0 };
       const width = Math.max(1, Number(size.width) || 1);
       const height = Math.max(1, Number(size.height) || 1);
-      const scale = Math.min(
-        1,
-        SCREENSHOT_MAX_WIDTH / width,
-        SCREENSHOT_MAX_HEIGHT / height,
-      );
+      const scale = screenshotScale(width, height, ratio);
       clip = { x: 0, y: 0, width, height, scale };
     }
     const result = (await wc.debugger.sendCommand("Page.captureScreenshot", {
@@ -303,7 +310,51 @@ export class BrowserCdp {
     if (typeof result?.data !== "string" || !result.data) {
       throw new Error("screenshot produced no data");
     }
-    return { mimeType: "image/jpeg", data: result.data };
+    return { mimeType: "image/jpeg", data: await this.normalizeScreenshot(result.data) };
+  }
+
+  private async devicePixelRatio(wc: WebContents): Promise<number> {
+    try {
+      const evaluated = (await wc.debugger.sendCommand("Runtime.evaluate", {
+        expression: "window.devicePixelRatio",
+        returnByValue: true,
+      })) as { result?: { value?: unknown } };
+      const value = Number(evaluated?.result?.value);
+      return Number.isFinite(value) && value > 0 ? value : 1;
+    } catch {
+      return 1;
+    }
+  }
+
+  private async normalizeScreenshot(data: string): Promise<string> {
+    const { nativeImage } = await import("electron");
+    if (!nativeImage) {
+      if (process.versions.electron) {
+        throw new Error("screenshot image normalization is unavailable in Electron");
+      }
+      return data;
+    }
+    const image = nativeImage.createFromBuffer(Buffer.from(data, "base64"));
+    const size = image.getSize();
+    if (size.width < 1 || size.height < 1) {
+      throw new Error("screenshot produced an invalid image");
+    }
+    if (size.width <= SCREENSHOT_MAX_WIDTH && size.height <= SCREENSHOT_MAX_HEIGHT) {
+      return data;
+    }
+    const scale = Math.min(
+      SCREENSHOT_MAX_WIDTH / size.width,
+      SCREENSHOT_MAX_HEIGHT / size.height,
+    );
+    const resized = image.resize({
+      width: Math.max(1, Math.floor(size.width * scale)),
+      height: Math.max(1, Math.floor(size.height * scale)),
+    });
+    const resizedSize = resized.getSize();
+    if (resizedSize.width > SCREENSHOT_MAX_WIDTH || resizedSize.height > SCREENSHOT_MAX_HEIGHT) {
+      throw new Error("screenshot could not be resized to provider-safe dimensions");
+    }
+    return resized.toJPEG(70).toString("base64");
   }
 
   async click(wc: WebContents, uid: string): Promise<void> {
