@@ -168,3 +168,19 @@ test("OMP 19.2 session actions expose native resume and abort-then-deliver queue
   assert.match(component, /!isBusy && \(Number\(state\.messageCount\) \|\| 0\) > 0/);
   assert.match(component, /result\?\.aborted === false/);
 });
+
+test("OMP session controls use a single right-side drawer with collapsible sections and one refresh action", async () => {
+  const component = await readFile(new URL("../src/components/OmpSessionControls.tsx", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../src/styles/composer-menus.css", import.meta.url), "utf8");
+  assert.match(component, /omp-session-backdrop/);
+  assert.match(component, /omp-session-panel-body/);
+  assert.match(component, /omp-session-overview/);
+  assert.match(component, /expandedSections/);
+  assert.match(component, /refreshAll\(\)/);
+  assert.match(component, /event\.key !== "Escape"/);
+  assert.match(component, /<details className="omp-session-section"/);
+  assert.match(styles, /\.omp-session-panel \{ position: fixed;/);
+  assert.match(styles, /\.omp-session-panel-body \{[\s\S]*overflow: auto/);
+  assert.doesNotMatch(styles, /\.omp-session-tree ol \{[^}]*max-height:/);
+  assert.doesNotMatch(styles, /\.omp-session-forkable-messages \{[^}]*max-height:/);
+});
