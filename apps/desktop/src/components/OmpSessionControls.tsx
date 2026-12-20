@@ -5,6 +5,7 @@ import { useAppStore } from "../stores/app-store";
 import { flattenOmpSessionTree, normalizeOmpForkableMessages, normalizeOmpSessionControlState, ompQueuePromotionPayload, ompQueueRemovalPayload } from "./omp-session-controls.mjs";
 import { IconChevronDown, IconMore, IconRefresh, IconX } from "./icons";
 import { Button, TooltipButton } from "./ui";
+import { useTransientOverlay } from "../hooks/use-transient-overlay";
 
 type QueueSnapshot = { steering: string[]; followUp: string[] };
 type CacheWarmingMode = "off" | "streaming" | "idle";
@@ -135,6 +136,9 @@ async function stageOmpTreeImages(sessionId: string, images: Array<{ dataUrl: st
 export function OmpSessionControls({ sessionId, t }: { sessionId: string | null; t: TFunction }) {
   const showToast = useAppStore((state) => state.showToast);
   const [open, setOpen] = useState(false);
+  const sessionRootRef = useRef<HTMLDivElement>(null);
+  const sessionTriggerRef = useRef<HTMLButtonElement>(null);
+  const sessionOverlay = useTransientOverlay({ id: "omp-session", open, setOpen, rootRef: sessionRootRef, triggerRef: sessionTriggerRef });
   const [state, setState] = useState<OmpState>({});
   const [busy, setBusy] = useState(false);
   const [bashRunning, setBashRunning] = useState(false);
@@ -511,16 +515,16 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
     { key: "activity", label: t("settings.omp.sessionRecentActivity") },
   ];
 
-  return <div className="omp-native-command-picker omp-session-controls">
-    <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.sessionControls")} ariaLabel={t("settings.omp.sessionControls")} aria-expanded={open} onClick={() => { const next = !open; setOpen(next); if (next) void refreshAll().catch((error) => showToast(error instanceof Error ? error.message : String(error), { variant: "error" })); }}><IconMore size={15} aria-hidden="true" /></TooltipButton>
+  return <div ref={sessionRootRef} className="omp-native-command-picker omp-session-controls">
+    <TooltipButton ref={sessionTriggerRef} type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.sessionControls")} ariaLabel={t("settings.omp.sessionControls")} aria-expanded={open} onClick={() => { const next = sessionOverlay.toggle(); if (next) void refreshAll().catch((error) => showToast(error instanceof Error ? error.message : String(error), { variant: "error" })); }}><IconMore size={15} aria-hidden="true" /></TooltipButton>
     {open ? <>
-      <button type="button" className="omp-session-backdrop" aria-label={t("settings.omp.closeSessionControls")} onClick={() => setOpen(false)} />
+      <button type="button" className="omp-session-backdrop" aria-label={t("settings.omp.closeSessionControls")} onClick={() => sessionOverlay.close()} />
       <section className="omp-session-panel" aria-label={t("settings.omp.sessionControls")}>
       <header className="omp-session-panel-header">
         <div className="omp-session-panel-heading"><span>{t("settings.omp.sessionControls")}</span><strong>{state.sessionName || t("settings.omp.unnamedSession")}</strong><small>{syncedLabel}</small></div>
         <div className="omp-session-panel-actions">
           <button type="button" className="omp-session-icon-action" disabled={busy} onClick={() => void refreshAll().catch((error) => showToast(error instanceof Error ? error.message : String(error), { variant: "error" }))} aria-label={t("settings.omp.refreshAll")} title={t("settings.omp.refreshAll")}><IconRefresh size={14} aria-hidden="true" /></button>
-          <button type="button" className="omp-session-icon-action" onClick={() => setOpen(false)} aria-label={t("settings.omp.closeSessionControls")} title={t("settings.omp.closeSessionControls")}><IconX size={15} aria-hidden="true" /></button>
+          <button type="button" className="omp-session-icon-action" onClick={() => sessionOverlay.close()} aria-label={t("settings.omp.closeSessionControls")} title={t("settings.omp.closeSessionControls")}><IconX size={15} aria-hidden="true" /></button>
         </div>
       </header>
       <div className="omp-session-panel-body">

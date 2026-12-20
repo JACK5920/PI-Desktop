@@ -8,6 +8,7 @@ import { ompSubagentsFromTaskFrame } from "../../electron/shared/omp-subagent-pr
 import { normalizeOmpSessionControlState } from "./omp-session-controls.mjs";
 import { hasOmpTodoSnapshot, mergeOmpTodoMetadata, normalizeEditableOmpTodos, sameOmpTodoCore, updateEditableOmpTodoTask } from "./omp-todo-edit.mjs";
 import { OmpSessionControls } from "./OmpSessionControls";
+import { useTransientOverlay } from "../hooks/use-transient-overlay";
 import { IconBot, IconChat, IconListChecks, IconMic, IconMicOff, IconTerminal, IconVolume } from "./icons";
 import { Textarea, TooltipButton } from "./ui";
 
@@ -78,6 +79,18 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
   const agentTranscriptReadRef = useRef(false);
   const agentTranscriptPendingRef = useRef<{ sessionId: string; agentId: string; mode: "replace" | "append" } | null>(null);
   const [steerText, setSteerText] = useState("");
+  const commandsRootRef = useRef<HTMLDivElement>(null);
+  const commandsTriggerRef = useRef<HTMLButtonElement>(null);
+  const tasksRootRef = useRef<HTMLDivElement>(null);
+  const tasksTriggerRef = useRef<HTMLButtonElement>(null);
+  const btwRootRef = useRef<HTMLDivElement>(null);
+  const btwTriggerRef = useRef<HTMLButtonElement>(null);
+  const agentsRootRef = useRef<HTMLDivElement>(null);
+  const agentsTriggerRef = useRef<HTMLButtonElement>(null);
+  const commandsOverlay = useTransientOverlay({ id: "omp-commands", open: commandsOpen, setOpen: setCommandsOpen, rootRef: commandsRootRef, triggerRef: commandsTriggerRef });
+  const tasksOverlay = useTransientOverlay({ id: "omp-tasks", open: tasksOpen, setOpen: setTasksOpen, rootRef: tasksRootRef, triggerRef: tasksTriggerRef });
+  const btwOverlay = useTransientOverlay({ id: "omp-side-questions", open: btwOpen, setOpen: setBtwOpen, rootRef: btwRootRef, triggerRef: btwTriggerRef });
+  const agentsOverlay = useTransientOverlay({ id: "omp-subagents", open: agentsOpen, setOpen: setAgentsOpen, rootRef: agentsRootRef, triggerRef: agentsTriggerRef });
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const peerSessionRef = useRef<string | null>(null);
@@ -92,10 +105,10 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
     agentNextByteRef.current = null;
     agentTranscriptPendingRef.current = null;
     setLive(false); setLiveConnecting(false); setMuted(false); setLevels({ input: 0, output: 0 }); setDictating(false); setDictationAvailable(null); setTranscript("");
-    setCommands([]); setCommandsOpen(false); setTasksOpen(false); setOmpGoal(null); setOmpTodos([]); setTodoHistoryLoaded(false); setGoalObjective(""); setGoalTokenBudget(""); setGoalBusy(false); setBtwOpen(false); setBtwQuestion(""); setBtwFollowupRecordId(null); setBtwRecords([]);
+    setCommands([]); commandsOverlay.close(); tasksOverlay.close(); setCommandsOpen(false); setTasksOpen(false); setOmpGoal(null); setOmpTodos([]); setTodoHistoryLoaded(false); setGoalObjective(""); setGoalTokenBudget(""); setGoalBusy(false); btwOverlay.close(); setBtwOpen(false); setBtwQuestion(""); setBtwFollowupRecordId(null); setBtwRecords([]);
     setTodoEdit(null); setTodoEditBusy(false);
     btwSelectedRecordIdRef.current = null; setBtwSelectedRecordId(null); btwSubmittingRef.current = false; setBtwSubmitting(false); btwHistoryRefreshRef.current = false; btwHistoryRefreshPendingRef.current = false;
-    setAgentsOpen(false); setAgents([]); setSelectedAgent(null); setAgentMessages([]); setAgentNextByte(null); setSteerText("");
+    agentsOverlay.close(); setAgentsOpen(false); setAgents([]); setSelectedAgent(null); setAgentMessages([]); setAgentNextByte(null); setSteerText("");
     if (!sessionId) return;
     let active = true;
     const unsubscribe = api.onOmpRpcEvent((event) => {
@@ -307,7 +320,7 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
     const currentSessionId = useAppStore.getState().activeSessionId;
     if (currentSessionId !== sessionId) return;
     useAppStore.setState({ composerPrefill: { sessionId, text: `/${command.name} `, fileReferences: [], append: true } });
-    setCommandsOpen(false);
+    commandsOverlay.close();
   };
   const refreshNativeTasks = async (includeTodoHistory = true) => {
     const targetSessionId = sessionId;
@@ -405,8 +418,7 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
     }
   };
   const openBtw = async () => {
-    const next = !btwOpen;
-    setBtwOpen(next);
+    const next = btwOverlay.toggle();
     if (!next) return;
     try { await refreshBtwHistory(); }
     catch (cause) { showToast(cause instanceof Error ? cause.message : String(cause), { variant: "error" }); }
@@ -509,9 +521,8 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
     catch (cause) { showToast(cause instanceof Error ? cause.message : String(cause), { variant: "error" }); }
   };
   const toggleAgentsPanel = async () => {
-    const next = !agentsOpenRef.current;
+    const next = agentsOverlay.toggle();
     agentsOpenRef.current = next;
-    setAgentsOpen(next);
     if (next) await refreshAgents();
   };
   const selectedBtwRecord = btwRecords.find((record) => String(record.id) === btwSelectedRecordId) ?? btwRecords[0] ?? null;
@@ -547,14 +558,14 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
     {live ? <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={muted ? t("settings.omp.unmuteLiveVoice") : t("settings.omp.muteLiveVoice")} ariaLabel={muted ? t("settings.omp.unmuteLiveVoice") : t("settings.omp.muteLiveVoice")} onClick={toggleMute}><IconMicOff size={15} aria-hidden="true" /></TooltipButton> : null}
     {live && !peerRef.current ? <div className="omp-live-levels" aria-label={t("settings.omp.liveAudioLevels")}><meter min="0" max="1" value={levels.input} aria-label={t("settings.omp.liveInputLevel")} /><meter min="0" max="1" value={levels.output} aria-label={t("settings.omp.liveOutputLevel")} /></div> : null}
     <TooltipButton type="button" className={`icon-btn icon-btn-square${dictating ? " is-active" : ""}`} disabled={live || liveConnecting || (!dictating && dictationAvailable === false)} tooltip={dictating ? t("settings.omp.stopDictation") : dictationAvailable === false ? t("settings.omp.dictationUnavailable") : t("settings.omp.startDictation")} ariaLabel={dictating ? t("settings.omp.stopDictation") : dictationAvailable === false ? t("settings.omp.dictationUnavailable") : t("settings.omp.startDictation")} onClick={toggleDictation}><IconMic size={15} aria-hidden="true" /></TooltipButton>
-    <div className="omp-native-command-picker">
-      <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.nativeCommands")} ariaLabel={t("settings.omp.nativeCommands")} aria-expanded={commandsOpen} onClick={() => setCommandsOpen((open) => !open)}><IconTerminal size={15} aria-hidden="true" /></TooltipButton>
+    <div ref={commandsRootRef} className="omp-native-command-picker">
+      <TooltipButton ref={commandsTriggerRef} type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.nativeCommands")} ariaLabel={t("settings.omp.nativeCommands")} aria-expanded={commandsOpen} onClick={() => commandsOverlay.toggle()}><IconTerminal size={15} aria-hidden="true" /></TooltipButton>
       {commandsOpen ? <div className="omp-native-command-menu" role="menu" aria-label={t("settings.omp.nativeCommands")}>
         {commands.length ? commands.map((command) => <button key={command.name} type="button" role="menuitem" onClick={() => chooseCommand(command)}><code>/{command.name}</code>{command.description ? <small>{command.description}</small> : null}</button>) : <span role="status">{t("settings.omp.noNativeCommands")}</span>}
       </div> : null}
     </div>
-    <div className="omp-native-command-picker">
-      <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.nativeTasks")} ariaLabel={t("settings.omp.nativeTasks")} aria-expanded={tasksOpen} onClick={() => { const next = !tasksOpen; setTasksOpen(next); if (next) void refreshNativeTasks(true).catch((cause) => showToast(cause instanceof Error ? cause.message : String(cause), { variant: "error" })); }}><IconListChecks size={15} aria-hidden="true" /></TooltipButton>
+    <div ref={tasksRootRef} className="omp-native-command-picker">
+      <TooltipButton ref={tasksTriggerRef} type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.nativeTasks")} ariaLabel={t("settings.omp.nativeTasks")} aria-expanded={tasksOpen} onClick={() => { const next = tasksOverlay.toggle(); if (next) void refreshNativeTasks(true).catch((cause) => showToast(cause instanceof Error ? cause.message : String(cause), { variant: "error" })); }}><IconListChecks size={15} aria-hidden="true" /></TooltipButton>
       {tasksOpen ? <section className="omp-native-tasks-panel" aria-label={t("settings.omp.nativeTasks")}>
         <header><strong>{t("settings.omp.nativeTasks")}</strong><button type="button" onClick={() => void refreshNativeTasks(true).catch((cause) => showToast(cause instanceof Error ? cause.message : String(cause), { variant: "error" }))}>{t("common.refresh")}</button></header>
         <section className="omp-native-goal-card"><strong>{t("settings.omp.nativeGoal")}</strong>
@@ -597,8 +608,8 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
         </section>
       </section> : null}
     </div>
-    <div className="omp-native-command-picker">
-      <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.sideQuestions")} ariaLabel={t("settings.omp.sideQuestions")} aria-expanded={btwOpen} onClick={() => void openBtw()}><IconChat size={15} aria-hidden="true" /></TooltipButton>
+    <div ref={btwRootRef} className="omp-native-command-picker">
+      <TooltipButton ref={btwTriggerRef} type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.sideQuestions")} ariaLabel={t("settings.omp.sideQuestions")} aria-expanded={btwOpen} onClick={() => void openBtw()}><IconChat size={15} aria-hidden="true" /></TooltipButton>
       {btwOpen ? <section className="omp-native-btw-panel" aria-label={t("settings.omp.sideQuestions")}>
         <header><strong>{t("settings.omp.sideQuestions")}</strong><button type="button" onClick={() => void refreshBtwHistory().catch((cause) => showToast(cause instanceof Error ? cause.message : String(cause), { variant: "error" }))} aria-label={t("common.refresh")}>{t("common.refresh")}</button></header>
         <div className="omp-native-btw-list" role="list" aria-label={t("settings.omp.sideQuestions")}>
@@ -620,8 +631,8 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
         <div className="omp-native-agent-actions"><input value={btwQuestion} onChange={(event) => setBtwQuestion(event.target.value)} placeholder={btwFollowupRecordId ? t("settings.omp.followUpQuestion") : t("settings.omp.askSideQuestion")} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void askBtw(); } }} /><button type="button" disabled={!btwQuestion.trim() || btwSubmitting || btwHasRunningRecord} onClick={() => void askBtw()}>{t("settings.omp.ask")}</button></div>
       </section> : null}
     </div>
-    <div className="omp-native-command-picker">
-      <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.subagentManager")} ariaLabel={t("settings.omp.subagentManager")} aria-expanded={agentsOpen} onClick={() => void toggleAgentsPanel()}><IconBot size={15} aria-hidden="true" /></TooltipButton>
+    <div ref={agentsRootRef} className="omp-native-command-picker">
+      <TooltipButton ref={agentsTriggerRef} type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.subagentManager")} ariaLabel={t("settings.omp.subagentManager")} aria-expanded={agentsOpen} onClick={() => void toggleAgentsPanel()}><IconBot size={15} aria-hidden="true" /></TooltipButton>
       {agentsOpen ? <section className="omp-native-agent-panel" aria-label={t("settings.omp.subagentManager")}>
         <header><strong>{t("settings.omp.subagentManager")}</strong><button type="button" onClick={() => void refreshAgents()}>{t("common.refresh")}</button></header>
         <div className="omp-native-agent-list">{agents.length ? agents.map((agent) => <button type="button" key={agent.id} className={selectedAgent?.id === agent.id ? "is-selected" : ""} onClick={() => void selectAgent(agent)}><strong>{agent.description || agent.task || agent.agent || agent.id}</strong><small>{agent.status}{typeof agent.progress?.message === "string" ? ` · ${agent.progress.message}` : ""}</small></button>) : <span>{t("settings.omp.noSubagents")}</span>}</div>
