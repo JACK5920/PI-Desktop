@@ -2403,6 +2403,7 @@ sklm: {
       sessionMessagesLabel: "Messages",
       sessionTokensLabel: "Tokens",
       sessionCostLabel: "Cost",
+      toolCallsLabel: "Tool calls",
       sessionRecentActivity: "Recent activity",
       noRecentActivity: "No recent native events.",
       unnamedSession: "Unnamed OMP session",

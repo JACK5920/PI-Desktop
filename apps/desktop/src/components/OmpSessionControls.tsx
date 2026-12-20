@@ -59,6 +59,61 @@ type OmpStats = {
 type SessionSectionKey = "queue" | "tree" | "stats" | "behavior" | "actions" | "bash" | "activity";
 type SessionPanelMode = "overview" | "advanced";
 
+type OmpChoiceOption = { value: string; label: string; hint?: string };
+
+function OmpChoice({ value, options, onChange, disabled, ariaLabel }: { value: string; options: OmpChoiceOption[]; onChange: (value: string) => void; disabled?: boolean; ariaLabel: string }) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeIndex = Math.max(0, options.findIndex((option) => option.value === value));
+  const active = options[activeIndex] ?? options[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !triggerRef.current?.parentElement?.contains(event.target)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    requestAnimationFrame(() => optionRefs.current[activeIndex]?.focus());
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [activeIndex, open]);
+
+  const commit = (next: string) => {
+    onChange(next);
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  return <div className="omp-session-choice">
+    <button ref={triggerRef} type="button" className="omp-session-choice-trigger" disabled={disabled} aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((current) => !current)} onKeyDown={(event) => {
+      if ((event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") && !open) {
+        event.preventDefault();
+        setOpen(true);
+      }
+    }}><span>{active?.label ?? value}</span><IconChevronDown size={13} aria-hidden="true" /></button>
+    {open ? <div className="omp-session-choice-menu" role="listbox" aria-label={ariaLabel}>
+      {options.map((option, index) => <button key={option.value} ref={(element) => { optionRefs.current[index] = element; }} type="button" role="option" aria-selected={option.value === value} className={option.value === value ? "is-selected" : ""} onClick={() => commit(option.value)} onKeyDown={(event) => {
+        if (event.key === "ArrowDown") { event.preventDefault(); optionRefs.current[Math.min(options.length - 1, index + 1)]?.focus(); }
+        if (event.key === "ArrowUp") { event.preventDefault(); optionRefs.current[Math.max(0, index - 1)]?.focus(); }
+        if (event.key === "Home") { event.preventDefault(); optionRefs.current[0]?.focus(); }
+        if (event.key === "End") { event.preventDefault(); optionRefs.current[options.length - 1]?.focus(); }
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); commit(option.value); }
+      }}><span>{option.label}</span>{option.hint ? <small>{option.hint}</small> : null}</button>)}
+    </div> : null}
+  </div>;
+}
+
 async function stageOmpTreeImages(sessionId: string, images: Array<{ dataUrl: string; mimeType: string }>) {
   if (!images.length) return [];
   const payload = images.map((image, index) => {
@@ -524,7 +579,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         <small>{t("settings.omp.sessionTreeReadOnly")}</small>
         {treeRows.length ? <>
           <div className="omp-session-tree-toolbar"><small>{hiddenTreeEventCount > 0 && !showRawTreeEvents ? t("settings.omp.rawTreeEventsHidden", { count: hiddenTreeEventCount }) : t("settings.omp.sessionTreeReadOnly")}</small>{hiddenTreeEventCount > 0 ? <button type="button" onClick={() => setShowRawTreeEvents((current) => !current)}>{showRawTreeEvents ? t("settings.omp.hideRawTreeEvents") : t("settings.omp.showRawTreeEvents", { count: hiddenTreeEventCount })}</button> : null}</div>
-          {displayedTreeRows.length ? <ol>{displayedTreeRows.map((row) => <li key={row.id} className={row.active ? "is-active" : ""} style={{ paddingInlineStart: Math.min(row.depth, 12) * 12 }}><button type="button" title={row.id} aria-current={selectedTreeEntry === row.id ? "true" : undefined} onClick={() => { setSelectedTreeEntry(row.id); setBranchLabel(row.label ?? ""); }}><span>{row.active ? "● " : ""}{formatTreeRowTitle(row)}</span><small>{row.summary || t("settings.omp.treeEventNoSummary")}</small></button></li>)}</ol> : <small>{t("settings.omp.sessionTreeEmpty")}</small>}
+          {displayedTreeRows.length ? <ol>{displayedTreeRows.map((row) => <li key={row.id} className={row.active ? "is-active" : ""} data-depth={Math.min(row.depth, 2)}><button type="button" title={row.id} aria-current={selectedTreeEntry === row.id ? "true" : undefined} onClick={() => { setSelectedTreeEntry(row.id); setBranchLabel(row.label ?? ""); }}><span>{row.active ? "● " : ""}{formatTreeRowTitle(row)}</span><small>{row.summary || t("settings.omp.treeEventNoSummary")}</small></button></li>)}</ol> : <small>{t("settings.omp.sessionTreeEmpty")}</small>}
         </> : <small>{treeLoading ? t("common.loading") : t("settings.omp.sessionTreeEmpty")}</small>}
         {treeTruncated ? <small>{t("settings.omp.sessionTreeTruncated")}</small> : null}
         {selectedTreeEntry ? <>
@@ -540,12 +595,12 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
       <details hidden={activeSection !== "stats"} className="omp-session-section" aria-label={t("settings.omp.sessionStats")} open>
         <summary><span>{t("settings.omp.sessionStats")}</span><span className="omp-session-section-summary-meta">{statsLoading ? t("common.loading") : ""}<IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">
-        <small>{t("settings.omp.sessionStatsSummary", {
-          messages: Number(stats.totalMessages ?? state.messageCount) || 0,
-          toolCalls: Number(stats.toolCalls) || 0,
-          tokens: Number(stats.tokens?.total) || 0,
-          cost: typeof stats.cost === "number" ? stats.cost.toFixed(4) : "—",
-        })}</small>
+        <div className="omp-session-stats-grid">
+          <div><small>{t("settings.omp.sessionMessagesLabel")}</small><strong>{Number(stats.totalMessages ?? state.messageCount) || 0}</strong></div>
+          <div><small>{t("settings.omp.toolCallsLabel")}</small><strong>{Number(stats.toolCalls) || 0}</strong></div>
+          <div><small>{t("settings.omp.sessionTokensLabel")}</small><strong>{Number(stats.tokens?.total) || 0}</strong></div>
+          <div><small>{t("settings.omp.sessionCostLabel")}</small><strong>{typeof stats.cost === "number" ? `$${stats.cost.toFixed(4)}` : "—"}</strong></div>
+        </div>
         <button type="button" disabled={busy} onClick={() => void copyLastAssistantText()}>{t("settings.omp.copyLastAssistantText")}</button>
         {typeof stats.contextUsage?.percent === "number" ? <small>{t("settings.omp.sessionContextUsage", { percent: Math.max(0, Math.min(100, stats.contextUsage.percent)).toFixed(1), tokens: Number(stats.contextUsage.tokens) || 0, window: Number(stats.contextUsage.contextWindow) || 0 })}</small> : null}
         </div>
@@ -568,11 +623,11 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
             : t("settings.omp.advisorStatus", { status: t("settings.omp.capabilityOff"), advisors: "" })}</small> : null}
           {typeof state.isSettled === "boolean" ? <small role="status">{t("settings.omp.sessionSettledStatus", { state: t(state.isSettled ? "settings.omp.capabilityReady" : "settings.omp.capabilityOn") })}</small> : null}
         </div>
-        <label>{t("settings.omp.steeringMode")}<select value={state.steeringMode ?? "one-at-a-time"} disabled={busy} onChange={(event) => void toggle("set_steering_mode", event.target.value)}><option value="one-at-a-time">{t("settings.omp.oneAtATime")}</option><option value="all">{t("settings.omp.deliverAll")}</option></select></label>
-        <label>{t("settings.omp.followUpMode")}<select value={state.followUpMode ?? "one-at-a-time"} disabled={busy} onChange={(event) => void toggle("set_follow_up_mode", event.target.value)}><option value="one-at-a-time">{t("settings.omp.oneAtATime")}</option><option value="all">{t("settings.omp.deliverAll")}</option></select></label>
-        <label>{t("settings.omp.interruptMode")}<select value={state.interruptMode ?? "immediate"} disabled={busy} onChange={(event) => void toggle("set_interrupt_mode", event.target.value)}><option value="immediate">{t("settings.omp.interruptImmediately")}</option><option value="wait">{t("settings.omp.interruptAfterStep")}</option></select></label>
-        <label><input type="checkbox" checked={state.autoCompactionEnabled !== false} disabled={busy} onChange={(event) => void toggle("set_auto_compaction", event.target.checked)} />{t("settings.omp.autoCompaction")}</label>
-        <label>{t("settings.omp.cacheWarming")}<select aria-label={t("settings.omp.cacheWarming")} value={cacheWarmingMode ?? ""} disabled={busy} onChange={(event) => { if (event.target.value === "off" || event.target.value === "streaming" || event.target.value === "idle") void setCacheWarming(event.target.value); }}><option value="" disabled>{t("settings.omp.cacheWarmingUnreported")}</option><option value="off">{t("settings.omp.cacheWarmingOff")}</option><option value="streaming">{t("settings.omp.cacheWarmingStreaming")}</option><option value="idle">{t("settings.omp.cacheWarmingIdle")}</option></select></label>
+        <label>{t("settings.omp.steeringMode")}<OmpChoice ariaLabel={t("settings.omp.steeringMode")} value={state.steeringMode ?? "one-at-a-time"} disabled={busy} options={[{ value: "one-at-a-time", label: t("settings.omp.oneAtATime") }, { value: "all", label: t("settings.omp.deliverAll") }]} onChange={(value) => void toggle("set_steering_mode", value)} /></label>
+        <label>{t("settings.omp.followUpMode")}<OmpChoice ariaLabel={t("settings.omp.followUpMode")} value={state.followUpMode ?? "one-at-a-time"} disabled={busy} options={[{ value: "one-at-a-time", label: t("settings.omp.oneAtATime") }, { value: "all", label: t("settings.omp.deliverAll") }]} onChange={(value) => void toggle("set_follow_up_mode", value)} /></label>
+        <label>{t("settings.omp.interruptMode")}<OmpChoice ariaLabel={t("settings.omp.interruptMode")} value={state.interruptMode ?? "immediate"} disabled={busy} options={[{ value: "immediate", label: t("settings.omp.interruptImmediately") }, { value: "wait", label: t("settings.omp.interruptAfterStep") }]} onChange={(value) => void toggle("set_interrupt_mode", value)} /></label>
+        <label className="omp-session-checkbox"><input type="checkbox" checked={state.autoCompactionEnabled !== false} disabled={busy} onChange={(event) => void toggle("set_auto_compaction", event.target.checked)} />{t("settings.omp.autoCompaction")}</label>
+        <label>{t("settings.omp.cacheWarming")}<OmpChoice ariaLabel={t("settings.omp.cacheWarming")} value={cacheWarmingMode ?? ""} disabled={busy} options={[{ value: "", label: t("settings.omp.cacheWarmingUnreported") }, { value: "off", label: t("settings.omp.cacheWarmingOff") }, { value: "streaming", label: t("settings.omp.cacheWarmingStreaming") }, { value: "idle", label: t("settings.omp.cacheWarmingIdle") }]} onChange={(value) => { if (value === "off" || value === "streaming" || value === "idle") void setCacheWarming(value); }} /></label>
         <small>{t("settings.omp.cacheWarmingHint")}</small>
         {cacheWarmingEvent ? <small role="status">{cacheWarmingEvent.type === "cache_warming_start"
           ? t("settings.omp.cacheWarmingRunning", { phase: t(`settings.omp.cacheWarmingPhase.${cacheWarmingEvent.phase ?? "streaming"}`), provider: cacheWarmingEvent.provider ?? "—", model: cacheWarmingEvent.model ?? "—" })
@@ -597,7 +652,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
       <details hidden={activeSection !== "bash"} className="omp-session-section" open>
         <summary><span>{t("settings.omp.nativeBash")}</span><span className="omp-session-section-summary-meta">{bashRunning ? t("settings.omp.bashRunning") : ""}<IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">
-          <small>{t("settings.omp.nativeBashHint")}</small><label><input type="checkbox" checked={bashExcludeFromContext} disabled={state.supportsBashExcludeFromContext !== true || busy || bashRunning} onChange={(event) => setBashExcludeFromContext(event.target.checked)} />{t("settings.omp.bashExcludeFromContext")}</label>{state.supportsBashExcludeFromContext !== true ? <small>{t("settings.omp.bashExcludeFromContextUnsupported")}</small> : null}<span className="omp-session-inline"><input value={bash} onChange={(event) => setBash(event.target.value)} placeholder={t("settings.omp.nativeBashPlaceholder")} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void executeBash(); } }} /><button type="button" disabled={bashRunning || !bash.trim()} onClick={() => void executeBash()}>{bashRunning ? t("settings.omp.bashRunning") : t("settings.omp.runBash")}</button></span>{bashRunning ? <button type="button" disabled={busy} onClick={() => void run("abort_bash")}>{t("settings.omp.abortBash")}</button> : null}{bashOutput ? <pre className="omp-session-bash-output">{bashOutput}</pre> : null}
+          <small>{t("settings.omp.nativeBashHint")}</small><label className="omp-session-checkbox"><input type="checkbox" checked={bashExcludeFromContext} disabled={state.supportsBashExcludeFromContext !== true || busy || bashRunning} onChange={(event) => setBashExcludeFromContext(event.target.checked)} />{t("settings.omp.bashExcludeFromContext")}</label>{state.supportsBashExcludeFromContext !== true ? <small>{t("settings.omp.bashExcludeFromContextUnsupported")}</small> : null}<span className="omp-session-inline"><input value={bash} onChange={(event) => setBash(event.target.value)} placeholder={t("settings.omp.nativeBashPlaceholder")} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void executeBash(); } }} /><button type="button" disabled={bashRunning || !bash.trim()} onClick={() => void executeBash()}>{bashRunning ? t("settings.omp.bashRunning") : t("settings.omp.runBash")}</button></span>{bashRunning ? <button type="button" disabled={busy} onClick={() => void run("abort_bash")}>{t("settings.omp.abortBash")}</button> : null}{bashOutput ? <pre className="omp-session-bash-output">{bashOutput}</pre> : null}
         </div>
       </details>
       <details hidden={activeSection !== "activity"} className="omp-session-section" open>

@@ -2378,6 +2378,7 @@ sklm: {
       sessionMessagesLabel: "消息",
       sessionTokensLabel: "Tokens",
       sessionCostLabel: "费用",
+      toolCallsLabel: "工具调用",
       sessionRecentActivity: "最近活动",
       noRecentActivity: "暂无最近的原生事件。",
       unnamedSession: "未命名 OMP 会话",

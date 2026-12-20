@@ -184,6 +184,10 @@ test("OMP session controls use a single right-side drawer with collapsible secti
   assert.match(component, /showRawTreeEvents/);
   assert.match(component, /readableTreeRows/);
   assert.match(component, /formatTreeRowTitle/);
+  assert.match(component, /function OmpChoice/);
+  assert.doesNotMatch(component, /<select /);
+  assert.match(component, /role="listbox"/);
+  assert.match(component, /omp-session-stats-grid/);
   assert.match(component, /omp-session-main-layout/);
   assert.match(component, /omp-session-section-nav/);
   assert.match(component, /activeSection/);
