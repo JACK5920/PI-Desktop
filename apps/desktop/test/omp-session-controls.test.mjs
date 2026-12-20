@@ -175,6 +175,12 @@ test("OMP session controls use a single right-side drawer with collapsible secti
   assert.match(component, /omp-session-backdrop/);
   assert.match(component, /omp-session-panel-body/);
   assert.match(component, /omp-session-overview/);
+  assert.match(component, /omp-session-mode-tabs/);
+  assert.match(component, /panelMode === "overview"/);
+  assert.match(component, /omp-session-default-view/);
+  assert.match(component, /omp-session-common-actions/);
+  assert.match(component, /omp-session-task-card/);
+  assert.match(component, /settings\.omp\.openAdvanced/);
   assert.match(component, /omp-session-main-layout/);
   assert.match(component, /omp-session-section-nav/);
   assert.match(component, /activeSection/);

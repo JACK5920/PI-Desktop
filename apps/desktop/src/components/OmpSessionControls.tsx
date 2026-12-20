@@ -57,6 +57,7 @@ type OmpStats = {
 };
 
 type SessionSectionKey = "queue" | "tree" | "stats" | "behavior" | "actions" | "bash" | "activity";
+type SessionPanelMode = "overview" | "advanced";
 
 async function stageOmpTreeImages(sessionId: string, images: Array<{ dataUrl: string; mimeType: string }>) {
   if (!images.length) return [];
@@ -99,6 +100,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
   const [forkableMessagesLoading, setForkableMessagesLoading] = useState(false);
   const [stats, setStats] = useState<OmpStats>({});
   const [statsLoading, setStatsLoading] = useState(false);
+  const [panelMode, setPanelMode] = useState<SessionPanelMode>("overview");
   const [activeSection, setActiveSection] = useState<SessionSectionKey>("queue");
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -256,7 +258,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
     treeGenerationRef.current += 1;
     statsGenerationRef.current += 1;
     forkableMessagesGenerationRef.current += 1;
-    setOpen(false); setState({}); setBashOutput(""); setBash(""); setBashExcludeFromContext(false); setBashRunning(false); setAutoRetrySelection(null); setCacheWarmingMode(null); setCacheWarmingEvent(null); setTreeRows([]); setTreeTruncated(false); setTreeLoading(false); setStats({}); setStatsLoading(false); setSelectedTreeEntry(null); setBranchLabel(""); setForkableMessages([]); setForkableMessagesLoading(false); setActiveSection("queue"); setLastSyncedAt(null); setRefreshError(null);
+    setOpen(false); setState({}); setBashOutput(""); setBash(""); setBashExcludeFromContext(false); setBashRunning(false); setAutoRetrySelection(null); setCacheWarmingMode(null); setCacheWarmingEvent(null); setTreeRows([]); setTreeTruncated(false); setTreeLoading(false); setStats({}); setStatsLoading(false); setPanelMode("overview"); setSelectedTreeEntry(null); setBranchLabel(""); setForkableMessages([]); setForkableMessagesLoading(false); setActiveSection("queue"); setLastSyncedAt(null); setRefreshError(null);
     if (sessionId) void refreshAll(sessionId).catch(() => undefined);
   }, [sessionId]);
 
@@ -301,7 +303,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
   useLayoutEffect(() => {
     if (!open) return;
     sectionContentRef.current?.scrollTo({ top: 0, behavior: "auto" });
-  }, [activeSection, open]);
+  }, [activeSection, open, panelMode]);
 
   const run = async (command: string, fields: Record<string, unknown> = {}) => {
     if (!sessionId || busy) return null;
@@ -427,8 +429,21 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
   const statusTone = isBusy ? "busy" : state.sessionId ? "idle" : "unknown";
   const totalTokens = Number(stats.tokens?.total);
   const contextPercent = typeof stats.contextUsage?.percent === "number" ? Math.max(0, Math.min(100, stats.contextUsage.percent)) : null;
+  const queuedCount = queue.steering.length + queue.followUp.length;
+  const currentTaskLabel = isBusy
+    ? t("settings.omp.currentTaskRunning")
+    : queuedCount > 0
+      ? t("settings.omp.currentTaskQueued", { count: queuedCount })
+      : state.hasPendingAsyncWork
+        ? t("settings.omp.currentTaskPending")
+        : t("settings.omp.currentTaskIdle");
+  const formatTreeRowTitle = (row: { type: string; role: string | null; label: string | null }) => {
+    if (row.label) return row.label;
+    const fallback = row.role ? `${row.role} · ${row.type.replaceAll("_", " ")}` : row.type.replaceAll("_", " ");
+    return t(`settings.omp.treeEvent.${row.type}`, { defaultValue: fallback });
+  };
   const sectionItems: Array<{ key: SessionSectionKey; label: string; meta?: string }> = [
-    { key: "queue", label: t("settings.omp.sessionQueue"), meta: String(queue.steering.length + queue.followUp.length || "") },
+    { key: "queue", label: t("settings.omp.sessionQueue"), meta: String(queuedCount || "") },
     { key: "tree", label: t("settings.omp.sessionTree"), meta: String(treeRows.length || "") },
     { key: "stats", label: t("settings.omp.sessionStats"), meta: statsLoading ? t("common.loading") : undefined },
     { key: "behavior", label: t("settings.omp.sessionBehavior") },
@@ -460,7 +475,33 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         {contextPercent !== null ? <div className="omp-session-context-meter"><span>{t("settings.omp.sessionContextUsage", { percent: contextPercent.toFixed(1), tokens: Number(stats.contextUsage?.tokens) || 0, window: Number(stats.contextUsage?.contextWindow) || 0 })}</span><progress max={100} value={contextPercent} /></div> : null}
       </section>
       {refreshError ? <div className="omp-session-refresh-error" role="alert"><span>{refreshError}</span><button type="button" disabled={busy} onClick={() => void refreshAll().catch(() => undefined)}>{t("common.refresh")}</button></div> : null}
-      <div className="omp-session-main-layout">
+      <div className="omp-session-mode-tabs" role="tablist" aria-label={t("settings.omp.sessionViews")}>
+        <button type="button" role="tab" aria-selected={panelMode === "overview"} className={panelMode === "overview" ? "is-active" : ""} onClick={() => setPanelMode("overview")}>{t("settings.omp.overviewTab")}</button>
+        <button type="button" role="tab" aria-selected={panelMode === "advanced"} className={panelMode === "advanced" ? "is-active" : ""} onClick={() => setPanelMode("advanced")}>{t("settings.omp.advancedTab")}</button>
+      </div>
+      {panelMode === "overview" ? <div className="omp-session-default-view">
+        <section className="omp-session-task-card" aria-label={t("settings.omp.currentTask")}>
+          <div className="omp-session-task-heading"><strong>{currentTaskLabel}</strong><small>{t("settings.omp.currentTaskHint")}</small></div>
+          <div className="omp-session-task-grid">
+            <div><span>{t("settings.omp.taskQueueLabel")}</span><strong>{queuedCount > 0 ? t("settings.omp.taskQueueCount", { count: queuedCount }) : t("settings.omp.taskQueueEmpty")}</strong></div>
+            <div><span>{t("settings.omp.taskSessionLabel")}</span><strong>{state.sessionId ? t(`settings.omp.sessionLeaseState.${state.leaseState ?? "unknown"}`) : t("settings.omp.capabilityUnavailable")}</strong></div>
+            <div><span>{t("settings.omp.taskActivityLabel")}</span><strong>{cacheWarmingEvent ? t("settings.omp.activityAvailable") : t("settings.omp.noRecentActivity")}</strong></div>
+          </div>
+        </section>
+        <section className="omp-session-common-actions" aria-label={t("settings.omp.commonActions")}>
+          <div className="omp-session-section-heading"><strong>{t("settings.omp.commonActions")}</strong><small>{t("settings.omp.commonActionsHint")}</small></div>
+          <div className="omp-session-action-grid">
+            {isBusy && queuedCount > 0 ? <button type="button" disabled={busy} onClick={() => void deliverQueuedAndContinue()}>{t("settings.omp.abortAndDeliverQueued")}</button> : null}
+            {!isBusy && (Number(state.messageCount) || 0) > 0 ? <button type="button" disabled={busy} onClick={() => void run("resume")}>{t("settings.omp.resumeNativeSession")}</button> : null}
+            <button type="button" disabled={busy || isBusy} onClick={() => void run("compact", compactInstructions.trim() ? { customInstructions: compactInstructions.trim() } : {})}>{state.isCompacting ? t("settings.omp.compacting") : t("settings.omp.compactNow")}</button>
+            {(Number(state.messageCount) > 0 || queuedCount > 0) ? <button type="button" className="omp-session-clear-context" disabled={busy || isBusy || bashRunning || state.hasPendingAsyncWork === true} onClick={() => void clearContext()}>{t("settings.omp.clearContext")}</button> : null}
+            <button type="button" disabled={busy || isBusy} onClick={() => void exportSession()}>{t("settings.omp.exportSession")}</button>
+            <button type="button" disabled={busy || isBusy} onClick={() => void handoff()}>{t("settings.omp.createHandoff")}</button>
+          </div>
+        </section>
+        <button type="button" className="omp-session-advanced-link" onClick={() => setPanelMode("advanced")}>{t("settings.omp.openAdvanced")}</button>
+      </div> : null}
+      {panelMode === "advanced" ? <div className="omp-session-main-layout">
       <nav className="omp-session-section-nav" aria-label={t("settings.omp.sessionSections") }>
         <span className="omp-session-section-nav-title">{t("settings.omp.sessionSections")}</span>
         {sectionItems.map((item) => <button key={item.key} type="button" className={activeSection === item.key ? "is-active" : ""} aria-current={activeSection === item.key ? "page" : undefined} onClick={() => selectSection(item.key)}><span>{item.label}</span>{item.meta ? <small>{item.meta}</small> : null}</button>)}
@@ -477,7 +518,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         <summary><span>{t("settings.omp.sessionTree")}</span><span className="omp-session-section-summary-meta">{treeRows.length || ""}<IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">
         <small>{t("settings.omp.sessionTreeReadOnly")}</small>
-        {treeRows.length ? <ol>{treeRows.map((row) => <li key={row.id} className={row.active ? "is-active" : ""} style={{ paddingInlineStart: Math.min(row.depth, 12) * 12 }}><button type="button" aria-current={selectedTreeEntry === row.id ? "true" : undefined} onClick={() => { setSelectedTreeEntry(row.id); setBranchLabel(row.label ?? ""); }}><span>{row.active ? "● " : ""}{row.label || ((row.role ? row.role + " · " : "") + row.type)}</span><small>{row.summary || row.id}</small></button></li>)}</ol> : <small>{treeLoading ? t("common.loading") : t("settings.omp.sessionTreeEmpty")}</small>}
+        {treeRows.length ? <ol>{treeRows.map((row) => <li key={row.id} className={row.active ? "is-active" : ""} style={{ paddingInlineStart: Math.min(row.depth, 12) * 12 }}><button type="button" title={row.id} aria-current={selectedTreeEntry === row.id ? "true" : undefined} onClick={() => { setSelectedTreeEntry(row.id); setBranchLabel(row.label ?? ""); }}><span>{row.active ? "● " : ""}{formatTreeRowTitle(row)}</span><small>{row.summary || t("settings.omp.treeEventNoSummary")}</small></button></li>)}</ol> : <small>{treeLoading ? t("common.loading") : t("settings.omp.sessionTreeEmpty")}</small>}
         {treeTruncated ? <small>{t("settings.omp.sessionTreeTruncated")}</small> : null}
         {selectedTreeEntry ? <>
           <span className="omp-session-inline"><input aria-label={t("settings.omp.branchLabel")} value={branchLabel} onChange={(event) => setBranchLabel(event.target.value)} maxLength={120} placeholder={t("settings.omp.branchLabelPlaceholder")} /><button type="button" disabled={busy} onClick={() => void saveBranchLabel()}>{t("common.save")}</button></span>
@@ -486,7 +527,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
             <button type="button" disabled={busy || treeLoading || isBusy || state.hasPendingAsyncWork === true || !canForkSelectedTreeRow} title={!canForkSelectedTreeRow ? t("settings.omp.sessionForkUnavailable") : undefined} onClick={() => void forkSelectedEntry()}>{t("settings.omp.forkFromEntry")}</button>
           </span>
         </> : null}
-        <div className="omp-session-forkable-messages" aria-live="polite"><strong>{t("settings.omp.forkableMessages")}</strong>{forkableMessagesLoading ? <small>{t("common.loading")}</small> : forkableMessages.length ? forkableMessages.map((message) => <p key={message.entryId}><b>{message.entryId}</b>{message.text ? ": " + message.text : ""}</p>) : <small>{t("settings.omp.noForkableMessages")}</small>}</div>
+        <div className="omp-session-forkable-messages" aria-live="polite"><strong>{t("settings.omp.forkableMessages")}</strong>{forkableMessagesLoading ? <small>{t("common.loading")}</small> : forkableMessages.length ? forkableMessages.map((message) => <p key={message.entryId} title={message.entryId}>{message.text || t("settings.omp.treeEventNoSummary")}</p>) : <small>{t("settings.omp.noForkableMessages")}</small>}</div>
         </div>
       </details>
       <details hidden={activeSection !== "stats"} className="omp-session-section" aria-label={t("settings.omp.sessionStats")} open>
@@ -557,7 +598,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         <div className="omp-session-section-body">{cacheWarmingEvent ? <div className="omp-session-activity-item"><strong>{cacheWarmingEvent.type === "cache_warming_start" ? t("settings.omp.cacheWarmingRunning", { phase: t(`settings.omp.cacheWarmingPhase.${cacheWarmingEvent.phase ?? "streaming"}`), provider: cacheWarmingEvent.provider ?? "—", model: cacheWarmingEvent.model ?? "—" }) : t("settings.omp.cacheWarmingFinished", { phase: t(`settings.omp.cacheWarmingPhase.${cacheWarmingEvent.phase ?? "streaming"}`), outcome: t(`settings.omp.cacheWarmingOutcome.${cacheWarmingEvent.outcome ?? "error"}`), provider: cacheWarmingEvent.provider ?? "—", model: cacheWarmingEvent.model ?? "—", reason: cacheWarmingEvent.warmingStopReason ? ` — ${cacheWarmingEvent.warmingStopReason}` : "" })}</strong></div> : <small>{t("settings.omp.noRecentActivity")}</small>}</div>
       </details>
       </div>
-      </div>
+      </div> : null}
       </div>
       </section>
     </> : null}
