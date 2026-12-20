@@ -99,7 +99,6 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
   const [forkableMessagesLoading, setForkableMessagesLoading] = useState(false);
   const [stats, setStats] = useState<OmpStats>({});
   const [statsLoading, setStatsLoading] = useState(false);
-  const [expandedSections, setExpandedSections] = useState<Set<SessionSectionKey>>(() => new Set(["queue"]));
   const [activeSection, setActiveSection] = useState<SessionSectionKey>("queue");
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -256,7 +255,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
     treeGenerationRef.current += 1;
     statsGenerationRef.current += 1;
     forkableMessagesGenerationRef.current += 1;
-    setOpen(false); setState({}); setBashOutput(""); setBash(""); setBashExcludeFromContext(false); setBashRunning(false); setAutoRetrySelection(null); setCacheWarmingMode(null); setCacheWarmingEvent(null); setTreeRows([]); setTreeTruncated(false); setTreeLoading(false); setStats({}); setStatsLoading(false); setSelectedTreeEntry(null); setBranchLabel(""); setForkableMessages([]); setForkableMessagesLoading(false); setExpandedSections(new Set(["queue"])); setActiveSection("queue"); setLastSyncedAt(null); setRefreshError(null);
+    setOpen(false); setState({}); setBashOutput(""); setBash(""); setBashExcludeFromContext(false); setBashRunning(false); setAutoRetrySelection(null); setCacheWarmingMode(null); setCacheWarmingEvent(null); setTreeRows([]); setTreeTruncated(false); setTreeLoading(false); setStats({}); setStatsLoading(false); setSelectedTreeEntry(null); setBranchLabel(""); setForkableMessages([]); setForkableMessagesLoading(false); setActiveSection("queue"); setLastSyncedAt(null); setRefreshError(null);
     if (sessionId) void refreshAll(sessionId).catch(() => undefined);
   }, [sessionId]);
 
@@ -411,22 +410,8 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
     } finally { setBusy(false); }
   };
 
-  const toggleSection = (key: SessionSectionKey) => {
-    setExpandedSections((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
   const selectSection = (key: SessionSectionKey) => {
     setActiveSection(key);
-    setExpandedSections((current) => {
-      const next = new Set(current);
-      next.add(key);
-      return next;
-    });
   };
 
   const syncedLabel = lastSyncedAt
@@ -475,14 +460,14 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         {sectionItems.map((item) => <button key={item.key} type="button" className={activeSection === item.key ? "is-active" : ""} aria-current={activeSection === item.key ? "page" : undefined} onClick={() => selectSection(item.key)}><span>{item.label}</span>{item.meta ? <small>{item.meta}</small> : null}</button>)}
       </nav>
       <div className="omp-session-section-content">
-      <details hidden={activeSection !== "queue"} className="omp-session-section" open={expandedSections.has("queue")} onToggle={() => toggleSection("queue")}>
+      <details hidden={activeSection !== "queue"} className="omp-session-section" open>
         <summary><span>{t("settings.omp.sessionQueue")}</span><span className="omp-session-section-summary-meta">{queue.steering.length + queue.followUp.length || ""}<IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">
         {([ ["steering", queue.steering], ["followUp", queue.followUp] ] as const).map(([queueName, items]) => items.map((message, index) => <div className="omp-session-queue-item" key={`${queueName}-${index}-${message}`}><span><small>{queueName === "steering" ? t("settings.omp.steeringQueue") : t("settings.omp.followUpQueue")}</small>{message}</span><button type="button" disabled={busy} onClick={() => void removeQueued(queueName, message)}>{t("settings.omp.removeQueuedMessage")}</button>{queueName === "followUp" ? <button type="button" disabled={busy} onClick={() => void run("promote_queued_message", ompQueuePromotionPayload(message))}>{t("settings.omp.promoteQueuedMessage")}</button> : null}</div>))}
         {!queue.steering.length && !queue.followUp.length ? <small>{t("settings.omp.queueEmpty")}</small> : null}
         </div>
       </details>
-      <details hidden={activeSection !== "tree"} className="omp-session-section omp-session-tree" aria-label={t("settings.omp.sessionTree")} open={expandedSections.has("tree")} onToggle={() => toggleSection("tree")}>
+      <details hidden={activeSection !== "tree"} className="omp-session-section omp-session-tree" aria-label={t("settings.omp.sessionTree")} open>
         <summary><span>{t("settings.omp.sessionTree")}</span><span className="omp-session-section-summary-meta">{treeRows.length || ""}<IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">
         <small>{t("settings.omp.sessionTreeReadOnly")}</small>
@@ -498,7 +483,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         <div className="omp-session-forkable-messages" aria-live="polite"><strong>{t("settings.omp.forkableMessages")}</strong>{forkableMessagesLoading ? <small>{t("common.loading")}</small> : forkableMessages.length ? forkableMessages.map((message) => <p key={message.entryId}><b>{message.entryId}</b>{message.text ? ": " + message.text : ""}</p>) : <small>{t("settings.omp.noForkableMessages")}</small>}</div>
         </div>
       </details>
-      <details hidden={activeSection !== "stats"} className="omp-session-section" aria-label={t("settings.omp.sessionStats")} open={expandedSections.has("stats")} onToggle={() => toggleSection("stats")}>
+      <details hidden={activeSection !== "stats"} className="omp-session-section" aria-label={t("settings.omp.sessionStats")} open>
         <summary><span>{t("settings.omp.sessionStats")}</span><span className="omp-session-section-summary-meta">{statsLoading ? t("common.loading") : ""}<IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">
         <small>{t("settings.omp.sessionStatsSummary", {
@@ -511,7 +496,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         {typeof stats.contextUsage?.percent === "number" ? <small>{t("settings.omp.sessionContextUsage", { percent: Math.max(0, Math.min(100, stats.contextUsage.percent)).toFixed(1), tokens: Number(stats.contextUsage.tokens) || 0, window: Number(stats.contextUsage.contextWindow) || 0 })}</small> : null}
         </div>
       </details>
-      <details hidden={activeSection !== "behavior"} className="omp-session-section" open={expandedSections.has("behavior")} onToggle={() => toggleSection("behavior")}>
+      <details hidden={activeSection !== "behavior"} className="omp-session-section" open>
         <summary><span>{t("settings.omp.sessionBehavior")}</span><span className="omp-session-section-summary-meta"><IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">
         <div className="omp-session-native-capabilities" aria-label={t("settings.omp.nativeCapabilities")}>
@@ -541,7 +526,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         <div className="omp-session-retry"><span>{t("settings.omp.autoRetry")}</span><small>{autoRetrySelection === null ? t("settings.omp.retryStateUnreported") : autoRetrySelection ? t("settings.omp.retryEnabledForSession") : t("settings.omp.retryDisabledForSession")}</small><span className="omp-session-inline"><button type="button" disabled={busy} aria-pressed={autoRetrySelection === true} onClick={() => void setAutoRetry(true)}>{t("settings.omp.enableAutoRetry")}</button><button type="button" disabled={busy} aria-pressed={autoRetrySelection === false} onClick={() => void setAutoRetry(false)}>{t("settings.omp.disableAutoRetry")}</button></span></div>
         </div>
       </details>
-      <details hidden={activeSection !== "actions"} className="omp-session-section" open={expandedSections.has("actions")} onToggle={() => toggleSection("actions")}>
+      <details hidden={activeSection !== "actions"} className="omp-session-section" open>
         <summary><span>{t("settings.omp.sessionActions")}</span><span className="omp-session-section-summary-meta"><IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">
         {state.sessionId ? <small role="status">{t("settings.omp.sessionLease", { state: t(`settings.omp.sessionLeaseState.${state.leaseState ?? "unknown"}`) })}</small> : null}
@@ -555,13 +540,13 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         <div className="omp-session-inline"><button type="button" disabled={busy || isBusy} onClick={() => void exportSession()}>{t("settings.omp.exportSession")}</button><button type="button" disabled={busy || isBusy} onClick={() => void handoff()}>{t("settings.omp.createHandoff")}</button></div>
         </div>
       </details>
-      <details hidden={activeSection !== "bash"} className="omp-session-section" open={expandedSections.has("bash")} onToggle={() => toggleSection("bash")}>
+      <details hidden={activeSection !== "bash"} className="omp-session-section" open>
         <summary><span>{t("settings.omp.nativeBash")}</span><span className="omp-session-section-summary-meta">{bashRunning ? t("settings.omp.bashRunning") : ""}<IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">
           <small>{t("settings.omp.nativeBashHint")}</small><label><input type="checkbox" checked={bashExcludeFromContext} disabled={state.supportsBashExcludeFromContext !== true || busy || bashRunning} onChange={(event) => setBashExcludeFromContext(event.target.checked)} />{t("settings.omp.bashExcludeFromContext")}</label>{state.supportsBashExcludeFromContext !== true ? <small>{t("settings.omp.bashExcludeFromContextUnsupported")}</small> : null}<span className="omp-session-inline"><input value={bash} onChange={(event) => setBash(event.target.value)} placeholder={t("settings.omp.nativeBashPlaceholder")} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void executeBash(); } }} /><button type="button" disabled={bashRunning || !bash.trim()} onClick={() => void executeBash()}>{bashRunning ? t("settings.omp.bashRunning") : t("settings.omp.runBash")}</button></span>{bashRunning ? <button type="button" disabled={busy} onClick={() => void run("abort_bash")}>{t("settings.omp.abortBash")}</button> : null}{bashOutput ? <pre className="omp-session-bash-output">{bashOutput}</pre> : null}
         </div>
       </details>
-      <details hidden={activeSection !== "activity"} className="omp-session-section" open={expandedSections.has("activity")} onToggle={() => toggleSection("activity")}>
+      <details hidden={activeSection !== "activity"} className="omp-session-section" open>
         <summary><span>{t("settings.omp.sessionRecentActivity")}</span><span className="omp-session-section-summary-meta"><IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">{cacheWarmingEvent ? <div className="omp-session-activity-item"><strong>{cacheWarmingEvent.type === "cache_warming_start" ? t("settings.omp.cacheWarmingRunning", { phase: t(`settings.omp.cacheWarmingPhase.${cacheWarmingEvent.phase ?? "streaming"}`), provider: cacheWarmingEvent.provider ?? "—", model: cacheWarmingEvent.model ?? "—" }) : t("settings.omp.cacheWarmingFinished", { phase: t(`settings.omp.cacheWarmingPhase.${cacheWarmingEvent.phase ?? "streaming"}`), outcome: t(`settings.omp.cacheWarmingOutcome.${cacheWarmingEvent.outcome ?? "error"}`), provider: cacheWarmingEvent.provider ?? "—", model: cacheWarmingEvent.model ?? "—", reason: cacheWarmingEvent.warmingStopReason ? ` — ${cacheWarmingEvent.warmingStopReason}` : "" })}</strong></div> : <small>{t("settings.omp.noRecentActivity")}</small>}</div>
       </details>

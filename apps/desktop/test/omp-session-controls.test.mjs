@@ -179,13 +179,14 @@ test("OMP session controls use a single right-side drawer with collapsible secti
   assert.match(component, /omp-session-section-nav/);
   assert.match(component, /activeSection/);
   assert.match(component, /selectSection/);
-  assert.match(component, /expandedSections/);
   assert.match(component, /refreshAll\(\)/);
   assert.match(component, /event\.key !== "Escape"/);
   assert.match(component, /<details hidden=\{activeSection !== "queue"\} className="omp-session-section"/);
+  assert.match(component, /<details hidden=\{activeSection !== "queue"\} className="omp-session-section" open>/);
+  assert.doesNotMatch(component, /onToggle=\{\(\) => toggleSection/);
   assert.match(styles, /\.omp-session-panel \{ position: fixed;/);
   assert.match(styles, /\.omp-session-panel \{[\s\S]*top: 50%;[\s\S]*transform: translateY\(-50%\)/);
-  assert.match(styles, /\.omp-session-panel \{[\s\S]*height: fit-content/);
+  assert.match(styles, /\.omp-session-panel \{[\s\S]*height: min\(700px, calc\(100vh - 32px\)\)/);
   assert.match(styles, /\.omp-session-main-layout \{[\s\S]*align-items: start/);
   assert.match(styles, /\.omp-session-section-nav \{[\s\S]*align-self: start/);
   assert.match(styles, /\.omp-session-main-layout \{[\s\S]*grid-template-columns: 176px/);
