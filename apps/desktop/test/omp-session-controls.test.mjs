@@ -184,6 +184,9 @@ test("OMP session controls use a single right-side drawer with collapsible secti
   assert.match(component, /event\.key !== "Escape"/);
   assert.match(component, /<details hidden=\{activeSection !== "queue"\} className="omp-session-section"/);
   assert.match(styles, /\.omp-session-panel \{ position: fixed;/);
+  assert.match(styles, /\.omp-session-panel \{[\s\S]*height: fit-content/);
+  assert.match(styles, /\.omp-session-main-layout \{[\s\S]*align-items: start/);
+  assert.match(styles, /\.omp-session-section-nav \{[\s\S]*align-self: start/);
   assert.match(styles, /\.omp-session-main-layout \{[\s\S]*grid-template-columns: 176px/);
   assert.match(styles, /\.omp-session-section-nav button\.is-active/);
   assert.match(styles, /\.omp-session-panel-body \{[\s\S]*overflow: hidden/);
