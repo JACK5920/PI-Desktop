@@ -94,6 +94,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
   const [treeRows, setTreeRows] = useState<Array<{ id: string; parentId: string | null; type: string; role: string | null; depth: number; active: boolean; label: string | null; summary: string }>>([]);
   const [treeTruncated, setTreeTruncated] = useState(false);
   const [treeLoading, setTreeLoading] = useState(false);
+  const [showRawTreeEvents, setShowRawTreeEvents] = useState(false);
   const [selectedTreeEntry, setSelectedTreeEntry] = useState<string | null>(null);
   const [branchLabel, setBranchLabel] = useState("");
   const [forkableMessages, setForkableMessages] = useState<Array<{ entryId: string; text: string }>>([]);
@@ -258,7 +259,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
     treeGenerationRef.current += 1;
     statsGenerationRef.current += 1;
     forkableMessagesGenerationRef.current += 1;
-    setOpen(false); setState({}); setBashOutput(""); setBash(""); setBashExcludeFromContext(false); setBashRunning(false); setAutoRetrySelection(null); setCacheWarmingMode(null); setCacheWarmingEvent(null); setTreeRows([]); setTreeTruncated(false); setTreeLoading(false); setStats({}); setStatsLoading(false); setPanelMode("overview"); setSelectedTreeEntry(null); setBranchLabel(""); setForkableMessages([]); setForkableMessagesLoading(false); setActiveSection("queue"); setLastSyncedAt(null); setRefreshError(null);
+    setOpen(false); setState({}); setBashOutput(""); setBash(""); setBashExcludeFromContext(false); setBashRunning(false); setAutoRetrySelection(null); setCacheWarmingMode(null); setCacheWarmingEvent(null); setTreeRows([]); setTreeTruncated(false); setTreeLoading(false); setShowRawTreeEvents(false); setStats({}); setStatsLoading(false); setPanelMode("overview"); setSelectedTreeEntry(null); setBranchLabel(""); setForkableMessages([]); setForkableMessagesLoading(false); setActiveSection("queue"); setLastSyncedAt(null); setRefreshError(null);
     if (sessionId) void refreshAll(sessionId).catch(() => undefined);
   }, [sessionId]);
 
@@ -442,6 +443,9 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
     const fallback = row.role ? `${row.role} · ${row.type.replaceAll("_", " ")}` : row.type.replaceAll("_", " ");
     return t(`settings.omp.treeEvent.${row.type}`, { defaultValue: fallback });
   };
+  const readableTreeRows = treeRows.filter((row) => row.role === "user" || row.role === "assistant" || Boolean(row.label));
+  const displayedTreeRows = showRawTreeEvents ? treeRows : readableTreeRows;
+  const hiddenTreeEventCount = Math.max(0, treeRows.length - readableTreeRows.length);
   const sectionItems: Array<{ key: SessionSectionKey; label: string; meta?: string }> = [
     { key: "queue", label: t("settings.omp.sessionQueue"), meta: String(queuedCount || "") },
     { key: "tree", label: t("settings.omp.sessionTree"), meta: String(treeRows.length || "") },
@@ -518,7 +522,10 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         <summary><span>{t("settings.omp.sessionTree")}</span><span className="omp-session-section-summary-meta">{treeRows.length || ""}<IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">
         <small>{t("settings.omp.sessionTreeReadOnly")}</small>
-        {treeRows.length ? <ol>{treeRows.map((row) => <li key={row.id} className={row.active ? "is-active" : ""} style={{ paddingInlineStart: Math.min(row.depth, 12) * 12 }}><button type="button" title={row.id} aria-current={selectedTreeEntry === row.id ? "true" : undefined} onClick={() => { setSelectedTreeEntry(row.id); setBranchLabel(row.label ?? ""); }}><span>{row.active ? "● " : ""}{formatTreeRowTitle(row)}</span><small>{row.summary || t("settings.omp.treeEventNoSummary")}</small></button></li>)}</ol> : <small>{treeLoading ? t("common.loading") : t("settings.omp.sessionTreeEmpty")}</small>}
+        {treeRows.length ? <>
+          <div className="omp-session-tree-toolbar"><small>{hiddenTreeEventCount > 0 && !showRawTreeEvents ? t("settings.omp.rawTreeEventsHidden", { count: hiddenTreeEventCount }) : t("settings.omp.sessionTreeReadOnly")}</small>{hiddenTreeEventCount > 0 ? <button type="button" onClick={() => setShowRawTreeEvents((current) => !current)}>{showRawTreeEvents ? t("settings.omp.hideRawTreeEvents") : t("settings.omp.showRawTreeEvents", { count: hiddenTreeEventCount })}</button> : null}</div>
+          {displayedTreeRows.length ? <ol>{displayedTreeRows.map((row) => <li key={row.id} className={row.active ? "is-active" : ""} style={{ paddingInlineStart: Math.min(row.depth, 12) * 12 }}><button type="button" title={row.id} aria-current={selectedTreeEntry === row.id ? "true" : undefined} onClick={() => { setSelectedTreeEntry(row.id); setBranchLabel(row.label ?? ""); }}><span>{row.active ? "● " : ""}{formatTreeRowTitle(row)}</span><small>{row.summary || t("settings.omp.treeEventNoSummary")}</small></button></li>)}</ol> : <small>{t("settings.omp.sessionTreeEmpty")}</small>}
+        </> : <small>{treeLoading ? t("common.loading") : t("settings.omp.sessionTreeEmpty")}</small>}
         {treeTruncated ? <small>{t("settings.omp.sessionTreeTruncated")}</small> : null}
         {selectedTreeEntry ? <>
           <span className="omp-session-inline"><input aria-label={t("settings.omp.branchLabel")} value={branchLabel} onChange={(event) => setBranchLabel(event.target.value)} maxLength={120} placeholder={t("settings.omp.branchLabelPlaceholder")} /><button type="button" disabled={busy} onClick={() => void saveBranchLabel()}>{t("common.save")}</button></span>

@@ -181,6 +181,9 @@ test("OMP session controls use a single right-side drawer with collapsible secti
   assert.match(component, /omp-session-common-actions/);
   assert.match(component, /omp-session-task-card/);
   assert.match(component, /settings\.omp\.openAdvanced/);
+  assert.match(component, /showRawTreeEvents/);
+  assert.match(component, /readableTreeRows/);
+  assert.match(component, /formatTreeRowTitle/);
   assert.match(component, /omp-session-main-layout/);
   assert.match(component, /omp-session-section-nav/);
   assert.match(component, /activeSection/);
@@ -196,7 +199,7 @@ test("OMP session controls use a single right-side drawer with collapsible secti
   assert.match(styles, /\.omp-session-panel \{[\s\S]*height: fit-content/);
   assert.match(styles, /\.omp-session-main-layout \{[\s\S]*align-items: start/);
   assert.match(styles, /\.omp-session-section-nav \{[\s\S]*align-self: start/);
-  assert.match(styles, /\.omp-session-main-layout \{[\s\S]*grid-template-columns: 176px/);
+  assert.match(styles, /\.omp-session-main-layout \{[\s\S]*grid-template-columns: 150px/);
   assert.match(styles, /\.omp-session-section-nav button\.is-active/);
   assert.match(styles, /\.omp-session-panel-body \{[\s\S]*overflow: hidden/);
   assert.match(styles, /\.omp-session-section-content \{[\s\S]*overflow: auto/);
