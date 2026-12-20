@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
@@ -102,6 +102,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
   const [activeSection, setActiveSection] = useState<SessionSectionKey>("queue");
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const sectionContentRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef(sessionId);
   const refreshGenerationRef = useRef(0);
   const treeGenerationRef = useRef(0);
@@ -297,6 +298,11 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!open) return;
+    sectionContentRef.current?.scrollTo({ top: 0, behavior: "auto" });
+  }, [activeSection, open]);
+
   const run = async (command: string, fields: Record<string, unknown> = {}) => {
     if (!sessionId || busy) return null;
     setBusy(true);
@@ -459,7 +465,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         <span className="omp-session-section-nav-title">{t("settings.omp.sessionSections")}</span>
         {sectionItems.map((item) => <button key={item.key} type="button" className={activeSection === item.key ? "is-active" : ""} aria-current={activeSection === item.key ? "page" : undefined} onClick={() => selectSection(item.key)}><span>{item.label}</span>{item.meta ? <small>{item.meta}</small> : null}</button>)}
       </nav>
-      <div className="omp-session-section-content">
+      <div ref={sectionContentRef} className="omp-session-section-content">
       <details hidden={activeSection !== "queue"} className="omp-session-section" open>
         <summary><span>{t("settings.omp.sessionQueue")}</span><span className="omp-session-section-summary-meta">{queue.steering.length + queue.followUp.length || ""}<IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">
