@@ -2365,6 +2365,7 @@ sklm: {
       noNativeCommands: "OMP has not provided any available commands.",
       sessionControls: "OMP session controls",
       sessionOverview: "Session overview",
+      sessionSections: "Session sections",
       refreshAll: "Refresh all",
       closeSessionControls: "Close OMP session controls",
       lastSynced: "Updated {{time}}",

@@ -1304,7 +1304,7 @@
 .omp-dictation-preview { max-width: min(240px, 24vw); overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 .omp-native-command-picker { position: relative; }
 .omp-session-backdrop { position: fixed; z-index: 89; inset: 0; width: 100%; height: 100%; padding: 0; border: 0 !important; border-radius: 0 !important; background: transparent !important; cursor: default !important; }
-.omp-session-panel { position: fixed; z-index: 90; top: 12px; right: 12px; bottom: 12px; display: flex; flex-direction: column; width: min(500px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: hidden; padding: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg, 14px); background: var(--surface-1); box-shadow: 0 24px 72px color-mix(in srgb, #000 42%, transparent); color: var(--text-primary); }
+.omp-session-panel { position: fixed; z-index: 90; top: 16px; right: 16px; bottom: 16px; display: flex; flex-direction: column; width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: hidden; padding: 0; border: 1px solid color-mix(in srgb, var(--border-subtle) 86%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--surface-1) 97%, var(--accent) 3%); box-shadow: 0 28px 90px color-mix(in srgb, #000 50%, transparent), 0 4px 18px color-mix(in srgb, #000 26%, transparent); color: var(--text-primary); }
 .omp-session-panel > header { flex: 0 0 auto; }
 .omp-session-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 13px; border-bottom: 1px solid var(--border-subtle); background: color-mix(in srgb, var(--surface-1) 94%, var(--accent) 6%); }
 .omp-session-panel-heading { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
@@ -1314,7 +1314,7 @@
 .omp-session-panel-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
 .omp-session-icon-action { display: inline-flex; align-items: center; justify-content: center; width: 32px; min-height: 32px !important; padding: 0 !important; border-color: transparent !important; background: transparent !important; color: var(--text-secondary) !important; }
 .omp-session-icon-action:hover, .omp-session-icon-action:focus-visible { border-color: var(--border-subtle) !important; background: var(--surface-2) !important; color: var(--text-primary) !important; }
-.omp-session-panel-body { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; gap: 10px; overflow: auto; padding: 12px 14px 20px; }
+.omp-session-panel-body { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; gap: 10px; overflow: hidden; padding: 12px 14px 20px; }
 .omp-session-panel button { flex: 0 0 auto; min-height: 27px; padding: 4px 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text-primary); cursor: pointer; font-size: var(--text-xs); }
 .omp-session-panel button:disabled { opacity: .5; cursor: not-allowed; }
 .omp-session-panel .omp-session-clear-context { border-color: color-mix(in srgb, var(--danger, #d54b4b) 48%, var(--border-subtle)); color: var(--danger, #d54b4b); }
@@ -1336,6 +1336,16 @@
 .omp-session-context-meter progress { width: 100%; height: 5px; accent-color: var(--accent); }
 .omp-session-refresh-error { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--danger, #d54b4b) 35%, var(--border-subtle)); border-radius: var(--radius-sm); color: var(--danger, #d54b4b); font-size: var(--text-xs); }
 .omp-session-refresh-error > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.omp-session-main-layout { display: grid; min-height: 0; flex: 1 1 auto; grid-template-columns: 176px minmax(0, 1fr); gap: 12px; }
+.omp-session-section-nav { display: flex; min-width: 0; flex-direction: column; gap: 3px; padding: 4px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: color-mix(in srgb, var(--surface-2) 58%, var(--surface-1)); }
+.omp-session-section-nav-title { padding: 6px 8px 5px; color: var(--text-muted); font-size: var(--text-2xs); font-weight: var(--font-weight-medium); letter-spacing: .04em; text-transform: uppercase; }
+.omp-session-section-nav button { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 7px; min-height: 34px; padding: 7px 8px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); text-align: left; }
+.omp-session-section-nav button:hover, .omp-session-section-nav button:focus-visible { border-color: var(--border-subtle); background: var(--surface-2); color: var(--text-primary); }
+.omp-session-section-nav button.is-active { border-color: color-mix(in srgb, var(--accent) 42%, var(--border-subtle)); background: color-mix(in srgb, var(--accent) 13%, var(--surface-2)); color: var(--text-primary); }
+.omp-session-section-nav button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); font-weight: var(--font-weight-medium); }
+.omp-session-section-nav button > small { flex: 0 0 auto; color: var(--text-muted); font-size: var(--text-2xs); }
+.omp-session-section-content { min-width: 0; min-height: 0; overflow: auto; padding-right: 2px; scrollbar-gutter: stable; }
+.omp-session-section-content > .omp-session-section[hidden] { display: none; }
 .omp-session-summary { display: flex; align-items: center; gap: 8px; padding: 7px; border-radius: var(--radius-sm); background: var(--surface-2); }
 .omp-session-summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-semibold); }
 .omp-session-summary > small:last-child { margin-left: auto; }
@@ -1377,6 +1387,12 @@
 @media (max-width: 680px) {
   .omp-session-panel { top: 8px; right: 8px; bottom: 8px; width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
   .omp-session-metrics { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .omp-session-main-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .omp-session-section-nav { flex-direction: row; align-items: center; overflow-x: auto; padding: 4px; }
+  .omp-session-section-nav-title { flex: 0 0 auto; padding-inline: 6px; }
+  .omp-session-section-nav button { flex: 0 0 auto; min-width: max-content; }
 }
 .omp-native-command-menu { position: absolute; z-index: 50; left: 0; bottom: calc(100% + 8px); display: flex; flex-direction: column; gap: 2px; width: min(340px, 70vw); max-height: min(420px, 60vh); overflow: auto; padding: 5px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-1); box-shadow: var(--shadow-lg, 0 18px 48px #0005); }
 .omp-native-command-menu button { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; }

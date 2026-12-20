@@ -2340,6 +2340,7 @@ sklm: {
       noNativeCommands: "OMP 尚未提供可用命令。",
       sessionControls: "OMP 会话控制",
       sessionOverview: "会话概览",
+      sessionSections: "会话区块",
       refreshAll: "刷新全部",
       closeSessionControls: "关闭 OMP 会话控制",
       lastSynced: "更新于 {{time}}",
