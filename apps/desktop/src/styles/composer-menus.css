@@ -1302,6 +1302,8 @@
 .omp-native-controls { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
 .omp-native-controls .icon-btn.is-active { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .omp-dictation-preview { max-width: min(240px, 24vw); overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.omp-dictation-level { width: 24px; height: 6px; accent-color: var(--accent); }
+.omp-native-loop-status { display: inline-flex; align-items: center; gap: 4px; max-width: min(220px, 24vw); overflow: hidden; color: var(--text-muted); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 .omp-native-command-picker { position: relative; }
 .omp-session-backdrop { position: fixed; z-index: 89; inset: 0; width: 100%; height: 100%; padding: 0; border: 0 !important; border-radius: 0 !important; background: transparent !important; cursor: default !important; }
 .omp-session-panel { position: fixed; z-index: 90; top: clamp(64px, 10vh, 112px); right: 16px; display: flex; height: fit-content; max-height: calc(100vh - 128px); flex-direction: column; width: min(620px, calc(100vw - 32px)); overflow: hidden; padding: 0; border: 1px solid color-mix(in srgb, var(--border-subtle) 86%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--surface-1) 97%, var(--accent) 3%); box-shadow: 0 28px 90px color-mix(in srgb, #000 50%, transparent), 0 4px 18px color-mix(in srgb, #000 26%, transparent); color: var(--text-primary); }
@@ -1335,6 +1337,8 @@
 .omp-session-metrics strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
 .omp-session-context-meter { display: flex; flex-direction: column; gap: 5px; color: var(--text-muted); font-size: var(--text-2xs); }
 .omp-session-context-meter progress { width: 100%; height: 5px; accent-color: var(--accent); }
+.omp-session-loop-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-muted); font-size: var(--text-2xs); }
+.omp-session-loop-status strong { color: var(--text-primary); font-weight: 600; }
 .omp-session-refresh-error { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--danger, #d54b4b) 35%, var(--border-subtle)); border-radius: var(--radius-sm); color: var(--danger, #d54b4b); font-size: var(--text-xs); }
 .omp-session-refresh-error > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .omp-session-mode-tabs { display: flex; gap: 3px; padding: 2px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-2); }
@@ -1408,6 +1412,7 @@
 .omp-session-queue-item > span { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; color: var(--text-primary); font-size: var(--text-xs); }
 .omp-session-queue-item button { font-size: var(--text-2xs); }
 .omp-session-bash-output { max-height: 160px; overflow: auto; margin: 0; padding: 7px; border-radius: var(--radius-xs); background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-2xs); }
+.omp-session-bash-artifact { align-self: flex-start; color: var(--accent); font-size: var(--text-xs); }
 .omp-session-tree ol { position: relative; display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 3px 0 3px 14px; list-style: none; }
 .omp-session-tree ol::before { position: absolute; top: 6px; bottom: 6px; left: 5px; width: 1px; background: var(--border-subtle); content: ""; }
 .omp-session-tree-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
