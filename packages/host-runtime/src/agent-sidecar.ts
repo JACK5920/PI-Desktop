@@ -60,6 +60,7 @@ const HOST_PROXY_ALLOWED = new Set([
   "tools.fileBatchAbandon",
   "tools.fileBatchClose",
   "tools.abort",
+  "tools.skipPending",
   "tools.list",
   "session.get",
   "session.appendMessage",

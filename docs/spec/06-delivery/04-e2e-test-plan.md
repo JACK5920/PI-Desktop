@@ -72,6 +72,23 @@
 - **Milestone:** Maintenance. **Status:** Automated renderer interaction test.
 
 
+## E2E-TOOLS-bash-stderr-tail-after-capture-limit
+
+- **Preconditions:** Isolated workspace and scratch directory; no user data.
+- **Steps:** Run a failing foreground Bash command that writes more than 512 KB
+  to stderr before a final `FINAL_ERROR`, and more than 512 KB to stdout after a
+  `START` prefix. Repeat with a long single stderr line and with trailing blank
+  lines after the final diagnostic.
+- **Expected:** Stdout retains its head; stderr preview and partial spill retain
+  the actual final diagnostic after the capture ceiling. The marker identifies
+  which end was omitted and labels only bounded spills as partial. UTF-8 output
+  remains valid and each stream respects its own capture and result limits.
+- **Automated coverage:** `tools::bash_capture::tests` and
+  `tools::bash_stderr_keeps_the_actual_tail_after_capture_limit`.
+- **Specs:** `03-runtime/16-tool-result-limits.md`.
+- **Milestone:** Maintenance. **Status:** Host regression test.
+
+
 ## E2E-PROJECT-case-alias-upgrade-and-delete
 
 - Entry: `python scripts/e2e-project-path-case.py <candidate-host>` on native
@@ -127,6 +144,41 @@
   Structured siblings still run once and normal continuation completes.
 - **Coverage:** `text-tool-call.test.ts` and
   `malformed-tool-recovery.test.ts`.
+
+### E2E-RUNTIME-shared-sidecar-oom-copy
+
+- **Preconditions:** Isolated sidecar supervisor and two active synthetic
+  sessions; no real provider credentials or user history.
+- **Steps:** Simulate V8 heap exhaustion in the shared sidecar while both
+  sessions have active turns and one has a pending tool approval. Inspect each
+  settled turn's localized error and the next sidecar-ready state.
+- **Expected:** Every affected turn is described as interrupted by the shared
+  runtime, not blamed on an individual conversation. The sidecar restarts
+  automatically, no tool execution is replayed, and the copy tells the user to
+  check what already ran before retrying.
+- **Coverage:** `user-facing-copy.test.mjs` verifies English and Chinese copy;
+  sidecar supervisor tests verify process-wide settlement and no replay.
+- **Specs:** `03-runtime/07-process-model.md`,
+  `03-runtime/08-error-codes.md`.
+
+### E2E-RUNTIME-cooperative-steering-pending-tool
+
+- **Preconditions:** Isolated Host/runtime session with permission mode `ask`,
+  a pending `Write` approval, and no real workspace data.
+- **Steps:** Start a `Write` carrying a unique admission id; while the Host is
+  waiting for approval, submit follow-up input and issue `tools.skipPending`.
+  Then try a late approval response and inspect the transcript/status.
+- **Expected:** The pending approval is removed, the tool returns
+  `TOOL_SKIPPED`, no file is created, and late approval fails as not found. The
+  UI labels the row as skipped for follow-up rather than as a failed tool; the
+  live status names the pending tool or next model request. A tool whose Host
+  dispatch claim already won the race is not cancelled by this mechanism.
+- **Coverage:** `rpc::tests::tools_skip_pending_cancels_permission_wait_before_write_dispatch`,
+  `steering-admission.test.ts`, runtime status test, and
+  `tool-run-head.test.mjs`.
+- **Specs:** `03-runtime/02-agent-runtime.md`,
+  `03-runtime/03-tools-and-permissions.md`,
+  `03-runtime/06-host-rpc-protocol.md`, `03-runtime/08-error-codes.md`.
 
 ### E2E-RUNTIME-background-bash-jobs
 

@@ -6,9 +6,11 @@ import { disclosureKey, useAutomaticDisclosure } from "./disclosure";
 import { useMessageRevealRequest } from "./shared";
 
 /** A transient six-line preview; message content and copy/edit sources stay untouched. */
-export function CollapsibleUserText({ messageId, dir, children }: {
+export function CollapsibleUserText({ messageId, dir, preview, children }: {
   messageId: string;
   dir?: "ltr" | "rtl" | "auto";
+  /** A known-bounded first render avoids mounting a full long message to measure it. */
+  preview?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -21,8 +23,13 @@ export function CollapsibleUserText({ messageId, dir, children }: {
   const { open, toggle, titleRef } = useAutomaticDisclosure(
     false, request, disclosureKey("user-text", messageId),
   );
+  const bounded = preview !== undefined;
+  const canToggle = bounded || overflowing;
 
   useLayoutEffect(() => {
+    // A bounded preview is already known to be partial; measuring its full
+    // source would defeat the mount-time performance improvement.
+    if (bounded) return;
     const text = textRef.current;
     const limit = limitRef.current;
     if (!text || !limit) return;
@@ -36,10 +43,10 @@ export function CollapsibleUserText({ messageId, dir, children }: {
     observer.observe(text);
     observer.observe(limit);
     return () => observer.disconnect();
-  }, []);
+  }, [bounded]);
 
   return (
-    <div className="user-text-disclosure" data-collapsed={overflowing && !open ? "true" : undefined}>
+    <div className="user-text-disclosure" data-collapsed={canToggle && !open ? "true" : undefined}>
       <div className="user-text-preview" ref={previewRef}>
         <div className="user-text-preview-limit" ref={limitRef} aria-hidden="true" />
         <div
@@ -49,13 +56,13 @@ export function CollapsibleUserText({ messageId, dir, children }: {
           dir={dir}
           onFocusCapture={(event) => {
             const preview = previewRef.current;
-            if (preview && overflowing && !open && event.target.getBoundingClientRect().bottom > preview.getBoundingClientRect().bottom) toggle();
+            if (preview && canToggle && !open && event.target.getBoundingClientRect().bottom > preview.getBoundingClientRect().bottom) toggle();
           }}
         >
-          {children}
+          {bounded && !open ? preview : children}
         </div>
       </div>
-      {overflowing ? (
+      {canToggle ? (
         <Button type="button" variant="ghost" size="sm" className="user-text-toggle" ref={titleRef}
           aria-expanded={open} aria-controls={contentId} onClick={toggle}>
           {t(open ? "chat.subagentTaskCollapse" : "chat.subagentTaskExpand")}

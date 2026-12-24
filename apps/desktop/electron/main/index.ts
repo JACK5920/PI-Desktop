@@ -19,6 +19,7 @@ import {
   testNetworkProxy,
 } from "./network-proxy";
 import { installInsecureEndpointNotice } from "./network-notice";
+import { sendToLiveRenderer } from "./renderer-send";
 import {
   APP_VERSION,
   IPC,
@@ -494,23 +495,9 @@ function sendToRenderer(
     });
   }
   if (!IPC_WHITELIST.has(channel)) return;
-  const window = mainState.mainWindow;
-  if (
-    !window ||
-    window.isDestroyed() ||
-    window.webContents.isDestroyed()
-  ) {
-    return;
-  }
-  try {
-    window.webContents.send(channel, payload);
-  } catch {
-    // The renderer's main frame can be disposed — the window closed while the
-    // app keeps running (macOS dock, resident tray) or a teardown race where
-    // webContents.isDestroyed() has not flipped yet — before the send reaches
-    // it. Notifying a gone frame is routine teardown, never an error:
-    // supervision must keep running with no window attached.
-  }
+  // Avoid touching a crashed or disposed main frame: Electron may log an
+  // internal WebFrameMain error to stderr even when send is wrapped in catch.
+  sendToLiveRenderer(mainState.mainWindow, channel, payload);
 
 }
 

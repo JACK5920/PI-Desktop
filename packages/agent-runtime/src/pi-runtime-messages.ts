@@ -2,6 +2,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { hostedSearchReplayProjection } from "@earendil-works/pi-ai/utils/hosted-search";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { adaptImagesForModel, omitOversizedImages, omitProviderOversizedImages } from "./image-admission.js";
+import { omitUnpairedHostedSearch } from "./hosted-search-pairing.js";
 
 export type CompactionSummaryMessage = {
   role: "compactionSummary";
@@ -166,12 +167,13 @@ function convertMessages(messages: AgentMessage[]): Message[] {
  * deterministic last-view pixel guard for callers that cannot run a worker.
  */
 export function convertToLlm(messages: AgentMessage[]): Message[] {
-  return omitOversizedImages(convertMessages(messages));
+  return omitOversizedImages(omitUnpairedHostedSearch(convertMessages(messages)));
 }
 
 /** Final model-request projection with non-destructive, worker-based resizing. */
 export async function convertToLlmForProvider(messages: AgentMessage[]): Promise<Message[]> {
-  const adapted = await adaptImagesForModel(convertMessages(messages));
+  const paired = omitUnpairedHostedSearch(convertMessages(messages));
+  const adapted = await adaptImagesForModel(paired);
   // A worker failure must not allow a provider-rejected extreme-dimension
   // block to poison this and every future replay of the session.
   return omitProviderOversizedImages(omitOversizedImages(adapted));

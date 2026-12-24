@@ -721,6 +721,7 @@ Additive `worktree.*` methods; no protocol version bump. Failures use code
 - `tools.list`
 - `tools.execute`
 - `tools.abort`
+- `tools.skipPending`
 - `tools.output` notifications for ordered `stdout`/`stderr` chunks
 
 `tools.abort` accepts `sessionId`, `toolCallId`, and the optional `toolName`.
@@ -728,6 +729,15 @@ Current runtimes include the name so Host cancellation is scoped to the exact
 tool while permission and admission are pending. Older callers may omit it;
 that form retains the legacy Bash cancellation behavior and can still stop an
 active typed cancellation by session and call id.
+
+`tools.skipPending` accepts `{ sessionId, toolCallId, admissionId }` and returns
+`{ ok: true, found }`. `admissionId` is a per-invocation UUID included on the
+matching `tools.execute` request. Host-core accepts the skip only until it
+atomically claims that invocation for dispatch; an already-started tool is not
+cancelled by this method. A skip that arrives just before `tools.execute` is
+registered is held briefly under the full session/call/admission identity and
+consumed by that one request. This supports cooperative follow-up input without
+confusing a reused tool-call id with an older invocation.
 
 ### Background tasks
 - `backgroundTasks.list`
@@ -989,6 +999,8 @@ type ToolsExecuteParams = {
   sessionId: string
   turnId?: string
   toolCallId: string
+  /** Per-invocation identity for cooperative steering; omitted by other callers. */
+  admissionId?: string
   toolName: string
   args: unknown
   /** Diagnostic/request context only; never used for authorization. */

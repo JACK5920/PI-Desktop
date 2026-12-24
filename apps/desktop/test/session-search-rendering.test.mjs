@@ -129,3 +129,16 @@ test("session result rendering keeps literal snippets safe and selectable in eve
     await server.close();
   }
 });
+
+test("closed global search does not mount result subscriptions and cancels stale navigation", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(
+    new URL("../src/components/SearchDialog.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /return open \? <OpenSearchDialog onClose=\{onClose\} \/> : null;/);
+  assert.match(source, /function OpenSearchDialog\(/);
+  assert.match(source, /const search = useSessionSearch\(true, query\);/);
+  assert.match(source, /return \(\) => \{ selectionRequest\.current \+= 1; \};/);
+  assert.match(source, /if \(request !== selectionRequest\.current\) return;/);
+});

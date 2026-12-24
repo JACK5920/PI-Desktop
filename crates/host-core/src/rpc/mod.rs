@@ -9,6 +9,7 @@ mod scheduled_rpc;
 mod scheduled_settings;
 mod scheduled_tools;
 mod todos;
+pub(crate) mod tool_control;
 mod window_corner_rpc;
 mod worktree_rpc;
 
@@ -4610,6 +4611,16 @@ async fn handle_request(
                     .ok_or_else(|| rpc_err(1007, "session not found", "SESSION_NOT_FOUND"))?
             };
 
+            // Steering has a separate pre-dispatch admission token. It can
+            // invalidate a call waiting for permission or execution capacity,
+            // but cannot cancel work after the atomic claim below.
+            let mut admission_key = tool_control::key(&params, &p);
+            let mut skipped = state
+                .lock()
+                .await
+                .tool_admissions
+                .register(&mut admission_key);
+
             // Register before permission evaluation so tools.abort can cancel
             // an approval wait even when the tool does not own a process.
             // Bash and image generation retain their existing process registry;
@@ -4648,6 +4659,9 @@ async fn handle_request(
             };
 
             let outcome: Result<Value, JsonRpcError> = async {
+                if tool_cancellation_requested(&skipped) {
+                    return Ok(tool_control::skipped(&p, call_started));
+                }
                 let (
                     auto_decision,
                     workspace_path,
@@ -4846,6 +4860,10 @@ async fn handle_request(
                     }
                 } else if let Some(rx) = pending_rx {
                     tokio::select! {
+                        _ = wait_for_tool_cancellation(&mut skipped) => {
+                            let _ = cancel_pending_permission(&state, &p).await;
+                            return Ok(tool_control::skipped(&p, call_started));
+                        },
                         outcome = rx => match outcome {
                             Ok(d) => d,
                             _ => PermissionDecision::Deny,
@@ -4995,6 +5013,10 @@ async fn handle_request(
                             tool_budget.acquire(&p.session_id, &p.tool_name).await
                         }
                     } => result,
+                    _ = wait_for_tool_cancellation(&mut skipped) => {
+                        let _ = cancel_pending_permission(&state, &p).await;
+                        return Ok(tool_control::skipped(&p, call_started));
+                    }
                     _ = wait_for_tool_cancellation(&mut admission_cancellation) => {
                         return serde_json::to_value(tool_aborted_result(&p, call_started))
                             .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"));
@@ -5101,6 +5123,13 @@ async fn handle_request(
                     }
                     return serde_json::to_value(tool_aborted_result(&p, call_started))
                         .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"));
+                }
+                let invalidated = !state.lock().await.tool_admissions.claim(&admission_key);
+                if invalidated {
+                    if let Some(pending) = pending_review {
+                        review::discard_change(pending);
+                    }
+                    return Ok(tool_control::skipped(&p, call_started));
                 }
                 let mut bash_options = None;
                 if p.tool_name == "Bash" && remote_workspace.is_none() {
@@ -5336,6 +5365,7 @@ async fn handle_request(
             .await;
             clear_bash_cancellation(&state, &p).await;
             clear_tool_cancellation(&state, &p).await;
+            state.lock().await.tool_admissions.finish(admission_key);
             outcome
         }
 
@@ -5384,6 +5414,7 @@ async fn handle_request(
                 "aborted": found || queued
             }))
         }
+        "tools.skipPending" => tool_control::skip(state, params).await,
 
         "permissions.evaluate" => {
             let session_id = params
@@ -9895,6 +9926,114 @@ mod tests {
         .unwrap_err();
         assert_eq!(late_resolution.data.unwrap()["errorCode"], "NOT_FOUND");
         assert_bash_registry_empty(&state).await;
+    }
+
+    #[tokio::test]
+    async fn tools_skip_pending_cancels_permission_wait_before_write_dispatch() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let project = data_dir.path().join("project");
+        fs::create_dir_all(&project).unwrap();
+        let destination = project.join("must-not-exist.txt");
+        let destination_for_tool = destination.to_string_lossy().into_owned();
+        let mut app_state = AppState::open(data_dir.path()).unwrap();
+        app_state.handshook = true;
+        let session = sessions::create_session(
+            &app_state.db,
+            Some("Skip pending Write".into()),
+            Some("agent".into()),
+            None,
+            None,
+            Some(project.to_string_lossy().into_owned()),
+        )
+        .unwrap();
+        sessions::configure_session_with_thinking(
+            &app_state.db,
+            &session.id,
+            "agent",
+            None,
+            None,
+            None,
+            Some("ask"),
+        )
+        .unwrap();
+        let state = Arc::new(Mutex::new(app_state));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let session_id = session.id.clone();
+        let admission_id = uuid::Uuid::new_v4().to_string();
+        let pending_state = state.clone();
+        let pending_admission = admission_id.clone();
+        let pending_task = tokio::spawn(async move {
+            handle_request(
+                pending_state,
+                "tools.execute",
+                json!({
+                    "sessionId": session_id,
+                    "toolCallId": "write-skip-pending-approval",
+                    "admissionId": pending_admission,
+                    "toolName": "Write",
+                    "args": {
+                        "path": destination_for_tool,
+                        "content": "must not be written"
+                    },
+                    "mode": "agent"
+                }),
+                tx,
+            )
+            .await
+        });
+        let permission: Value = serde_json::from_str(
+            &tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+                .await
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(permission["method"], "permissions.request");
+
+        let skipped = handle_request(
+            state.clone(),
+            "tools.skipPending",
+            json!({
+                "sessionId": session.id,
+                "toolCallId": "write-skip-pending-approval",
+                "admissionId": admission_id
+            }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(skipped["found"], true);
+        let result = tokio::time::timeout(std::time::Duration::from_secs(2), pending_task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(result["ok"], false, "{result}");
+        assert_eq!(result["errorCode"], "TOOL_SKIPPED", "{result}");
+        assert!(!destination.exists());
+        let pending = handle_request(
+            state.clone(),
+            "permissions.pending",
+            json!({ "sessionId": session.id }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert!(pending["requests"].as_array().unwrap().is_empty());
+        assert_bash_registry_empty(&state).await;
+
+        let late_resolution = handle_request(
+            state,
+            "permissions.resolve",
+            json!({
+                "requestId": permission["params"]["requestId"],
+                "decision": "allow-once"
+            }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(late_resolution.data.unwrap()["errorCode"], "NOT_FOUND");
     }
 
     #[tokio::test]

@@ -31,8 +31,8 @@ Bash 输出通过了两个独立的上限。 **捕获**层限制了什么
 | 阅读窗口 | 默认 2000 行（最大 4000），`offset`/`limit`；始终报告 `totalLines` | 分页；仅在本窗口被切断时 `truncated` |
 | Grep 匹配 (`headLimit`) | 默认200 | 以 `truncated: true` 停止 |
 | 全局条目 (`limit`) | 默认 100 个，最大 1000 个 | 以 `truncated: true` 停止 |
-| Bash 捕获保留 (`CAPTURE_MAX_BYTES` / `CAPTURE_MAX_LINES`) | 512 KB，200000 行 | 停止保留；报告遗漏的字节和行 |
-| 溢出的完整输出（`SPILL_MAX_BYTES`） | 512 KB | 停止保留；标记仍然命名该文件 |
+| Bash 捕获保留 (`CAPTURE_MAX_BYTES` / `CAPTURE_MAX_LINES`) | 512 KB，200000 行 | stdout 保留头部、stderr 保留尾部；报告遗漏的字节和行 |
+| 溢出的 Bash 输出（`SPILL_MAX_BYTES`） | 512 KB | 保存已捕获内容，并标明文件是完整还是部分输出 |
 | Bash 输出流 | 每个流序列 | 保留 stdout/stderr 分离 |
 | Bash 超时 | 默认 60 秒；1–21,600 秒覆盖 | 杀死进程树+错误 |
 | `Edit.ops` 负载 | 256 KB，200 个操作 | `INVALID_ARGUMENT`；更多 Edit 上限见 [18](/zh-CN/spec/03-runtime/18-line-anchored-edit-contract) §12 |
@@ -63,9 +63,10 @@ Goal/`Read` 管道，其输出不受限制。
 [truncated: no complete line fits the 96KB limit; kept 98304 bytes of a single 4200000-byte line. Full output saved to <path> — Grep it, or Read it with offset/limit.]
 ```
 
-标记总是标明哪一端幸存下来，有多少被排除在总数之外，
-适用的限制，以及从哪里获得其余的。出现溢出语句
-仅当实际编写完整副本时。
+标记总是说明保留了哪一端、结果上限以及保存内容的位置。先从流文本中
+选出预览，再附加标记。截取尾部时跳过末尾空行，确保最终诊断仍然可见。
+如果捕获层已丢弃数据，标记会说明省略字节数、截取端和受影响行数；即便
+只切掉某一行中的一个字节，也会把该行计入。
 
 Read/Glob/Grep 不在其有效负载中嵌入标记：窗口元数据
 （`offset`、`lineCount`、`totalLines`、`truncated`）加上 `notice` 字符串携带与
@@ -83,6 +84,12 @@ Read/Glob/Grep 不在其有效负载中嵌入标记：窗口元数据
 并在标记中命名。重用每个会话的临时生命周期
 (`scratch::remove_session_dir` / `sweep`)，因此溢出会随着会话而消失，并且
 过时的内容在启动时就会被清除——没有单独的保留策略。
+
+溢出文件仅含解码后的输出，不含截断标记。只有完整副本才标为
+`Full output saved`；受捕获上限约束的头部或尾部副本标为
+`Partial output saved`。stderr 会在同一 512 KB / 200000 行上限内滚动
+保留尾部，因此即便输出超过捕获上限，预览和文件里仍有实际最终诊断；
+stdout 仍保留头部。
 
 该目录是在第一次溢出时创建的，而不是在会话启动时创建的，因此会话
 保持在预算之内，什么都没有留下。一次失败的泄漏只需要付出暗示，
@@ -180,7 +187,7 @@ type GlobResult = { matches: string[]; count: number; truncated: boolean; notice
 ## 7. 验收标准
 
 - [x] 超大 Bash 输出用标记截断并溢出更完整的副本
-- [x] Bash stderr 在截断时保留其最后几行
+- [x] Bash stderr 超过捕获上限后仍保留最终诊断
 - [x] Grep 在 `headLimit` 和 `truncated: true` 处停止
 - [x] Grep 和 Read 在 16,384 个字符处剪辑行，且被剪辑的行被排除在 `Edit` 来源集之外
 - [x] Read 对多兆字节文件进行分页而不是拒绝它，报告下一个偏移量，并在填满请求窗口时不设 `truncated`

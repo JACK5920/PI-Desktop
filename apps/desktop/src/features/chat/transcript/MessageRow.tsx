@@ -41,6 +41,7 @@ import {
   useTranscriptMenu,
 } from "./TranscriptMenu";
 import { getExtraMessageAttachments } from "./extra-attachments";
+import { splitChatText } from "../../../lib/chat-links";
 import {
   annotationsForAssistantMessage,
   annotationsForSourceMessage,
@@ -62,6 +63,13 @@ import { CollapsibleUserText } from "./CollapsibleUserText";
 const EMPTY_RESPONSE_ANNOTATIONS: readonly ParsedResponseAnnotation[] = [];
 const EMPTY_SOURCE_RESPONSE_ANNOTATIONS: readonly IndexedSourceResponseAnnotation[] = [];
 const EMPTY_PENDING_RESPONSE_ANNOTATIONS: readonly ResponseAnnotation[] = [];
+const USER_PREVIEW_LIMIT = 1024;
+
+function safeUserPreviewEnd(text: string, requestedLimit = USER_PREVIEW_LIMIT): number {
+  const limit = Math.min(text.length, requestedLimit);
+  return limit > 0 && /[\uD800-\uDBFF]/.test(text[limit - 1]) &&
+    /[\uDC00-\uDFFF]/.test(text[limit]) ? limit - 1 : limit;
+}
 
 function SkillInvocationText({ message }: { message: UiMessage }) {
   const command = message.command ?? "";
@@ -225,6 +233,127 @@ export const MessageRow = memo(function MessageRow({
         inline
       />
     );
+  // For long plain user messages, mount only a bounded prefix while folded.
+  // Keep complete file/URL targets interactive and preserve absolute source
+  // offsets; never parse a clipped token as a different destination. Inline
+  // OMP blocks and command chips keep their specialized rendering path.
+  const inlineContentTextLength = message.inlineContent?.reduce(
+    (total, part) => total + (part.type === "text" ? part.text.length : 0),
+    0,
+  ) ?? 0;
+  const inlineContentImageCount = message.inlineContent?.filter((part) => part.type === "image").length ?? 0;
+  const hasBoundedUserPreview = isUser && !message.command && (
+    message.inlineContent?.length
+      ? inlineContentTextLength > USER_PREVIEW_LIMIT || inlineContentImageCount > 4
+      : directoryPrompt.text.length > USER_PREVIEW_LIMIT
+  );
+  const renderBoundedUserPreview = (): ReactNode => {
+    if (message.inlineContent?.length) {
+      let remaining = USER_PREVIEW_LIMIT;
+      let sourceOffset = 0;
+      let imageCount = 0;
+      const parts: ReactNode[] = [];
+      for (let index = 0; index < message.inlineContent.length; index += 1) {
+        const part = message.inlineContent[index];
+        if (part.type === "image") {
+          imageCount += 1;
+          if (imageCount <= 4) {
+            parts.push(
+              <span className="omp-inline-image-block" key={`preview-omp-image-${index}`}>
+                <img src={part.dataUrl} alt={t("chat.ompInlineImageAlt", { index: index + 1 })} loading="lazy" />
+              </span>,
+            );
+          }
+          continue;
+        }
+        if (remaining <= 0) break;
+        const take = safeUserPreviewEnd(part.text, remaining);
+        if (take === part.text.length) {
+          parts.push(
+            <LinkifiedText
+              key={`preview-omp-text-${index}`}
+              text={part.text}
+              attachments={message.attachments}
+              sourceOffset={sourceOffset}
+            />,
+          );
+        } else {
+          let offset = 0;
+          let safeEnd = 0;
+          for (const segment of splitChatText(part.text, workspaceRoot)) {
+            offset += segment.text.length;
+            if (offset > take) break;
+            if (segment.kind === "target") safeEnd = offset;
+          }
+          if (safeEnd > 0) {
+            parts.push(
+              <LinkifiedText
+                key={`preview-omp-safe-${index}`}
+                text={part.text.slice(0, safeEnd)}
+                attachments={message.attachments}
+                sourceOffset={sourceOffset}
+              />,
+            );
+          }
+          if (take > safeEnd) {
+            parts.push(
+              <span
+                key={`preview-omp-tail-${index}`}
+                data-source-start={sourceOffset + safeEnd}
+                data-source-end={sourceOffset + take}
+              >
+                {part.text.slice(safeEnd, take)}
+              </span>,
+            );
+          }
+        }
+        sourceOffset += part.text.length;
+        remaining -= take;
+        if (take < part.text.length) break;
+      }
+      return <>{parts}</>;
+    }
+    const cutoff = safeUserPreviewEnd(directoryPrompt.text);
+    const parts: ReactNode[] = [];
+    for (let index = 0; index < userContentParts.length; index += 1) {
+      const part = userContentParts[index];
+      if (part.start >= cutoff) break;
+      if (part.kind === "attachment") {
+        if (part.end <= cutoff) parts.push(renderContentPart(part, index, "preview"));
+        continue;
+      }
+      if (part.end <= cutoff) {
+        parts.push(renderContentPart(part, index, "preview"));
+        continue;
+      }
+      const relativeCutoff = cutoff - part.start;
+      let offset = 0;
+      let safeEnd = part.start;
+      for (const segment of splitChatText(part.text, workspaceRoot)) {
+        offset += segment.text.length;
+        if (offset > relativeCutoff) break;
+        if (segment.kind === "target") safeEnd = part.start + offset;
+      }
+      if (safeEnd > part.start) {
+        parts.push(
+          <LinkifiedText
+            key={`preview-safe-${index}`}
+            text={directoryPrompt.text.slice(part.start, safeEnd)}
+            attachments={message.attachments}
+            sourceOffset={part.start}
+          />,
+        );
+      }
+      if (cutoff > safeEnd) {
+        parts.push(
+          <span key={`preview-tail-${index}`} data-source-start={safeEnd} data-source-end={cutoff}>
+            {directoryPrompt.text.slice(safeEnd, cutoff)}
+          </span>,
+        );
+      }
+    }
+    return <>{parts}</>;
+  };
   // An attachment the body does not already name inline continues the body
   // text instead of taking a line of its own above it.
   const attachmentChips = extraAttachments.length ? (
@@ -423,7 +552,10 @@ export const MessageRow = memo(function MessageRow({
                   </div>
                 ) : null}
                 {displayed ? (
-                  <CollapsibleUserText messageId={message.id}>
+                  <CollapsibleUserText
+                    messageId={message.id}
+                    preview={hasBoundedUserPreview ? <>{renderBoundedUserPreview()}{attachmentChips}</> : undefined}
+                  >
                     {editableUserMessage && message.command ? (
                       <>
                         {message.skillMentions?.length || message.agentMentions?.length ? (

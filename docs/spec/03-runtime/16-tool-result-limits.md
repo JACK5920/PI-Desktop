@@ -31,8 +31,8 @@ copy could never be fuller than the excerpt it exists to back.
 | Read window | 2000 lines default (max 4000), `offset`/`limit`; `totalLines` always reported | paginate; `truncated` only when this window was cut |
 | Grep matches (`headLimit`) | 200 default | stop with `truncated: true` |
 | Glob entries (`limit`) | 100 default, 1000 max | stop with `truncated: true` |
-| Bash capture retention (`CAPTURE_MAX_BYTES` / `CAPTURE_MAX_LINES`) | 512 KB, 200000 lines | stop retaining; report omitted bytes and lines |
-| spilled full output (`SPILL_MAX_BYTES`) | 512 KB | stop retaining; marker still names the file |
+| Bash capture retention (`CAPTURE_MAX_BYTES` / `CAPTURE_MAX_LINES`) | 512 KB, 200000 lines | keep stdout head and stderr tail; report omitted bytes and lines |
+| spilled Bash output (`SPILL_MAX_BYTES`) | 512 KB | save the captured stream and label partial copies |
 | Bash output stream | per-stream sequence | preserve stdout/stderr separation |
 | Bash timeout | 60s default; 1–21,600s override | kill process tree + error |
 | `Edit.ops` payload | 256 KB, 200 ops | `INVALID_ARGUMENT`; further Edit caps in [18](18-line-anchored-edit-contract.md) §12 |
@@ -64,9 +64,12 @@ prepended for a tail cut:
 [truncated: no complete line fits the 96KB limit; kept 98304 bytes of a single 4200000-byte line. Full output saved to <path> — Grep it, or Read it with offset/limit.]
 ```
 
-A marker always states which end survived, how much was kept out of the total,
-the limit that applied, and where to get the rest. The spill sentence appears
-only when a full copy was actually written.
+A marker always states which end survived, the result limit, and where to find
+saved output. Select the preview from stream text before adding the marker. For
+a tail cut, skip trailing blank lines so a final diagnostic remains visible. If
+capture dropped data, the marker states the omitted byte count, the end that was
+cut, and the affected-line count. A cut through one line counts that line even
+when only one byte was removed.
 
 Read/Glob/Grep do not embed a marker in their payload: the window metadata
 (`offset`, `lineCount`, `totalLines`, `truncated`) plus a `notice` string carry
@@ -86,6 +89,13 @@ is written to `<data_dir>/scratch/<session_id>/tool-output/<label>-<ms>-<seq>.lo
 and named in the marker. That reuses the per-session scratch lifecycle
 (`scratch::remove_session_dir` / `sweep`), so spills die with their session and
 stale ones are swept at startup — no separate retention policy.
+
+Spill files contain decoded output without the truncation marker. Only a
+complete copy is labeled `Full output saved`; a bounded prefix or suffix is
+`Partial output saved`. The stderr capture rolls within the same 512 KB /
+200000-line ceiling, so both its preview and spill retain the actual tail even
+when the command wrote more than the capture limit. Stdout continues to retain
+its head.
 
 The directory is created on first spill, not on session start, so sessions that
 stayed under budget leave nothing behind. A failed spill costs the hint only,
@@ -188,7 +198,7 @@ counts are the stable signals. The UI truncated chip follows `truncated`.
 ## 7. Acceptance criteria
 
 - [x] oversize Bash output truncates with marker and spills the fuller copy
-- [x] Bash stderr retains its final lines when truncated
+- [x] Bash stderr retains its final diagnostic beyond the capture limit
 - [x] Grep stops at `headLimit` with `truncated: true`
 - [x] Grep and Read clip lines at 16,384 chars, and a clipped line is excluded
   from the `Edit` provenance set
