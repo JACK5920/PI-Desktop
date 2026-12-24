@@ -1797,7 +1797,10 @@ Project drag/drop follows these patterns:
   before retrying. Requests remain single-flight even after their hold ends.
 - The first upward scroll **gesture** (wheel / trackpad / touch / scrollbar /
   keyboard) pauses auto-scroll and shows the "↓ Scroll to bottom" button;
-  queued stream or resize follow work must not reverse that movement
+  queued stream or resize follow work must not reverse that movement. An upward
+  wheel keeps its intent across rendered frames, not only a fixed time, so a
+  scroll event a busy main thread delivers late still pauses follow. Ctrl+wheel,
+  horizontal wheel and nested-scroller input carry no such intent
 - Programmatic follow scrolling and layout-driven clamps never release follow:
   a scroll event with no preceding user input (for example a scrollTop clamp
   when the composer collapses after send or an indicator row unmounts) is

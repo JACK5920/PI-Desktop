@@ -18639,6 +18639,13 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   ADR transcript-reading-ownership; D287, D302, D430
 - **Acceptance**: C (conversation & stream), E (tools & permissions), Quality
 - **Milestone**: M6+
+
+#### E2E-CHAT-delayed-upward-wheel
+
+- **Preconditions**: A conversation, or a subagent panel, longer than one viewport and following its newest row.
+- **Steps**: Stall the main thread for longer than 200 ms while one upward wheel notch is in flight. Then let the content grow, use the jump-to-latest control, and let a layout change move the bottom.
+- **Expected**: The wheel's movement is kept and the jump control appears; growth does not pull the reader back. Jumping to latest follows again, and a layout change without input never pauses follow.
+- **Status**: Automated. `pnpm test:e2e:transcript-delayed-wheel` drives the real hooks with trusted Chromium wheel input; `apps/desktop/test/upward-wheel-intent.test.mjs` covers direction, modifiers, expiry and cancellation.
 - **Status**: Partially automated. `pnpm test:e2e:transcript-disclosure` mounts
   the real transcript scroll hook and a real tool row in a real 600 CSS px
   Electron viewport and clicks the title with a real DOM click, asserting the

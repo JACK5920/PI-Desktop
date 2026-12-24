@@ -38,6 +38,7 @@ import {
   type ScrollInputType,
 } from "../../../../lib/transcript-scroll";
 import { readScrollInputContext, stopSmoothScroll } from "../../../../lib/scroll-input";
+import { useUpwardWheelIntent } from "../../../../hooks/use-upward-wheel-intent";
 import { useDisclosureAnchor } from "../../../../hooks/use-disclosure-anchor";
 import type { TranscriptSearchTarget } from "../../../../lib/transcript-reading";
 import { useTranscriptSearchFocus } from "../../../../hooks/use-transcript-search-focus";
@@ -97,6 +98,7 @@ export function useTranscriptScroll({
   // hide transition must restore this rather than the collapsed value.
   const lastLaidOutScrollTopRef = useRef(0);
   const lastScrollGestureAtRef = useRef(-Infinity);
+  const upwardWheel = useUpwardWheelIntent();
   const wasRunningRef = useRef(isRunning);
   const followFrameRef = useRef(0);
   const [showJump, setShowJump] = useState(false);
@@ -232,13 +234,14 @@ export function useTranscriptScroll({
   const markScrollGesture = useCallback(
     (event: Event) => {
       if (isHistoryLocked()) return;
-      if (event instanceof WheelEvent && (event.ctrlKey || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY))) return;
       const input = readScrollInputContext(
         event,
         scrollRef.current,
         contentRef.current,
       );
       if (!isScrollGestureInput(event.type as ScrollInputType, input)) return;
+      upwardWheel.note(event, scrollRef.current?.scrollTop ?? 0);
+      if (event instanceof WheelEvent && (event.ctrlKey || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY))) return;
       if (latestNavigation.isActive()) {
         latestNavigation.cancel(); leaveFollow(); rememberReadingPosition();
       }
@@ -252,7 +255,7 @@ export function useTranscriptScroll({
       // Real input takes the viewport back from a held disclosure position.
       releaseDisclosureAnchor();
     },
-    [cancelReadingPosition, isHistoryLocked, latestNavigation, leaveFollow, releaseDisclosureAnchor, rememberReadingPosition, retryHistoryPaging],
+    [cancelReadingPosition, isHistoryLocked, latestNavigation, leaveFollow, releaseDisclosureAnchor, rememberReadingPosition, retryHistoryPaging, upwardWheel],
   );
 
   useEffect(() => {
@@ -426,10 +429,11 @@ export function useTranscriptScroll({
     // minimap control arrived (D269). Only an offset this event did not produce
     // — a collapsed box, or a pinned scroller still about to be restored to the
     // bottom — is read as "not at the top".
+    const delayedWheelGesture = upwardWheel.consume(lastScrollTopRef.current, el.scrollTop);
     const gesturing = isRecentScrollGesture(
       performance.now(),
       lastScrollGestureAtRef.current,
-    );
+    ) || delayedWheelGesture;
     if (
       paneVisibleRef.current &&
       isHistoryRevealPosition(el, pinnedRef.current && !gesturing)
@@ -484,7 +488,7 @@ export function useTranscriptScroll({
       setShowJump(transition.showJump);
     }
     rememberReadingPosition();
-  }, [cancelFollowScroll, isHistoryLocked, latestNavigation, reachTop, readingPositionPendingRef, readingWindow, recordScrollPosition, rememberReadingPosition, restoreHistoryAnchor, scheduleFollowScroll, trackHistoryPosition]);
+  }, [cancelFollowScroll, isHistoryLocked, latestNavigation, reachTop, readingPositionPendingRef, readingWindow, recordScrollPosition, rememberReadingPosition, restoreHistoryAnchor, scheduleFollowScroll, trackHistoryPosition, upwardWheel]);
 
   // Send / retry / regenerate always re-pins follow mode so the new prompt and
   // its stream stay in view, even if the user had scrolled up through history.
@@ -496,6 +500,7 @@ export function useTranscriptScroll({
     wasRunningRef.current = isRunning;
     if (!turnStarted || !paneVisible || readingWindow) return;
     latestNavigation.cancel(true);
+    upwardWheel.clear();
     cancelHistoryPaging();
     cancelReadingPosition();
     releaseDisclosureAnchor();
@@ -517,6 +522,7 @@ export function useTranscriptScroll({
     rememberReadingPosition,
     scheduleFollowScroll,
     scrollToBottom,
+    upwardWheel,
   ]);
 
   // A completed turn the reader followed ends at its prompt, not its last line.
@@ -771,13 +777,14 @@ export function useTranscriptScroll({
     releaseDisclosureAnchor();
     pinnedRef.current = true;
     setShowJump(false);
+    upwardWheel.clear();
     // A hide/eviction must still retain the accepted follow intent.
     rememberReadingPosition();
     latestNavigation.start(() => {
       arrive?.();
       scrollToBottom();
     });
-  }, [cancelFollowScroll, cancelHistoryPaging, cancelReadingPosition, latestNavigation, releaseDisclosureAnchor, rememberReadingPosition, scrollToBottom]);
+  }, [cancelFollowScroll, cancelHistoryPaging, cancelReadingPosition, latestNavigation, releaseDisclosureAnchor, rememberReadingPosition, scrollToBottom, upwardWheel]);
 
   // D269: history progression follows the visible top boundary, not only a
   // native scroll event. A tail page can collapse to less than one viewport,
