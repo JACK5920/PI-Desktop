@@ -81,6 +81,10 @@ pub struct AppState {
     /// workspace calls.
     pub(crate) active_tool_cancellations:
         HashMap<(String, String, String), tokio::sync::watch::Sender<bool>>,
+    /// Parent steering may invalidate a tool call only until Host atomically
+    /// claims it for execution. Admission IDs prevent reused tool-call IDs
+    /// from crossing that boundary.
+    pub(crate) tool_admissions: crate::rpc::tool_control::Admissions,
     /// request_id -> (session_id, tool_call_id) for permission requests that
     /// are currently awaited by an RPC task. PermissionManager intentionally
     /// keeps its pending map private, so AppState tracks the ownership needed
@@ -179,6 +183,7 @@ impl AppState {
             tool_budget: ToolBudget::new(),
             active_bash_cancellations: HashMap::new(),
             active_tool_cancellations: HashMap::new(),
+            tool_admissions: Default::default(),
             pending_permissions: HashMap::new(),
             pending_bash_aborts: HashMap::new(),
             pending_tool_aborts: HashMap::new(),
@@ -432,6 +437,7 @@ impl AppState {
             let _ = sender.send(true);
         }
         self.active_tool_cancellations.clear();
+        self.tool_admissions.clear();
         self.pending_tool_aborts.clear();
         // Chat-started background tasks follow the application: signal every
         // running supervisor so its process tree is terminated and reaped.

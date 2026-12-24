@@ -671,6 +671,48 @@ describe("rebuildChainsFromTranscript", () => {
     expect(chain.readFiles).toEqual(["a.ts", "b.ts"]);
     expect(chain.readLineCount).toBe(3);
   });
+
+  it("keeps interleaved delegate history isolated and ordered per chain", () => {
+    const transcript: UiMessage[] = [
+      taskRow("call-a1", "delegate-a", "first A"),
+      taskRow("call-b1", "delegate-b", "first B"),
+      delegateTool(
+        "read-a1",
+        "Read",
+        { path: "a-first.ts" },
+        { content: [{ type: "text", text: "a" }] },
+        "call-a1",
+      ),
+      delegateTool(
+        "read-b1",
+        "Read",
+        { path: "b-only.ts" },
+        { content: [{ type: "text", text: "b" }] },
+        "call-b1",
+      ),
+      taskRow("call-a2", "delegate-a-2", "resume A", { resume: "delegate-a" }),
+      delegateTool(
+        "read-a2",
+        "Read",
+        { path: "a-second.ts" },
+        { content: [{ type: "text", text: "c" }] },
+        "call-a2",
+      ),
+    ];
+
+    const chains = rebuildChainsFromTranscript(transcript);
+    expect(chains).toHaveLength(2);
+    expect(chains.find((chain) => chain.delegateSessionId === "delegate-a")).toMatchObject({
+      toolCallIds: ["call-a1", "call-a2"],
+      readFiles: ["a-first.ts", "a-second.ts"],
+      readLineCount: 2,
+    });
+    expect(chains.find((chain) => chain.delegateSessionId === "delegate-b")).toMatchObject({
+      toolCallIds: ["call-b1"],
+      readFiles: ["b-only.ts"],
+      readLineCount: 1,
+    });
+  });
 });
 
 describe("read budget", () => {

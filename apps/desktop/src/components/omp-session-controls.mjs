@@ -1,6 +1,7 @@
 export function normalizeOmpSessionControlState(value) {
   const raw = value && typeof value === "object" ? value : {};
   const queues = raw.queuedMessages && typeof raw.queuedMessages === "object" ? raw.queuedMessages : {};
+  const loop = normalizeOmpLoopState(raw.loop);
   return {
     ...(typeof raw.isStreaming === "boolean" ? { isStreaming: raw.isStreaming } : {}),
     ...(typeof raw.isCompacting === "boolean" ? { isCompacting: raw.isCompacting } : {}),
@@ -44,10 +45,68 @@ export function normalizeOmpSessionControlState(value) {
     ...(Number.isSafeInteger(raw.queuedMessageCount) && raw.queuedMessageCount >= 0 ? { queuedMessageCount: raw.queuedMessageCount } : {}),
     ...(typeof raw.tokensPerSecond === "number" && Number.isFinite(raw.tokensPerSecond) && raw.tokensPerSecond >= 0 ? { tokensPerSecond: raw.tokensPerSecond } : {}),
     ...(typeof raw.isSettled === "boolean" ? { isSettled: raw.isSettled } : {}),
+    ...(loop !== undefined ? { loop } : {}),
     queuedMessages: {
       steering: Array.isArray(queues.steering) ? queues.steering.filter((message) => typeof message === "string") : [],
       followUp: Array.isArray(queues.followUp) ? queues.followUp.filter((message) => typeof message === "string") : [],
     },
+  };
+}
+
+/** Normalize only the public, non-secret loop state OMP exposes over RPC. */
+export function normalizeOmpLoopState(value) {
+  if (value === null) return null;
+  if (!value || typeof value !== "object" || !["waiting", "running", "paused"].includes(value.state)) return undefined;
+  const limit = value.limit && typeof value.limit === "object" ? value.limit : null;
+  let safeLimit;
+  if (limit?.kind === "iterations" && Number.isSafeInteger(limit.initial) && limit.initial > 0 && Number.isSafeInteger(limit.remaining) && limit.remaining >= 0) {
+    safeLimit = { kind: "iterations", initial: limit.initial, remaining: limit.remaining };
+  } else if (limit?.kind === "duration" && Number.isSafeInteger(limit.durationMs) && limit.durationMs > 0 && Number.isSafeInteger(limit.deadlineMs) && limit.deadlineMs >= 0) {
+    safeLimit = { kind: "duration", durationMs: limit.durationMs, deadlineMs: limit.deadlineMs };
+  }
+  return { state: value.state, ...(safeLimit ? { limit: safeLimit } : {}) };
+}
+
+/** The native spill resolver accepts only numeric session-owned OMP artifact IDs. */
+export function ompBashArtifactReference(value) {
+  const rawId = typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? String(value)
+    : typeof value === "string" ? value.trim() : "";
+  if (!/^\d{1,16}$/.test(rawId)) return null;
+  const id = Number(rawId);
+  return Number.isSafeInteger(id) && id >= 0 ? `local://${id}.log` : null;
+}
+
+/** Dictation level frames are capture-scoped and should never update a later recording. */
+export function normalizeOmpDictationLevel(frame, captureId) {
+  if (!frame || frame.type !== "dictation_levels" || typeof captureId !== "string" || frame.captureId !== captureId) return null;
+  const level = Number(frame.level);
+  return Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : null;
+}
+
+/** Only the capture started by this composer may update its dictation state. */
+export function normalizeOmpDictationState(frame, captureId) {
+  if (!frame || frame.type !== "dictation_state" || typeof captureId !== "string" || frame.captureId !== captureId) return null;
+  return ["starting", "recording", "transcribing"].includes(frame.state) ? frame.state : null;
+}
+
+export function normalizeOmpBashResult(value, fallback = value) {
+  const data = value && typeof value === "object" ? value : {};
+  let output;
+  if (typeof data.output === "string") output = data.output;
+  else {
+    try { output = JSON.stringify(fallback ?? {}, null, 2) ?? ""; }
+    catch { output = String(fallback ?? ""); }
+  }
+  const artifactRef = ompBashArtifactReference(data.artifactId);
+  const artifactElidedBytes = Number.isSafeInteger(data.artifactElidedBytes) && data.artifactElidedBytes > 0 ? data.artifactElidedBytes : null;
+  const outputElided = data.truncated === true || (Number.isSafeInteger(data.columnDroppedBytes) && data.columnDroppedBytes > 0) || artifactElidedBytes !== null;
+  return {
+    output,
+    artifactRef,
+    artifactElidedBytes: artifactRef ? artifactElidedBytes : null,
+    truncated: data.truncated === true,
+    artifactUnavailable: outputElided && !artifactRef,
   };
 }
 

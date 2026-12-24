@@ -8,6 +8,7 @@ import ts from "typescript";
 import { normalizeOmpTranscriptSnapshot, persistOmpForkTranscriptSnapshots } from "../src/lib/omp-transcript-sync.mjs";
 import { hasOmpTodoSnapshot, mergeOmpTodoMetadata } from "../src/components/omp-todo-edit.mjs";
 import { writeOmpProfileSettings } from "../electron/main/omp/profile-settings.mjs";
+import { resolveOmpLocalSpillFile } from "../electron/main/omp/local-spill-ref.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -881,16 +882,16 @@ test("native OMP exposes command catalog, BTW history and subagent snapshots in 
   } finally { await runtime.stopAll(); await rm(rootDir, { recursive: true, force: true }); }
 });
 
-test("native OMP 19.8.4 exposes desktop capability state, plan toggles, and local handoff without a model call", async (t) => {
+test("native OMP 19.8.14 exposes capability, loop, todo, Bash artifact, plan and handoff parity without a model call", async (t) => {
   const binary = process.env.PI_OMP_BINARY;
-  if (!binary) { t.skip("Set PI_OMP_BINARY to validate OMP 19.8.4 desktop capability parity."); return; }
+  if (!binary) { t.skip("Set PI_OMP_BINARY to validate OMP 19.8.14 desktop capability parity."); return; }
   const { stdout } = await new Promise((resolve, reject) => {
     import("node:child_process").then(({ execFile }) => execFile(binary, ["--version"], { windowsHide: true }, (error, out) => error ? reject(error) : resolve({ stdout: out })));
   });
-  assert.match(stdout, /\bomp\/19\.8\.4\b/, "this parity case is pinned to the managed OMP 19.8.4 binary");
+  assert.match(stdout, /\bomp\/19\.8\.14\b/, "this parity case is pinned to the isolated OMP 19.8.14 binary");
 
   const OmpRpcRuntime = await loadOmpRpcRuntime();
-  const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-1984-desktop-parity-"));
+  const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-19814-desktop-parity-"));
   const profileDir = join(rootDir, "runtime", "profile");
   const providerRequests = [];
   const apiServer = createServer((request, response) => {
@@ -914,7 +915,7 @@ test("native OMP 19.8.4 exposes desktop capability state, plan toggles, and loca
   await writeFile(join(profileDir, "pi-selected-model.json"), JSON.stringify({ provider: "pi_parity_test", modelId: "parity-model" }));
 
   const events = [];
-  const sessionId = "native-19-8-4-desktop-parity";
+  const sessionId = "native-19-8-14-desktop-parity";
   const runtime = new OmpRpcRuntime({ rootDir, manager: { getExecutablePath: async () => binary }, emit: (event) => events.push(event) });
   try {
     await runtime.attach({ sessionId, cwd: rootDir }, { includeMessages: false });
@@ -924,6 +925,28 @@ test("native OMP 19.8.4 exposes desktop capability state, plan toggles, and loca
       "extendedContextEnabled", "computerActive", "dictationAvailable", "advisorEnabled",
     ]) assert.equal(typeof state.data?.[field], "boolean", `native get_state must expose ${field}`);
     assert.ok(Array.isArray(state.data?.advisors), "native get_state must return the advisor overview list");
+    assert.ok(state.data?.loop === null || ["waiting", "running", "paused"].includes(state.data?.loop?.state), "get_state.loop must expose a valid native loop snapshot");
+
+    const phases = [{ name: "Parity", tasks: [{ content: "native todo command response", status: "pending" }] }];
+    const todos = await runtime.command(sessionId, "set_todos", { phases });
+    assert.equal(todos.success, true, "OMP must accept its native set_todos command");
+    assert.deepEqual(todos.data?.todoPhases, phases, "set_todos must return the saved native todo snapshot");
+    const stateAfterTodos = await runtime.command(sessionId, "get_state");
+    assert.deepEqual(stateAfterTodos.data?.todoPhases, phases, "get_state must expose the saved native todo snapshot");
+
+    const bash = await runtime.command(sessionId, "bash", { command: "node -e \"process.stdout.write('x'.repeat(2000000))\"" });
+    assert.equal(bash.success, true, "OMP direct RPC Bash must remain available without a provider call");
+    assert.ok(bash.data?.truncated === true || Number(bash.data?.columnDroppedBytes) > 0 || Number(bash.data?.artifactElidedBytes) > 0, `large RPC Bash output should expose inline elision metadata: ${JSON.stringify({ outputLength: typeof bash.data?.output === "string" ? bash.data.output.length : null, truncated: bash.data?.truncated, columnDroppedBytes: bash.data?.columnDroppedBytes, artifactId: bash.data?.artifactId, artifactElidedBytes: bash.data?.artifactElidedBytes })}`);
+    assert.match(String(bash.data?.artifactId ?? ""), /^\d+$/, "large RPC Bash output should include its native numeric artifactId");
+    assert.equal(typeof state.data?.sessionFile, "string", "get_state must expose the native session file for resolving its local spill");
+    const localSpill = await resolveOmpLocalSpillFile({
+      sessionFile: state.data.sessionFile,
+      nativeSessionId: state.data.sessionId,
+      ref: `local://${bash.data.artifactId}.log`,
+    });
+    assert.ok(localSpill, "the native Bash artifact must resolve inside the owning OMP session");
+    const savedBashOutput = await readFile(localSpill.absolutePath, "utf8");
+    assert.ok(savedBashOutput.length > 1_000_000 && savedBashOutput.startsWith("x".repeat(1024)), "the saved output should include the full command stream beyond its inline preview");
 
     const waitForPlanState = async (enabled) => {
       const deadline = Date.now() + 5_000;

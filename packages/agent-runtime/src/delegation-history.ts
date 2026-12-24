@@ -599,6 +599,26 @@ export function rebuildChainsFromTranscript(
     children.set(parent.delegationId, siblings);
   }
 
+  const rowsByAgentCall = new Map<
+    string,
+    Map<string, Array<{ row: UiMessage; index: number }>>
+  >();
+  for (let index = 0; index < transcript.length; index += 1) {
+    const row = transcript[index];
+    if (
+      typeof row.parentToolCallId !== "string" ||
+      typeof row.agentName !== "string"
+    ) continue;
+    let byCall = rowsByAgentCall.get(row.agentName);
+    if (!byCall) {
+      byCall = new Map();
+      rowsByAgentCall.set(row.agentName, byCall);
+    }
+    const rows = byCall.get(row.parentToolCallId) ?? [];
+    rows.push({ row, index });
+    byCall.set(row.parentToolCallId, rows);
+  }
+
   const chains: DelegationChain[] = [];
   for (const root of roots) {
     const ordered: RebuiltTaskCall[] = [];
@@ -611,10 +631,13 @@ export function rebuildChainsFromTranscript(
     };
     walk(root);
     const toolCallIds = ordered.map((call) => call.toolCallId);
-    const rows = selectChainRows(transcript, {
-      toolCallIds,
-      agentName: root.agentName,
-    });
+    // The transcript was indexed once above. Merge this chain's call buckets
+    // by their original positions so interleaved chains retain transcript order.
+    const byCall = rowsByAgentCall.get(root.agentName);
+    const rows = toolCallIds
+      .flatMap((toolCallId) => byCall?.get(toolCallId) ?? [])
+      .sort((left, right) => left.index - right.index)
+      .map(({ row }) => row);
     const reads = extractReadFiles(rows);
     const latest = ordered[ordered.length - 1];
     chains.push({

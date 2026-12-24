@@ -481,7 +481,14 @@ off | minimal | low | medium | high | xhigh | max
 - `tools.list`
 - `tools.execute`
 - `tools.abort`
+- `tools.skipPending`
 - 有序 `stdout`/`stderr` 块的 `tools.output` 通知
+
+`tools.skipPending` 接受 `{ sessionId, toolCallId, admissionId }` 并返回
+`{ ok: true, found }`。`admissionId` 是随对应 `tools.execute` 请求发送的单次调用 UUID。
+Host 只允许在原子派发认领之前跳过；已开始执行的工具不会被此方法中止。
+若跳过通知先于 `tools.execute` 到达，Host 会按会话、调用 ID 和 admission ID 短暂保留，
+只供对应调用消费，避免复用工具调用 ID 时误取消旧调用。
 
 ### 后台任务
 - `backgroundTasks.list`
@@ -660,6 +667,8 @@ type ToolsExecuteParams = {
   sessionId: string
   turnId?: string
   toolCallId: string
+  /** 补充输入协作跳过用的单次调用身份；其他调用方可省略。 */
+  admissionId?: string
   toolName: string
   args: unknown
   /** Diagnostic/request context only; never used for authorization. */

@@ -24,6 +24,25 @@ fn tail(text: String, limit: usize) -> (String, bool) {
     (text[start..].to_owned(), start > 0)
 }
 
+fn tail_ring(ring: &VecDeque<String>, total_bytes: usize, limit: usize) -> (String, bool) {
+    let mut skip = total_bytes.saturating_sub(limit);
+    let clipped = skip > 0;
+    let mut output = String::with_capacity(total_bytes.saturating_sub(skip));
+    for chunk in ring {
+        if skip >= chunk.len() {
+            skip -= chunk.len();
+            continue;
+        }
+        let mut start = skip;
+        while start < chunk.len() && !chunk.is_char_boundary(start) {
+            start += 1;
+        }
+        output.push_str(&chunk[start..]);
+        skip = 0;
+    }
+    (output, clipped)
+}
+
 pub(crate) async fn snapshot(task: &BackgroundTask, output: bool) -> serde_json::Value {
     let shared = task.shared.lock().await;
     // List results must also have a budget; commands may contain large scripts.
@@ -37,8 +56,12 @@ pub(crate) async fn snapshot(task: &BackgroundTask, output: bool) -> serde_json:
         "stopRequested": *task.stop.borrow(),
     });
     if output {
-        let (stdout, stdout_cut) = tail(TaskShared::render(&shared.stdout), MODEL_STREAM_BYTES);
-        let (stderr, stderr_cut) = tail(TaskShared::render(&shared.stderr), MODEL_STREAM_BYTES);
+        // Read only the model-visible tail from the bounded ring; joining a
+        // 256KB snapshot just to discard all but the last 8KB is unnecessary.
+        let (stdout, stdout_cut) =
+            tail_ring(&shared.stdout, shared.stdout_bytes, MODEL_STREAM_BYTES);
+        let (stderr, stderr_cut) =
+            tail_ring(&shared.stderr, shared.stderr_bytes, MODEL_STREAM_BYTES);
         result["stdout"] = stdout.into();
         result["stderr"] = stderr.into();
         result["truncated"] = (shared.truncated || stdout_cut || stderr_cut).into();
@@ -100,6 +123,13 @@ mod tests {
     fn tail_preserves_unicode_and_exact_budget() {
         assert_eq!(tail("ab中文".into(), 4), ("文".into(), true));
         assert_eq!(tail("中文".into(), 6), ("中文".into(), false));
+    }
+
+    #[test]
+    fn tail_ring_reads_only_the_requested_suffix_and_keeps_utf8_boundaries() {
+        let ring = VecDeque::from(["before".to_string(), "中文".to_string()]);
+        assert_eq!(tail_ring(&ring, 12, 6), ("中文".into(), true));
+        assert_eq!(tail_ring(&ring, 12, 4), ("文".into(), true));
     }
 
     #[tokio::test]

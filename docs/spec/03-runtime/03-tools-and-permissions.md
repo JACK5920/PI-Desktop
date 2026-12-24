@@ -229,6 +229,18 @@ settles the turn, so Stop cannot hide a write or extension action that is still
 running. Typed cancellation records include the tool name and cannot be
 inherited by a different tool that reuses the call id.
 
+Accepted follow-up input uses a separate, non-destructive admission path. The
+runtime sends `tools.skipPending` for each not-yet-settled top-level tool call
+with that invocation's UUID admission identity. Host-core serializes this
+invalidation against the one-way dispatch claim: a call still waiting for
+permission or execution capacity returns `TOOL_SKIPPED` and never runs; an
+already-claimed operation continues and is allowed to settle normally. New
+model-emitted tool calls are blocked locally while the follow-up is pending.
+Delegated tool calls are not accidentally classified as parent calls. The
+transcript labels a skipped call separately from failure, and live status says
+whether the earlier tool or the next model request is still pending. This does
+not interrupt a tool that has already begun execution.
+
 `JevClassify` is an external provider operation rather than a workspace
 execution tool. It validates its structured request, observes cancellation,
 uses a bounded provider timeout, and returns typed classifier results; it has

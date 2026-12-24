@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
+import { formatToolDuration } from "../lib/tool-display";
 import { ompSubagentImageSource } from "./omp-subagent-image.mjs";
 import { applyOmpSubagentFrame, recordOmpSubagentRoster } from "./omp-subagent-roster.mjs";
 import { ompSubagentsFromTaskFrame } from "../../electron/shared/omp-subagent-progress.mjs";
-import { normalizeOmpSessionControlState } from "./omp-session-controls.mjs";
+import { normalizeOmpDictationLevel, normalizeOmpDictationState, normalizeOmpLoopState, normalizeOmpSessionControlState } from "./omp-session-controls.mjs";
 import { hasOmpTodoSnapshot, mergeOmpTodoMetadata, normalizeEditableOmpTodos, sameOmpTodoCore, updateEditableOmpTodoTask } from "./omp-todo-edit.mjs";
 import { OmpSessionControls } from "./OmpSessionControls";
 import { useTransientOverlay } from "../hooks/use-transient-overlay";
@@ -45,6 +46,8 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
   const [muted, setMuted] = useState(false);
   const [levels, setLevels] = useState({ input: 0, output: 0 });
   const [dictating, setDictating] = useState(false);
+  const [dictationLevel, setDictationLevel] = useState(0);
+  const [loopState, setLoopState] = useState<ReturnType<typeof normalizeOmpLoopState>>(null);
   const [dictationAvailable, setDictationAvailable] = useState<boolean | null>(null);
   const [transcript, setTranscript] = useState("");
   const [commands, setCommands] = useState<Array<{ name: string; description?: string }>>([]);
@@ -67,6 +70,7 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
   const btwSelectedRecordIdRef = useRef<string | null>(null);
   const btwHistoryRefreshRef = useRef(false);
   const btwHistoryRefreshPendingRef = useRef(false);
+  const dictationCaptureIdRef = useRef<string | null>(null);
   const [btwRecords, setBtwRecords] = useState<Array<Record<string, any>>>([]);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const agentsOpenRef = useRef(false);
@@ -101,10 +105,11 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
   agentNextByteRef.current = agentNextByte;
 
   useEffect(() => {
+    dictationCaptureIdRef.current = null;
     selectedAgentRef.current = null;
     agentNextByteRef.current = null;
     agentTranscriptPendingRef.current = null;
-    setLive(false); setLiveConnecting(false); setMuted(false); setLevels({ input: 0, output: 0 }); setDictating(false); setDictationAvailable(null); setTranscript("");
+    setLive(false); setLiveConnecting(false); setMuted(false); setLevels({ input: 0, output: 0 }); setDictating(false); setDictationLevel(0); setDictationAvailable(null); setTranscript(""); setLoopState(null);
     setCommands([]); commandsOverlay.close(); tasksOverlay.close(); setCommandsOpen(false); setTasksOpen(false); setOmpGoal(null); setOmpTodos([]); setTodoHistoryLoaded(false); setGoalObjective(""); setGoalTokenBudget(""); setGoalBusy(false); btwOverlay.close(); setBtwOpen(false); setBtwQuestion(""); setBtwFollowupRecordId(null); setBtwRecords([]);
     setTodoEdit(null); setTodoEditBusy(false);
     btwSelectedRecordIdRef.current = null; setBtwSelectedRecordId(null); btwSubmittingRef.current = false; setBtwSubmitting(false); btwHistoryRefreshRef.current = false; btwHistoryRefreshPendingRef.current = false;
@@ -126,14 +131,31 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
         setLive(false); setMuted(false); setLevels({ input: 0, output: 0 });
         void closeBrowserPeer(false, event.sessionId);
       }
-      if (frame.type === "dictation_state") setDictating(frame.state !== "idle");
-      if (frame.type === "dictation_transcript") setTranscript(String(frame.text ?? ""));
+      if (frame.type === "dictation_state") {
+        const state = normalizeOmpDictationState(frame, dictationCaptureIdRef.current);
+        if (state !== null) {
+          setDictating(true);
+          if (state !== "recording") setDictationLevel(0);
+        }
+      }
+      if (frame.type === "dictation_levels") {
+        const level = normalizeOmpDictationLevel(frame, dictationCaptureIdRef.current);
+        if (level !== null) setDictationLevel(level);
+      }
+      if (frame.type === "dictation_transcript" && frame.captureId === dictationCaptureIdRef.current) setTranscript(String(frame.text ?? ""));
       if (frame.type === "dictation_end") {
+        if (typeof frame.captureId !== "string" || frame.captureId !== dictationCaptureIdRef.current) return;
+        dictationCaptureIdRef.current = null;
         setDictating(false);
+        setDictationLevel(0);
         const text = String(frame.text ?? "").trim();
         setTranscript("");
         if (text) useAppStore.setState({ composerPrefill: { sessionId, text, fileReferences: [], append: true } });
         if (frame.error) showToast(String(frame.error), { variant: "error" });
+      }
+      if (frame.type === "loop_updated") {
+        const loop = normalizeOmpLoopState(frame.loop);
+        if (loop !== undefined) setLoopState(loop);
       }
       if (frame.type === "available_commands_update" && Array.isArray(frame.commands)) {
         setCommands(frame.commands.filter((command: any) => typeof command?.name === "string"));
@@ -179,7 +201,7 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
           }
         }).catch(() => undefined);
       }
-      if (frame.type === "process_exit") { setLive(false); setDictating(false); void closeBrowserPeer(false, event.sessionId); }
+      if (frame.type === "process_exit") { dictationCaptureIdRef.current = null; setLive(false); setDictating(false); setDictationLevel(0); void closeBrowserPeer(false, event.sessionId); }
       if (frame.type === "btw_delta" || frame.type === "btw_record") {
         void refreshBtwHistory().catch(() => undefined);
       }
@@ -204,6 +226,7 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
       if (!active || useAppStore.getState().activeSessionId !== sessionId) return;
       const capabilityState = normalizeOmpSessionControlState(state);
       if (typeof capabilityState.dictationAvailable === "boolean") setDictationAvailable(capabilityState.dictationAvailable);
+      setLoopState(normalizeOmpLoopState(state.loop) ?? null);
       setOmpGoal(state.goal?.goal ?? null);
       const phases = Array.isArray(state.todoPhases) ? state.todoPhases : [];
       setOmpTodos(phases);
@@ -314,7 +337,11 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
     if (live || liveConnecting) return;
     if (dictating) { await run("dictation_stop"); return; }
     setTranscript("");
-    if (await run("dictation_start", { captureId: crypto.randomUUID() })) setDictating(true);
+    const captureId = crypto.randomUUID();
+    dictationCaptureIdRef.current = captureId;
+    setDictationLevel(0);
+    if (await run("dictation_start", { captureId })) setDictating(true);
+    else dictationCaptureIdRef.current = null;
   };
   const chooseCommand = (command: { name: string }) => {
     const currentSessionId = useAppStore.getState().activeSessionId;
@@ -558,6 +585,7 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
     {live ? <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={muted ? t("settings.omp.unmuteLiveVoice") : t("settings.omp.muteLiveVoice")} ariaLabel={muted ? t("settings.omp.unmuteLiveVoice") : t("settings.omp.muteLiveVoice")} onClick={toggleMute}><IconMicOff size={15} aria-hidden="true" /></TooltipButton> : null}
     {live && !peerRef.current ? <div className="omp-live-levels" aria-label={t("settings.omp.liveAudioLevels")}><meter min="0" max="1" value={levels.input} aria-label={t("settings.omp.liveInputLevel")} /><meter min="0" max="1" value={levels.output} aria-label={t("settings.omp.liveOutputLevel")} /></div> : null}
     <TooltipButton type="button" className={`icon-btn icon-btn-square${dictating ? " is-active" : ""}`} disabled={live || liveConnecting || (!dictating && dictationAvailable === false)} tooltip={dictating ? t("settings.omp.stopDictation") : dictationAvailable === false ? t("settings.omp.dictationUnavailable") : t("settings.omp.startDictation")} ariaLabel={dictating ? t("settings.omp.stopDictation") : dictationAvailable === false ? t("settings.omp.dictationUnavailable") : t("settings.omp.startDictation")} onClick={toggleDictation}><IconMic size={15} aria-hidden="true" /></TooltipButton>
+    {dictating ? <meter className="omp-dictation-level" min="0" max="1" value={dictationLevel} aria-label={t("settings.omp.dictationInputLevel")} /> : null}
     <div ref={commandsRootRef} className="omp-native-command-picker">
       <TooltipButton ref={commandsTriggerRef} type="button" className="icon-btn icon-btn-square" tooltip={t("settings.omp.nativeCommands")} ariaLabel={t("settings.omp.nativeCommands")} aria-expanded={commandsOpen} onClick={() => commandsOverlay.toggle()}><IconTerminal size={15} aria-hidden="true" /></TooltipButton>
       {commandsOpen ? <div className="omp-native-command-menu" role="menu" aria-label={t("settings.omp.nativeCommands")}>
@@ -641,6 +669,7 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
           {selectedAgent.status === "running" ? <div className="omp-native-agent-actions"><input value={steerText} onChange={(event) => setSteerText(event.target.value)} placeholder={t("settings.omp.steerSubagentPlaceholder")} onKeyDown={(event) => { if (event.key === "Enter" && steerText.trim()) void runAgentCommand("steer_subagent", { subagentId: selectedAgent.id, message: steerText.trim() }).then(() => setSteerText("")); }} /><button type="button" onClick={() => void runAgentCommand("cancel_subagent", { subagentId: selectedAgent.id })}>{t("settings.omp.cancelSubagent")}</button></div> : null}</> : null}
       </section> : null}
     </div>
+    {loopState ? <span className="omp-native-loop-status" role="status" title={t("settings.omp.loopStatus")}><span aria-hidden="true">↻</span>{t(`settings.omp.loopState.${loopState.state}`)}{loopState.limit?.kind === "iterations" ? ` · ${t("settings.omp.loopIterationsRemaining", { count: loopState.limit.remaining, total: loopState.limit.initial })}` : loopState.limit?.kind === "duration" ? ` · ${t("settings.omp.loopDurationLimit", { duration: formatToolDuration(Math.max(1, Math.ceil(loopState.limit.durationMs / 1_000))) })}` : ""}</span> : null}
     {transcript ? <span className="omp-dictation-preview" title={transcript}>{transcript}</span> : null}
   </div>;
 }

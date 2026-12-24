@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 
-// Outbound frame contract verified against OMP 19.8.4 rpc-types.ts and the
+// Outbound frame contract verified against OMP 19.8.14 rpc-types.ts and the
 // isolated native binary.
 // `agent_pause` is deliberately absent: RPC converts it to a non-terminal
 // `agent_end` on the wire. Host update/result frames are inbound, not here.
@@ -34,7 +34,8 @@ const OMP_NATIVE_UI_FRAMES = [
   "subagent_lifecycle", "subagent_progress", "subagent_event", "btw_delta", "btw_record",
   "session_info_update", "config_update", "rpc_frame_error",
   "live_phase", "live_levels", "live_transcript", "live_end",
-  "dictation_state", "dictation_transcript", "dictation_end",
+  "dictation_state", "dictation_transcript", "dictation_levels", "dictation_end",
+  "loop_updated",
 ];
 
 const OMP_NATIVE_EVENT_FRAMES = [
@@ -49,7 +50,7 @@ const OMP_OUTBOUND_FRAME_TYPES = [
   "command_output", "prompt_result", "session_settled",
 ];
 
-test("OMP 19.8.4 outbound RPC frames all have one explicit desktop route", () => {
+test("OMP 19.8.14 outbound RPC frames all have one explicit desktop route", () => {
   const routed = [...PI_AGENT_ADAPTER_FRAMES, ...RUNTIME_CONTROL_FRAMES, ...OMP_NATIVE_EVENT_FRAMES];
   assert.equal(new Set(OMP_OUTBOUND_FRAME_TYPES).size, OMP_OUTBOUND_FRAME_TYPES.length, "upstream frame manifest must not contain duplicates");
   assert.equal(new Set(routed).size, routed.length, "desktop routing categories must not overlap");
@@ -58,6 +59,19 @@ test("OMP 19.8.4 outbound RPC frames all have one explicit desktop route", () =>
   assert.ok(PI_AGENT_ADAPTER_FRAMES.includes("prompt_result"));
   assert.ok(RUNTIME_CONTROL_FRAMES.includes("host_tool_call"));
   assert.ok(OMP_NATIVE_UI_FRAMES.includes("extension_ui_request"));
+});
+
+test("OMP 19.8.14 loop and dictation-level frames update their native GUI surfaces", async () => {
+  const native = await readFile(new URL("../src/components/OmpNativeControls.tsx", import.meta.url), "utf8");
+  const session = await readFile(new URL("../src/components/OmpSessionControls.tsx", import.meta.url), "utf8");
+  assert.match(native, /frame\.type === "loop_updated"[\s\S]*?setLoopState\(loop\)/);
+  assert.match(native, /frame\.type === "dictation_levels"[\s\S]*?frame\.captureId === dictationCaptureIdRef\.current[\s\S]*?setDictationLevel/);
+  assert.match(native, /frame\.type === "dictation_state"[\s\S]*?normalizeOmpDictationState\(frame, dictationCaptureIdRef\.current\)/);
+  assert.match(session, /frame\.type === "loop_updated"[\s\S]*?setState\(\(current\) => \(\{ \.\.\.current, loop \}\)\)/);
+  assert.match(native, /command: "get_state"[\s\S]*?normalizeOmpLoopState\(state\.loop\)/);
+  assert.match(native, /loopDurationLimit/);
+  assert.match(session, /loopDurationLimit/);
+  assert.doesNotMatch(native, /todo_updated/);
 });
 
 test("native RPC frames keep their original payload on the session event channel", async () => {

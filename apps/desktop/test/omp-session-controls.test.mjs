@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { flattenOmpSessionTree, normalizeOmpForkableMessages, normalizeOmpSessionControlState, ompQueuePromotionPayload, ompQueueRemovalPayload } from "../src/components/omp-session-controls.mjs";
+import { flattenOmpSessionTree, normalizeOmpBashResult, normalizeOmpDictationLevel, normalizeOmpDictationState, normalizeOmpForkableMessages, normalizeOmpLoopState, normalizeOmpSessionControlState, ompBashArtifactReference, ompQueuePromotionPayload, ompQueueRemovalPayload } from "../src/components/omp-session-controls.mjs";
 
 test("OMP session control state preserves native queue and known session values without inventing fields", () => {
   assert.deepEqual(normalizeOmpSessionControlState({
@@ -56,6 +56,55 @@ test("OMP queue actions use native exact-text request shapes and reject invalid 
   assert.deepEqual(ompQueuePromotionPayload("continue"), { message: "continue" });
   assert.throws(() => ompQueueRemovalPayload("invalid", "continue"));
   assert.throws(() => ompQueuePromotionPayload(""));
+});
+
+test("OMP loop state accepts only the public state and bounded limit metadata", () => {
+  assert.deepEqual(normalizeOmpLoopState(null), null);
+  assert.deepEqual(normalizeOmpLoopState({
+    state: "running",
+    limit: { kind: "iterations", initial: 4, remaining: 2 },
+    condition: { command: "do-not-render", until: true },
+  }), { state: "running", limit: { kind: "iterations", initial: 4, remaining: 2 } });
+  assert.deepEqual(normalizeOmpLoopState({ state: "paused", limit: { kind: "duration", durationMs: 60_000, deadlineMs: 123 } }), {
+    state: "paused", limit: { kind: "duration", durationMs: 60_000, deadlineMs: 123 },
+  });
+  assert.equal(normalizeOmpLoopState({ state: "running", limit: { kind: "iterations", initial: -1, remaining: 3 } }).limit, undefined);
+  assert.equal(normalizeOmpLoopState({ state: "unknown" }), undefined);
+  assert.deepEqual(normalizeOmpSessionControlState({ loop: null }).loop, null);
+});
+
+test("OMP bash artifact references remain numeric, session-local spill links", () => {
+  assert.equal(ompBashArtifactReference(41), "local://41.log");
+  assert.equal(ompBashArtifactReference("0042"), "local://42.log");
+  for (const unsafe of ["../42", "-1", "42.log", "local://42.log", "", "9007199254740992", null, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal(ompBashArtifactReference(unsafe), null);
+  }
+  assert.deepEqual(normalizeOmpBashResult({
+    output: "short view",
+    truncated: true,
+    artifactId: "17",
+    artifactElidedBytes: 4096,
+  }), {
+    output: "short view", truncated: true, artifactRef: "local://17.log", artifactElidedBytes: 4096, artifactUnavailable: false,
+  });
+  assert.deepEqual(normalizeOmpBashResult({ output: "cut", truncated: true, artifactId: "../escape" }), {
+    output: "cut", truncated: true, artifactRef: null, artifactElidedBytes: null, artifactUnavailable: true,
+  });
+  assert.deepEqual(normalizeOmpBashResult({ output: "line cut", columnDroppedBytes: 1024 }), {
+    output: "line cut", truncated: false, artifactRef: null, artifactElidedBytes: null, artifactUnavailable: true,
+  });
+});
+
+test("OMP dictation levels are clamped and cannot cross capture boundaries", () => {
+  assert.equal(normalizeOmpDictationLevel({ type: "dictation_levels", captureId: "active", level: 0.42 }, "active"), 0.42);
+  assert.equal(normalizeOmpDictationLevel({ type: "dictation_levels", captureId: "active", level: 3 }, "active"), 1);
+  assert.equal(normalizeOmpDictationLevel({ type: "dictation_levels", captureId: "active", level: -2 }, "active"), 0);
+  assert.equal(normalizeOmpDictationLevel({ type: "dictation_levels", captureId: "old", level: 0.8 }, "active"), null);
+  assert.equal(normalizeOmpDictationLevel({ type: "dictation_levels", captureId: "active", level: Infinity }, "active"), null);
+  assert.equal(normalizeOmpDictationState({ type: "dictation_state", captureId: "active", state: "recording" }, "active"), "recording");
+  assert.equal(normalizeOmpDictationState({ type: "dictation_state", captureId: "old", state: "recording" }, "active"), null);
+  assert.equal(normalizeOmpDictationState({ type: "dictation_state", captureId: "active", state: "idle" }, "active"), null);
+  assert.equal(normalizeOmpDictationState({ type: "dictation_state", captureId: "old", state: "recording" }, null), null);
 });
 
 test("OMP native session tree flattens safely with active leaf and bounded text", () => {
@@ -114,6 +163,10 @@ test("OMP session panel routes mutations through native RPC and clearly separate
   }
   assert.doesNotMatch(component, /command: "clear_queue"/);
   assert.match(component, /ompRpcCommand\(\{ sessionId, command: "bash"/);
+  assert.match(component, /normalizeOmpBashResult\(data, response\)/);
+  assert.match(component, /openPreviewTarget\(\{ kind: "file", path: bashArtifactRef \}\)/);
+  assert.match(component, /bashArtifactElidedBytes/);
+  assert.match(component, /bashArtifactUnavailable/);
   assert.match(component, /native RPC shell|PI's queue or permission state/);
   assert.match(component, /generation !== refreshGenerationRef\.current \|\| sessionRef\.current !== id/);
   assert.match(component, /command: "get_tree"/);

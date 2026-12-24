@@ -61,13 +61,12 @@ Keep each section concise. Preserve exact file paths, function names, and error 
 
 const UPDATE_SUMMARY_PROMPT = `The messages above are NEW conversation messages to incorporate into the existing summary provided in <previous-summary> tags.
 
-Update the existing structured summary with new information. RULES:
-- PRESERVE all existing information from the previous summary
-- ADD new progress, decisions, and context from the new messages
-- UPDATE the Progress section: move items from "In Progress" to "Done" when completed
-- UPDATE "Next Steps" based on what was accomplished
-- PRESERVE exact file paths, function names, and error messages
-- If something is no longer relevant, you may remove it
+Rewrite the complete handoff from the current conversation and previous summary. This is not an append-only archive. Keep only context another LLM needs to continue correctly:
+- Preserve the user's goal, constraints, still-relevant decisions, verified progress, blockers and next steps
+- Update the Progress section and remove stale or superseded items
+- Preserve exact file paths, function names, error messages and other details needed to resume work
+- Merge repeated facts and remove duplicate wording
+- Prefer a short, current handoff over carrying every historical detail forward
 
 Use this EXACT format:
 
@@ -114,6 +113,35 @@ Summarize the prefix to provide context for the retained suffix:
 Be concise. Focus on what's needed to understand the kept suffix.`;
 
 const MAX_SUMMARY_TOKENS = 0.8;
+const SUMMARY_OUTPUT_CAP_TOKENS = 8_192;
+const SUMMARY_TARGET_CAP_TOKENS = 4_096;
+const FILE_APPENDIX_CAP_TOKENS = 1_024;
+
+/** Remove only host-authored text appended after a previous summary body. */
+export function previousSummaryBody(summary: string | undefined, details?: unknown): string | undefined {
+  if (!summary) return undefined;
+  if (details && typeof details === "object" && !Array.isArray(details)) {
+    const offset = Reflect.get(details, "summaryBodyLength");
+    if (Number.isSafeInteger(offset) && offset >= 0 && offset <= summary.length) {
+      const body = summary.slice(0, offset).trim();
+      return body || undefined;
+    }
+    const readFiles = Reflect.get(details, "readFiles");
+    const modifiedFiles = Reflect.get(details, "modifiedFiles");
+    if (Array.isArray(readFiles) && Array.isArray(modifiedFiles)) {
+      const appendix = formatFileOperations(
+        readFiles.filter((value): value is string => typeof value === "string"),
+        modifiedFiles.filter((value): value is string => typeof value === "string"),
+      );
+      if (appendix && summary.endsWith(appendix)) {
+        const body = summary.slice(0, -appendix.length).trim();
+        return body || undefined;
+      }
+    }
+  }
+  const body = summary.trim();
+  return body || undefined;
+}
 
 async function requestSummary(
   messages: AgentMessage[],
@@ -132,10 +160,12 @@ async function requestSummary(
   },
   models: Models,
 ): Promise<Result<{ text: string; usage: Usage }>> {
-  const maxTokens = Math.min(
+  const maxTokens = Math.max(1, Math.min(
     Math.floor((options.outputRatio ?? MAX_SUMMARY_TOKENS) * reserveTokens),
+    SUMMARY_OUTPUT_CAP_TOKENS,
     model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
-  );
+  ));
+  const targetTokens = Math.max(1, Math.min(SUMMARY_TARGET_CAP_TOKENS, Math.floor(maxTokens * 0.6)));
   const basePrompt = options.prompt ?? (options.previousSummary
     ? UPDATE_SUMMARY_PROMPT
     : NEW_SUMMARY_PROMPT);
@@ -147,7 +177,7 @@ async function requestSummary(
   if (options.previousSummary) {
     promptText += `<previous-summary>\n${options.previousSummary}\n</previous-summary>\n\n`;
   }
-  promptText += summaryPrompt;
+  promptText += `${summaryPrompt}\n\nLength budget: keep the complete model-written summary at or below ${maxTokens} tokens and aim for about ${targetTokens} tokens. Write a compact handoff, not a growing archive.`;
   const context: Context = {
     systemPrompt: SUMMARY_SYSTEM_PROMPT,
     messages: [{
@@ -260,12 +290,36 @@ function compactFileOperations(fileOps: CompactionPreparation["fileOps"]): {
   };
 }
 
-function formatFileOperations(readFiles: string[], modifiedFiles: string[]): string {
-  const sections = [
-    ...(readFiles.length ? [`<read-files>\n${readFiles.join("\n")}\n</read-files>`] : []),
-    ...(modifiedFiles.length ? [`<modified-files>\n${modifiedFiles.join("\n")}\n</modified-files>`] : []),
+export function formatFileOperations(readFiles: string[], modifiedFiles: string[]): string {
+  const render = (reads: string[], modified: string[], omitted: number) => {
+    const sections = [
+      ...(reads.length ? [`<read-files>\n${reads.join("\n")}\n</read-files>`] : []),
+      ...(modified.length ? [`<modified-files>\n${modified.join("\n")}\n</modified-files>`] : []),
+      ...(omitted > 0 ? [`[file list truncated: ${omitted} more ${omitted === 1 ? "path" : "paths"} omitted]`] : []),
+    ];
+    return sections.length ? `\n\n${sections.join("\n\n")}` : "";
+  };
+  const reads = [...new Set(readFiles)].sort();
+  const modified = [...new Set(modifiedFiles)].sort();
+  const full = render(reads, modified, 0);
+  const charCap = FILE_APPENDIX_CAP_TOKENS * 3.5;
+  if (full.length <= charCap) return full;
+
+  const keptReads: string[] = [];
+  const keptModified: string[] = [];
+  const paths = [
+    ...modified.map((path) => ({ path, modified: true })),
+    ...reads.map((path) => ({ path, modified: false })),
   ];
-  return sections.length ? `\n\n${sections.join("\n\n")}` : "";
+  for (const item of paths) {
+    const nextReads = item.modified ? keptReads : [...keptReads, item.path];
+    const nextModified = item.modified ? [...keptModified, item.path] : keptModified;
+    const omitted = paths.length - keptReads.length - keptModified.length - 1;
+    if (render(nextReads, nextModified, omitted).length > charCap) break;
+    if (item.modified) keptModified.push(item.path);
+    else keptReads.push(item.path);
+  }
+  return render(keptReads, keptModified, paths.length - keptReads.length - keptModified.length);
 }
 
 export async function compact(
@@ -340,6 +394,7 @@ export async function compact(
     usage = result.value.usage;
   }
   const { readFiles, modifiedFiles } = compactFileOperations(preparation.fileOps);
+  const summaryBodyLength = summary.length;
   summary += formatFileOperations(readFiles, modifiedFiles);
   return {
     ok: true,
@@ -348,7 +403,7 @@ export async function compact(
       tokensBefore: preparation.tokensBefore,
       ...(usage ? { usage } : {}),
       retainedTail: preparation.retainedTail,
-      details: { readFiles, modifiedFiles },
+      details: { readFiles, modifiedFiles, summaryBodyLength },
     },
   };
 }

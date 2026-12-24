@@ -31,6 +31,33 @@ test("shell status and crash copy stay user-facing", () => {
   assert.equal(chinese["status.hostOk"], "已连接");
 });
 
+test("shared sidecar OOM copy describes runtime-wide interruption", () => {
+  assert.equal(
+    english["errors.AGENT_SIDECAR_OOM"],
+    "The shared AI runtime ran out of memory and interrupted this turn. It will restart automatically. Check what already ran before retrying.",
+  );
+  assert.equal(
+    chinese["errors.AGENT_SIDECAR_OOM"],
+    "共享 AI 运行时内存不足，本轮已中断，运行时将自动重启。重试前请先检查已有操作是否已经执行。",
+  );
+});
+
+test("cooperative steering distinguishes a pending follow-up from a tool failure", () => {
+  for (const [locale, catalog] of Object.entries(catalogs)) {
+    const copy = flattenCatalog(catalog);
+    for (const key of [
+      "chat.steeringWaitingTool",
+      "chat.steeringWaitingReply",
+      "chat.toolSkippedForSteering",
+    ]) {
+      assert.equal(typeof copy[key], "string", `${locale}: ${key} is localized`);
+      assert.ok(copy[key].length > 0, `${locale}: ${key} is not empty`);
+    }
+  }
+  assert.match(english["chat.steeringWaitingTool"], /{{tool}}/);
+  assert.equal(chinese["chat.toolSkippedForSteering"], "已因补充指令跳过");
+});
+
 test("failed turns expose a localized continuation prompt", () => {
   assert.equal(
     english["chat.continueUnfinishedTaskPrompt"],

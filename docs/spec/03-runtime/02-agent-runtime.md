@@ -190,7 +190,11 @@ event, `preparing` after a tool batch and before the next request,
 `compacting` during a context checkpoint, `recovering` during a silent-turn
 re-run, `retrying` during a bounded provider backoff, and `waiting-subagents`
 while the parent waits for delegated work (including each running target's
-latest coarse child action). The renderer keeps the phase scoped to the session
+latest coarse child action). When accepted follow-up input is waiting during an
+active turn, `steering-pending` identifies the oldest queued input and, if
+applicable, the top-level tool still settling; after that tool settles without
+another active call it reports that the next model request is pending. The
+renderer keeps the phase scoped to the session
 and clears it when assistant or tool activity starts, or when the turn
 terminates. This is observability only; it does not add a second agent loop or
 a completion percentage.

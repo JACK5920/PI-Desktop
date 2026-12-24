@@ -103,12 +103,19 @@ function loadComponent(name, extras = {}) {
 
 const origin = loadComponent("SessionMessageOrigin");
 const { MessageAnnotationSummary } = loadComponent("MessageAnnotationSummary");
+const { CollapsibleUserText } = loadComponent("CollapsibleUserText", {
+  "./disclosure": {
+    disclosureKey: (...parts) => parts.join(":"),
+    useAutomaticDisclosure: () => ({ open: false, toggle() {}, titleRef: null }),
+  },
+  "./shared": { ...shared, useMessageRevealRequest: () => null },
+});
 const { MessageRow } = loadComponent("MessageRow", {
   "./MessageAnnotationSummary": { MessageAnnotationSummary },
   "./SessionMessageOrigin": origin,
   "./extra-attachments": { getExtraMessageAttachments },
-  "./CollapsibleUserText": { CollapsibleUserText: ({ children }) =>
-    React.createElement("div", { className: "message-user-text selectable" }, children) },
+  "./CollapsibleUserText": { CollapsibleUserText: ({ children, preview }) =>
+    React.createElement("div", { className: "message-user-text selectable" }, preview ?? children) },
 });
 const userMessage = {
   id: "incoming-row",
@@ -161,8 +168,60 @@ test("OMP edit form is gated by native edit availability while the action row st
   assert.match(messageRowSource, /const cancelEdit = \(\) => \{[\s\S]*?setEditing\(false\);/);
   assert.match(messageRowSource, /onClick=\{cancelEdit\}/);
   assert.match(messageRowSource, /onSubmit=\{\(event\) => \{[\s\S]*?void retryEdit\(\);/);
-  assert.match(messageRowSource, /<CollapsibleUserText messageId=\{message\.id\}>/);
+  assert.match(messageRowSource, /<CollapsibleUserText[\s\S]*?messageId=\{message\.id\}/);
   assert.match(messageRowSource, /!editing && \(hasAnswer \|\| showRevisionPager \|\| failedUserAttempt\)/);
+});
+
+test("long plain user messages mount only a bounded first preview while folded", () => {
+  const body = "x".repeat(4096);
+  const html = render({ ...userMessage, id: "long-user-message", content: body });
+  assert.ok(html.includes("x".repeat(1024)), "the visible prefix is present");
+  assert.ok(!html.includes("x".repeat(1025)), "the full body is not mounted in the folded preview");
+  assert.match(html, /data-source-start="0" data-source-end="1024"/);
+  assert.match(messageRowSource, /const USER_PREVIEW_LIMIT = 1024;/);
+  assert.match(messageRowSource, /splitChatText\(part\.text, workspaceRoot\)/);
+});
+
+test("long OMP inline text mounts only a bounded first preview while folded", () => {
+  const body = "o".repeat(4096);
+  const html = render({
+    ...userMessage,
+    id: "long-omp-inline-user-message",
+    content: body,
+    inlineContent: [{ type: "text", text: body }],
+  }, { agentEngine: "omp" });
+  assert.ok(html.includes("o".repeat(1024)), "the visible OMP inline prefix is present");
+  assert.ok(!html.includes("o".repeat(1025)), "the rest of the OMP inline body is not mounted while folded");
+  assert.match(html, /data-source-start="0" data-source-end="1024"/);
+});
+
+test("folded OMP inline preview mounts no more than four images", () => {
+  const images = Array.from({ length: 6 }, (_, index) => ({
+    type: "image",
+    dataUrl: `data:image/png;base64,preview-image-${index + 1}`,
+  }));
+  const html = render({
+    ...userMessage,
+    id: "many-omp-inline-images",
+    content: "inspect these images",
+    inlineContent: [{ type: "text", text: "inspect these images" }, ...images],
+  }, { agentEngine: "omp" });
+  assert.equal((html.match(/class="omp-inline-image-block"/g) ?? []).length, 4);
+  assert.match(html, /preview-image-1/);
+  assert.match(html, /preview-image-4/);
+  assert.doesNotMatch(html, /preview-image-5|preview-image-6/);
+});
+
+test("a bounded preview stays folded but still offers an explicit full-message disclosure", () => {
+  const html = renderToStaticMarkup(React.createElement(CollapsibleUserText, {
+    messageId: "bounded",
+    preview: React.createElement("span", null, "bounded excerpt"),
+    children: React.createElement("span", null, "full unmounted body"),
+  }));
+  assert.match(html, /data-collapsed="true"/);
+  assert.match(html, /bounded excerpt/);
+  assert.doesNotMatch(html, /full unmounted body/);
+  assert.match(html, /aria-expanded="false"/);
 });
 
 test("an explicitly mentioned agent is shown inline in the typed transcript command", () => {

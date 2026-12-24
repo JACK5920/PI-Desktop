@@ -6,6 +6,7 @@ import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
 import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
 import { concreteResponseModel } from "./response-model.js";
 import { BatchPlanner, withBatchTurn } from "./batch-planner.js";
+import { SteeringAdmission } from "./steering-admission.js";
 import { TOOL_EXECUTION_SPECS, resolveBatchExecutionMode, toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { TOOL_ACTIVATION_SECTION, toolDeclarationPolicy, toolActivationSection, restoredToolActivation, syncToolActivation, type ToolDeclarationPolicy } from "./fixed-tool-declarations.js";
@@ -166,7 +167,8 @@ import {
   collectMessageFileOperations,
   prepareCompaction,
 } from "./pi-runtime-compaction-plan.js";
-import { compact } from "./pi-runtime-compaction-summary.js";
+import { compact, previousSummaryBody } from "./pi-runtime-compaction-summary.js";
+import { admitCheckpoint } from "./compaction-admission.js";
 import {
   ESTIMATED_TEXT_CHARS_PER_TOKEN,
   estimateContextTokens,
@@ -1903,6 +1905,8 @@ export class DesktopAgentRuntime {
    * resolves the delegate's permission under it instead of the session mode.
    */
   private delegatePermissionScopes = new Map<string, SubagentPermission>();
+  /** Tool calls currently executing inside one of this runtime's delegates. */
+  private readonly delegatedToolCallIds = new Set<string>();
   /** Worktree key of the delegate executing one tool call (ADR 0329). */
   private delegateWorktrees = new Map<string, string>();
   /** Serializes same-path mutations across the parent and its delegates. */
@@ -2085,6 +2089,7 @@ export class DesktopAgentRuntime {
    * signal it was handed never fires, or the stop RPC stays pending forever.
    */
   private activeToolAborts = new Set<() => void>();
+  private readonly steeringAdmission = new SteeringAdmission();
   private hostCloseUnsubscribe?: () => void;
   private turnSubagentUsage?: MessageUsage;
   private compactionRequestShape?: CompactionRequestShape;
@@ -2703,6 +2708,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   private async beforeToolCall(
     context: BeforeToolCallContext,
   ): Promise<BeforeToolCallResult | undefined> {
+    if (this.pendingSteering.size > 0) {
+      return this.steeringAdmission.block(context.toolCall.id);
+    }
     if (this.deferredToolNames.has(context.toolCall.name) && !this.activeDeferredToolNames.has(context.toolCall.name)) {
       return { block: true, reason: `Call ${TOOL_SEARCH_NAME} to activate ${context.toolCall.name} before using it. A tool declaration does not grant execution permission.` };
     }
@@ -3637,6 +3645,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         });
         let abortGraceTimer: ReturnType<typeof setTimeout> | undefined;
         let stopped = false;
+        let admissionId: string | undefined;
         const abort = () => {
           if (abortRequested || settled) return;
           abortRequested = true;
@@ -3679,6 +3688,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           signal?.removeEventListener("abort", abort);
           this.activeToolProgressCleanups.delete(cleanup);
           this.activeToolAborts.delete(abort);
+          this.steeringAdmission.settle(admissionId);
         };
         this.activeToolProgressCleanups.add(cleanup);
         if (signal?.aborted) {
@@ -3691,6 +3701,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           signal.addEventListener("abort", abort, { once: true });
         }
         this.activeToolAborts.add(abort);
+        if (!this.delegatedToolCallIds.has(toolCallId) && this.activeToolCalls.has(toolCallId)) {
+          if (this.pendingSteering.size > 0) {
+            cleanup(false);
+            return this.steeringAdmission.skip(toolCallId);
+          }
+          admissionId = this.steeringAdmission.register(toolCallId);
+        }
 
         let result: {
           ok: boolean;
@@ -3711,6 +3728,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             }>("tools.execute", {
               sessionId: this.sessionId,
               turnId: this.turnId,
+              ...(admissionId ? { admissionId } : {}),
               toolCallId,
               toolName,
               args: params,
@@ -3789,6 +3807,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         }
         if (executionFailed) throw executionError;
         if (!result) throw new Error("tool execution returned no result");
+        if (!stopped && result.errorCode === "TOOL_SKIPPED" && admissionId) {
+          return this.steeringAdmission.skip(toolCallId);
+        }
         const recordParams = isRecord(params) ? params : undefined;
         const failedToolExecution = !result.ok && result.denied !== true;
         const failedEditPath =
@@ -5337,6 +5358,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return tools.map((tool) => ({
       ...tool,
       execute: async (toolCallId, args, signal, onUpdate) => {
+        this.delegatedToolCallIds.add(toolCallId);
         this.mutationOwners.set(toolCallId, mutationOwner);
         if (scope !== DEFAULT_SUBAGENT_PERMISSION) {
           this.delegatePermissionScopes.set(toolCallId, scope);
@@ -5348,6 +5370,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             () => tool.execute(toolCallId, args, signal, onUpdate),
           );
         } finally {
+          this.delegatedToolCallIds.delete(toolCallId);
           this.delegatePermissionScopes.delete(toolCallId);
           this.delegateWorktrees.delete(toolCallId);
           this.mutationOwners.delete(toolCallId);
@@ -7323,8 +7346,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     // *update* a summary that never existed and cements the failure. Strip the
     // notice while keeping the carried-forward summary, so the next
     // summarization request still sees the history it was carrying (#224).
-    const previousSummary = stripCompactionFallbackNotice(
-      prepared.value.previousSummary,
+    const previousSummary = previousSummaryBody(
+      stripCompactionFallbackNotice(prepared.value.previousSummary),
+      this.activeCompaction?.details,
     );
     return {
       ok: true as const,
@@ -7957,7 +7981,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     checkpoint: ContextCompactionRecord,
     reason: ContextCompactionReason,
     willRetry: boolean,
-    mustFitSafeBudget: boolean,
     fallback?: ContextCompactionFallback,
   ): Promise<CheckpointPersistResult> {
     const systemMessage = systemTranscriptCheckpoint(this.agent.state.messages);
@@ -7965,13 +7988,18 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ...checkpoint,
       details: { ...(isRecord(checkpoint.details) ? checkpoint.details : {}), ...(systemMessage ? { systemMessageJson: JSON.stringify(systemMessage) } : {}) },
     };
+    const beforeBudget = this.contextBudget(this.liveSessionContext().messages);
     const compactedBudget = this.contextBudget(
       this.liveSessionContext(checkpoint).messages,
     );
-    if (
-      mustFitSafeBudget &&
-      compactedBudget.tokens >= compactedBudget.hardLimit
-    ) {
+    const admission = admitCheckpoint({
+      reason,
+      before: beforeBudget.tokens,
+      after: compactedBudget.tokens,
+      hardLimit: compactedBudget.hardLimit,
+      autoThreshold: automaticCompactionThresholdFor(compactedBudget),
+    });
+    if (!admission.ok) {
       return "oversized";
     }
     // The composer would otherwise keep showing the last pre-compaction
@@ -8109,13 +8137,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         failureReason,
         tailScale,
       );
-      const persisted = await this.persistCheckpoint(
-        checkpoint,
-        reason,
-        willRetry,
-        true,
-        "retained_tail",
-      );
+      const persisted = await this.persistCheckpoint(checkpoint, reason, willRetry, "retained_tail");
       if (persisted === "persisted") return true;
       if (persisted === "failed") return false;
       if (tailScale <= COMPACTION_FALLBACK_MIN_TAIL_SCALE) {
@@ -8449,13 +8471,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     willRetry: boolean,
     retentionMode: CompactionRetentionMode,
   ): Promise<boolean> {
-    const mustFitSafeBudget =
-      reason === "overflow" || build.budget.tokens >= build.budget.hardLimit;
     const persisted = await this.persistCheckpoint(
       build.checkpoint,
       reason,
       willRetry,
-      mustFitSafeBudget,
     );
     if (persisted === "persisted" || persisted === "failed") {
       return persisted === "persisted";
@@ -8700,6 +8719,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               this.setAgentTools(this.activeTools());
             }
             this.pendingSteering.delete(event.message);
+            if (!this.pendingSteering.size) {
+              this.emit({ type: "status", status: this.getStatus() });
+            }
             // User input is now part of the model context: whatever the model
             // says next answers the user, not a completion notice, so the
             // ordinary response contract applies again.
@@ -9088,6 +9110,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           const endedAt = Date.now();
           const activeTool = this.activeToolCalls.get(event.toolCallId);
           this.activeToolCalls.delete(event.toolCallId);
+          const steeringSkipped = this.steeringAdmission.finish(event.toolCallId);
+          if (this.pendingSteering.size) {
+            this.emit({ type: "status", status: this.getStatus() });
+          }
           if (
             this.activeToolCalls.size === 0 &&
             !this.disposed &&
@@ -9111,7 +9137,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           this.emit({
             type: "tool_end",
             toolCallId: event.toolCallId,
-            result: event.result,
+            result: steeringSkipped && isRecord(event.result)
+              ? { ...event.result, details: { steeringSkipped: true } }
+              : event.result,
             isError: event.isError,
             ...(toolUsage ? { toolUsage } : {}),
           }, undefined, endedAt);
@@ -9690,6 +9718,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const toolNames = this.selectedMcpTools(input);
     this.pendingSteering.set(queued, { id: message.id, toolNames });
     this.agent.steer(queued);
+    this.steeringAdmission.invalidate(this.host, this.sessionId);
+    this.emit({ type: "status", status: this.getStatus() });
     this.steeringWaitAbort?.abort();
     // Main persists this echo through the same outbox as assistant messages.
     this.emit({ type: "message_start", message });
@@ -9811,6 +9841,18 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   getStatus(): AgentStatus {
+    const pendingInput = this.pendingSteering.keys().next().value;
+    const activeToolName = this.activeToolCalls.values().next().value?.toolName;
+    const activity: AgentActivity | undefined =
+      pendingInput?.role === "user" &&
+      !this.runCancelled &&
+      this.agentActivity?.phase !== "compacting"
+        ? {
+            phase: "steering-pending",
+            since: pendingInput.timestamp,
+            ...(activeToolName ? { toolName: activeToolName } : {}),
+          }
+        : this.agentActivity;
     return {
       sessionId: this.sessionId,
       isRunning:
@@ -9824,7 +9866,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       pendingToolConfirmations: 0,
       planningState: this.planningState,
       ...(this.pendingPlanId ? { pendingPlanId: this.pendingPlanId } : {}),
-      ...(this.agentActivity ? { activity: this.agentActivity } : {}),
+      ...(activity ? { activity } : {}),
     };
   }
 

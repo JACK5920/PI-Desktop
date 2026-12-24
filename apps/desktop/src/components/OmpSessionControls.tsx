@@ -2,10 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
-import { flattenOmpSessionTree, normalizeOmpForkableMessages, normalizeOmpSessionControlState, ompQueuePromotionPayload, ompQueueRemovalPayload } from "./omp-session-controls.mjs";
+import { formatToolDuration } from "../lib/tool-display";
+import { flattenOmpSessionTree, normalizeOmpBashResult, normalizeOmpForkableMessages, normalizeOmpLoopState, normalizeOmpSessionControlState, ompQueuePromotionPayload, ompQueueRemovalPayload } from "./omp-session-controls.mjs";
 import { IconChevronDown, IconMore, IconRefresh, IconX } from "./icons";
 import { Button, TooltipButton } from "./ui";
 import { useTransientOverlay } from "../hooks/use-transient-overlay";
+import { useOpenPreviewTarget } from "../hooks/use-preview-target";
 
 type QueueSnapshot = { steering: string[]; followUp: string[] };
 type CacheWarmingMode = "off" | "streaming" | "idle";
@@ -45,6 +47,7 @@ type OmpState = {
   sessionId?: string;
   leaseState?: "held" | "free" | "unknown";
   messageCount?: number;
+  loop?: { state: "waiting" | "running" | "paused"; limit?: { kind: "iterations"; initial: number; remaining: number } | { kind: "duration"; durationMs: number; deadlineMs: number } } | null;
 };
 type OmpStats = {
   totalMessages?: number;
@@ -135,6 +138,7 @@ async function stageOmpTreeImages(sessionId: string, images: Array<{ dataUrl: st
  * through OMP RPC; this panel never uses PI's queue or permission state. */
 export function OmpSessionControls({ sessionId, t }: { sessionId: string | null; t: TFunction }) {
   const showToast = useAppStore((state) => state.showToast);
+  const openPreviewTarget = useOpenPreviewTarget();
   const [open, setOpen] = useState(false);
   const sessionRootRef = useRef<HTMLDivElement>(null);
   const sessionTriggerRef = useRef<HTMLButtonElement>(null);
@@ -148,6 +152,9 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
   const [bash, setBash] = useState("");
   const [bashExcludeFromContext, setBashExcludeFromContext] = useState(false);
   const [bashOutput, setBashOutput] = useState("");
+  const [bashArtifactRef, setBashArtifactRef] = useState<string | null>(null);
+  const [bashArtifactElidedBytes, setBashArtifactElidedBytes] = useState<number | null>(null);
+  const [bashArtifactUnavailable, setBashArtifactUnavailable] = useState(false);
   const [compactInstructions, setCompactInstructions] = useState("");
   const [sessionName, setSessionName] = useState("");
   const [treeRows, setTreeRows] = useState<Array<{ id: string; parentId: string | null; type: string; role: string | null; depth: number; active: boolean; label: string | null; summary: string }>>([]);
@@ -318,7 +325,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
     treeGenerationRef.current += 1;
     statsGenerationRef.current += 1;
     forkableMessagesGenerationRef.current += 1;
-    setOpen(false); setState({}); setBashOutput(""); setBash(""); setBashExcludeFromContext(false); setBashRunning(false); setAutoRetrySelection(null); setCacheWarmingMode(null); setCacheWarmingEvent(null); setTreeRows([]); setTreeTruncated(false); setTreeLoading(false); setShowRawTreeEvents(false); setStats({}); setStatsLoading(false); setPanelMode("overview"); setSelectedTreeEntry(null); setBranchLabel(""); setForkableMessages([]); setForkableMessagesLoading(false); setActiveSection("queue"); setLastSyncedAt(null); setRefreshError(null);
+    setOpen(false); setState({}); setBashOutput(""); setBashArtifactRef(null); setBashArtifactElidedBytes(null); setBashArtifactUnavailable(false); setBash(""); setBashExcludeFromContext(false); setBashRunning(false); setAutoRetrySelection(null); setCacheWarmingMode(null); setCacheWarmingEvent(null); setTreeRows([]); setTreeTruncated(false); setTreeLoading(false); setShowRawTreeEvents(false); setStats({}); setStatsLoading(false); setPanelMode("overview"); setSelectedTreeEntry(null); setBranchLabel(""); setForkableMessages([]); setForkableMessagesLoading(false); setActiveSection("queue"); setLastSyncedAt(null); setRefreshError(null);
     if (sessionId) void refreshAll(sessionId).catch(() => undefined);
   }, [sessionId]);
 
@@ -332,6 +339,10 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
           steering: Array.isArray(frame.steering) ? frame.steering : [],
           followUp: Array.isArray(frame.followUp) ? frame.followUp : [],
         } }));
+      }
+      if (frame.type === "loop_updated") {
+        const loop = normalizeOmpLoopState(frame.loop);
+        if (loop !== undefined) setState((current) => ({ ...current, loop }));
       }
       if (frame.type === "cache_warming_start" || frame.type === "cache_warming_end") {
         setCacheWarmingEvent({
@@ -418,7 +429,11 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
         ...(bashExcludeFromContext && state.supportsBashExcludeFromContext === true ? { excludeFromContext: true } : {}),
       } });
       const data = response?.data;
-      setBashOutput(typeof data?.output === "string" ? data.output : JSON.stringify(data ?? response, null, 2));
+      const result = normalizeOmpBashResult(data, response);
+      setBashOutput(result.output);
+      setBashArtifactRef(result.artifactRef);
+      setBashArtifactElidedBytes(result.artifactElidedBytes);
+      setBashArtifactUnavailable(result.artifactUnavailable);
       setBash("");
     } catch (error) { showToast(error instanceof Error ? error.message : String(error), { variant: "error" }); }
     finally { setBashRunning(false); void refresh(sessionId).catch(() => undefined); }
@@ -535,6 +550,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
           <div><span>{t("settings.omp.sessionTokensLabel")}</span><strong>{Number.isFinite(totalTokens) ? totalTokens.toLocaleString() : "—"}</strong></div>
           <div><span>{t("settings.omp.sessionCostLabel")}</span><strong>{typeof stats.cost === "number" ? `$${stats.cost.toFixed(4)}` : "—"}</strong></div>
         </div>
+        {state.loop ? <div className="omp-session-loop-status" role="status"><span>{t("settings.omp.loopStatus")}</span><strong>{t(`settings.omp.loopState.${state.loop.state}`)}{state.loop.limit?.kind === "iterations" ? ` · ${t("settings.omp.loopIterationsRemaining", { count: state.loop.limit.remaining, total: state.loop.limit.initial })}` : state.loop.limit?.kind === "duration" ? ` · ${t("settings.omp.loopDurationLimit", { duration: formatToolDuration(Math.max(1, Math.ceil(state.loop.limit.durationMs / 1_000))) })}` : ""}</strong></div> : null}
         {contextPercent !== null ? <div className="omp-session-context-meter"><span>{t("settings.omp.sessionContextUsage", { percent: contextPercent.toFixed(1), tokens: Number(stats.contextUsage?.tokens) || 0, window: Number(stats.contextUsage?.contextWindow) || 0 })}</span><progress max={100} value={contextPercent} /></div> : null}
       </section>
       {refreshError ? <div className="omp-session-refresh-error" role="alert"><span>{refreshError}</span><button type="button" disabled={busy} onClick={() => void refreshAll().catch(() => undefined)}>{t("common.refresh")}</button></div> : null}
@@ -656,7 +672,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
       <details hidden={activeSection !== "bash"} className="omp-session-section" open>
         <summary><span>{t("settings.omp.nativeBash")}</span><span className="omp-session-section-summary-meta">{bashRunning ? t("settings.omp.bashRunning") : ""}<IconChevronDown size={14} aria-hidden="true" /></span></summary>
         <div className="omp-session-section-body">
-          <small>{t("settings.omp.nativeBashHint")}</small><label className="omp-session-checkbox"><input type="checkbox" checked={bashExcludeFromContext} disabled={state.supportsBashExcludeFromContext !== true || busy || bashRunning} onChange={(event) => setBashExcludeFromContext(event.target.checked)} />{t("settings.omp.bashExcludeFromContext")}</label>{state.supportsBashExcludeFromContext !== true ? <small>{t("settings.omp.bashExcludeFromContextUnsupported")}</small> : null}<span className="omp-session-inline"><input value={bash} onChange={(event) => setBash(event.target.value)} placeholder={t("settings.omp.nativeBashPlaceholder")} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void executeBash(); } }} /><button type="button" disabled={bashRunning || !bash.trim()} onClick={() => void executeBash()}>{bashRunning ? t("settings.omp.bashRunning") : t("settings.omp.runBash")}</button></span>{bashRunning ? <button type="button" disabled={busy} onClick={() => void run("abort_bash")}>{t("settings.omp.abortBash")}</button> : null}{bashOutput ? <pre className="omp-session-bash-output">{bashOutput}</pre> : null}
+          <small>{t("settings.omp.nativeBashHint")}</small><label className="omp-session-checkbox"><input type="checkbox" checked={bashExcludeFromContext} disabled={state.supportsBashExcludeFromContext !== true || busy || bashRunning} onChange={(event) => setBashExcludeFromContext(event.target.checked)} />{t("settings.omp.bashExcludeFromContext")}</label>{state.supportsBashExcludeFromContext !== true ? <small>{t("settings.omp.bashExcludeFromContextUnsupported")}</small> : null}<span className="omp-session-inline"><input value={bash} onChange={(event) => setBash(event.target.value)} placeholder={t("settings.omp.nativeBashPlaceholder")} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void executeBash(); } }} /><button type="button" disabled={bashRunning || !bash.trim()} onClick={() => void executeBash()}>{bashRunning ? t("settings.omp.bashRunning") : t("settings.omp.runBash")}</button></span>{bashRunning ? <button type="button" disabled={busy} onClick={() => void run("abort_bash")}>{t("settings.omp.abortBash")}</button> : null}{bashOutput ? <pre className="omp-session-bash-output">{bashOutput}</pre> : null}{bashArtifactRef ? <button type="button" className="omp-session-bash-artifact" onClick={() => openPreviewTarget({ kind: "file", path: bashArtifactRef })}>{t("settings.omp.openSavedBashOutput")}</button> : null}{bashArtifactElidedBytes !== null ? <small role="status">{t("settings.omp.bashArtifactElided", { bytes: bashArtifactElidedBytes.toLocaleString() })}</small> : null}{bashArtifactUnavailable ? <small role="status">{t("settings.omp.bashArtifactUnavailable")}</small> : null}
         </div>
       </details>
       <details hidden={activeSection !== "activity"} className="omp-session-section" open>

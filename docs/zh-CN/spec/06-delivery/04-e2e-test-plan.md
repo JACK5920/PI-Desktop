@@ -9029,6 +9029,13 @@ runner 会在运行时的隔离临时目录中生成六个插件形态 fixture�
 - **链接规格**：`04-ux/09-interaction-patterns.md` §9.1；ADR transcript-reading-ownership；D287、D302、D430
 - **验收**：C（对话与流式）、E（工具与权限）、品质
 - **里程碑**：M6+
+
+#### E2E-CHAT-delayed-upward-wheel
+
+- **先决条件**：对话或子代理面板高度超过一个视口，并处于跟随最新消息状态。
+- **步骤**：在一次向上滚轮输入期间让主线程停顿超过 200 毫秒；随后扩展内容、点击“跳到最新”，再触发一次只改变布局底部位置的变更。
+- **预期**：保留滚轮造成的阅读位置并显示跳转控件；内容增长不会把读者拉回底部。点击“跳到最新”恢复跟随；没有输入的布局变化不退出跟随。
+- **状态**：自动化。`pnpm test:e2e:transcript-delayed-wheel` 用可信 Chromium 滚轮输入驱动真实滚动 hook；`apps/desktop/test/upward-wheel-intent.test.mjs` 覆盖方向、修饰键、过期和取消。
 - **状态**：部分自动化。`pnpm test:e2e:transcript-disclosure` 在真实的 600 CSS px Electron 视口中挂载真实的转录滚动 hook 与真实的工具行，用真实 DOM 点击标题，并对转录以及嵌套跟随滚动器断言标题相对滚动器顶边的偏移与滚动偏移；没有该修复时，同一个夹具会报告标题移动了整个展开详情的高度。夹具未链接应用样式表，因此高度来自内联填充与组件自身的固有尺寸。`disclosure-anchor.test.mjs` 覆盖纯锚点与输入归属数学，`transcript-disclosure-reading.test.mjs` 覆盖接线。键盘、滚轮与活动组动画路径仍属补充验证。
 #### E2E-CHAT-running-status-survives-output-pauses
 

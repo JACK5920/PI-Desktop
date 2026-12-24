@@ -161,6 +161,17 @@ const provider: RuntimeProviderConfig = {
   },
 };
 
+function compactionTestProvider(): RuntimeProviderConfig {
+  return {
+    ...provider,
+    modelConfig: {
+      ...provider.modelConfig!,
+      contextWindow: 32_000,
+      maxTokens: 4_096,
+    },
+  };
+}
+
 const commandShell: CommandShellOption = {
   id: "bash",
   label: "Bash",
@@ -3843,6 +3854,33 @@ describe("DesktopAgentRuntime live activity", () => {
       ).length,
     ).toBe(statusCount);
 
+    await runtime.dispose();
+  });
+
+  it("surfaces a pending follow-up while an earlier tool settles", async () => {
+    const runtime = createRuntime();
+    (runtime as any).setAgentActivity({ phase: "waiting-model", since: 100 });
+    (runtime as any).pendingSteering.set(
+      { role: "user", content: "follow up", timestamp: 250 },
+      { id: "follow-up-message", toolNames: [] },
+    );
+    (runtime as any).activeToolCalls.set("tool-1", {
+      toolName: "Read",
+      args: { path: "note.md" },
+      startedAt: 200,
+    });
+    expect(runtime.getStatus().activity).toEqual({
+      phase: "steering-pending",
+      since: 250,
+      toolName: "Read",
+    });
+    (runtime as any).activeToolCalls.clear();
+    expect(runtime.getStatus().activity).toEqual({
+      phase: "steering-pending",
+      since: 250,
+    });
+    (runtime as any).pendingSteering.clear();
+    expect(runtime.getStatus().activity).toEqual({ phase: "waiting-model", since: 100 });
     await runtime.dispose();
   });
 });
@@ -8883,13 +8921,14 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     const onEvent = vi.fn();
     const host = { call: vi.fn().mockResolvedValue(undefined) };
     const runtime = createRuntime({
+      provider: compactionTestProvider(),
       host,
       onEvent,
       history: [
         {
           id: "old-user",
           role: "user",
-          content: "older task context",
+          content: `older task context ${"x".repeat(80_000)}`,
           createdAt: "2026-07-28T00:00:00Z",
           status: "complete",
         },
@@ -8946,7 +8985,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await runtime.dispose();
   });
 
-  it("shrinks a terminal checkpoint tail when a new prompt leaves no history to summarize", async () => {
+  it("does not write a redundant checkpoint when a terminal tail has no history to compact", async () => {
     const host = { call: vi.fn().mockResolvedValue(undefined) };
     const runtime = createRuntime({
       host,
@@ -8982,20 +9021,11 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       "generateCompaction",
     );
 
-    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(
-      true,
-    );
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
     expect(generateCompaction).not.toHaveBeenCalled();
-    expect(host.call).toHaveBeenCalledWith(
-      "session.appendCompaction",
-      expect.objectContaining({
-        compaction: expect.objectContaining({
-          details: expect.objectContaining({ fallback: "retained_tail" }),
-          summary: expect.stringContaining("The previous task summary."),
-        }),
-      }),
-    );
+    expect(host.call).not.toHaveBeenCalled();
+    expect((runtime as any).activeCompaction.summary).toBe("The previous task summary.");
     await runtime.dispose();
   });
 
@@ -9056,11 +9086,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await runtime.dispose();
   });
 
-  it("keeps the carried summary when a fallback checkpoint is the terminal entry", async () => {
-    // The rebuild path (`fallbackPreparation`) carries the terminal summary
-    // into a smaller-tail checkpoint. When that terminal entry is itself a
-    // fallback, the notice must be stripped without losing the summary it
-    // carries, or the older context disappears for good (#224).
+  it("keeps a terminal fallback summary untouched when no smaller checkpoint can be admitted", async () => {
     const host = { call: vi.fn().mockResolvedValue(undefined) };
     const runtime = createRuntime({
       host,
@@ -9098,20 +9124,12 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     });
     const generateCompaction = vi.spyOn(runtime as any, "generateCompaction");
 
-    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(
-      true,
-    );
+    const originalSummary = (runtime as any).activeCompaction.summary;
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
     expect(generateCompaction).not.toHaveBeenCalled();
-    expect(host.call).toHaveBeenCalledWith(
-      "session.appendCompaction",
-      expect.objectContaining({
-        compaction: expect.objectContaining({
-          details: expect.objectContaining({ fallback: "retained_tail" }),
-          summary: expect.stringContaining("The earlier task summary."),
-        }),
-      }),
-    );
+    expect(host.call).not.toHaveBeenCalled();
+    expect((runtime as any).activeCompaction.summary).toBe(originalSummary);
     await runtime.dispose();
   });
 
@@ -10550,7 +10568,11 @@ describe("DesktopAgentRuntime subagents", () => {
       }
       await vi.waitFor(() => expect(requests.length).toBeGreaterThanOrEqual(3));
       expect(JSON.stringify(requests[2])).toContain("Correct the plan now.");
-      expect(JSON.stringify(requests[2])).toContain("Interrupted by new user input");
+      expect(JSON.stringify(requests[2])).toContain(
+        timing === "before"
+          ? "Skipped because new user input is waiting."
+          : "Interrupted by new user input.",
+      );
       const delegate = subagentRuns.calls[0] as { signal: AbortSignal };
       expect(delegate.signal.aborted).toBe(false);
       expect(runtime.getStatus().currentTurnId).toBe("active-turn");
@@ -13061,18 +13083,20 @@ describe("compaction fallback retention (#827)", () => {
 
   it("keeps the real recent window when an automatic summary fails", async () => {
     const host = { call: vi.fn().mockResolvedValue(undefined) };
-    const runtime = createRuntime({ host });
+    const runtime = createRuntime({ host, provider: compactionTestProvider() });
     (runtime as any).fullEntries = [
-      messageEntry("user-1", null, userNote("start the migration", 1), 0),
-      messageEntry("assistant-1", "user-1", assistantNote("I mapped the schema.", 2), 1),
-      messageEntry("assistant-2", "assistant-1", toolStep(["tool-1"], 3), 2),
+      messageEntry("old-user", null, userNote("prior work", 0), 0),
+      messageEntry("old-assistant", "old-user", assistantNote("x".repeat(80_000), 1), 1),
+      messageEntry("user-1", "old-assistant", userNote("start the migration", 2), 2),
+      messageEntry("assistant-1", "user-1", assistantNote("I mapped the schema.", 3), 3),
+      messageEntry("assistant-2", "assistant-1", toolStep(["tool-1"], 4), 4),
       messageEntry(
         "tool-1",
         "assistant-2",
-        toolOutput("tool-1", "CREATE TABLE projects (id TEXT)", 4),
-        3,
+        toolOutput("tool-1", "CREATE TABLE projects (id TEXT)", 5),
+        5,
       ),
-      messageEntry("user-2", "tool-1", userNote("now rename the column", 5), 4),
+      messageEntry("user-2", "tool-1", userNote("now rename the column", 6), 6),
     ];
     failingSummary(runtime);
 
@@ -13162,8 +13186,9 @@ describe("compaction fallback retention (#827)", () => {
     )).resolves.toBe(true);
 
     expect(attemptedTokens.length).toBeGreaterThan(1);
-    expect(attemptedTokens.slice(0, -1).every((tokens) => tokens >= 2_000)).toBe(true);
-    expect(attemptedTokens.at(-1)).toBeLessThan(2_000);
+    expect(attemptedTokens.some((tokens) => tokens >= 2_000)).toBe(true);
+    expect(attemptedTokens.slice(0, -1).every((tokens) => tokens >= 1_800)).toBe(true);
+    expect(attemptedTokens.at(-1)).toBeLessThan(1_800);
     const checkpoint = appendedCheckpoint(host);
     expect(checkpoint.details).toMatchObject({ fallback: "retained_tail" });
     expect(checkpoint.retainedTail[0].content[0].text.length).toBeLessThan(10_000);
@@ -13172,22 +13197,24 @@ describe("compaction fallback retention (#827)", () => {
 
   it("restores the same window for a completed turn without inventing a request", async () => {
     const host = { call: vi.fn().mockResolvedValue(undefined) };
-    const runtime = createRuntime({ host });
+    const runtime = createRuntime({ host, provider: compactionTestProvider() });
     (runtime as any).fullEntries = [
-      messageEntry("user-1", null, userNote("start the migration", 1), 0),
-      messageEntry("assistant-1", "user-1", assistantNote("I mapped the schema.", 2), 1),
-      messageEntry("assistant-2", "assistant-1", toolStep(["tool-1"], 3), 2),
+      messageEntry("old-user", null, userNote("prior work", 0), 0),
+      messageEntry("old-assistant", "old-user", assistantNote("x".repeat(80_000), 1), 1),
+      messageEntry("user-1", "old-assistant", userNote("start the migration", 2), 2),
+      messageEntry("assistant-1", "user-1", assistantNote("I mapped the schema.", 3), 3),
+      messageEntry("assistant-2", "assistant-1", toolStep(["tool-1"], 4), 4),
       messageEntry(
         "tool-1",
         "assistant-2",
-        toolOutput("tool-1", "CREATE TABLE projects (id TEXT)", 4),
-        3,
+        toolOutput("tool-1", "CREATE TABLE projects (id TEXT)", 5),
+        5,
       ),
       messageEntry(
         "assistant-3",
         "tool-1",
-        assistantNote("The migration is complete: 3 files changed.", 5),
-        4,
+        assistantNote("The migration is complete: 3 files changed.", 6),
+        6,
       ),
     ];
     failingSummary(runtime);
@@ -13312,9 +13339,9 @@ describe("compaction fallback retention (#827)", () => {
 
   it("records why a fallback had to run", async () => {
     const host = { call: vi.fn().mockResolvedValue(undefined) };
-    const runtime = createRuntime({ host });
+    const runtime = createRuntime({ host, provider: compactionTestProvider() });
     (runtime as any).fullEntries = [
-      messageEntry("user-1", null, userNote("continue the migration", 1), 0),
+      messageEntry("user-1", null, userNote(`continue the migration ${"x".repeat(80_000)}`, 1), 0),
     ];
 
     await expect(

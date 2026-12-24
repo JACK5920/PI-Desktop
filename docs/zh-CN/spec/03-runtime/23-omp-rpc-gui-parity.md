@@ -4,9 +4,9 @@
 
 ## 版本与权威来源
 
-- 当前对齐基线为 OMP **19.8.4**，由 `omp-rpc-native-integration.test.mjs` 使用的隔离可执行文件验证。
+- 当前对齐基线为 OMP **19.8.14**，由 `omp-rpc-native-integration.test.mjs` 使用的隔离可执行文件验证。
 - 若引擎提供，运行时会协商公开 RPC v2 协议。桌面测试中的固定命令和出站帧清单是可执行兼容性门槛；只有核对发布源码和隔离原生二进制后才能更新。
-- 兼容性测试不会激活或替换用户当前受管引擎。19.8.4 二进制是独立的隔离测试程序，与活动受管引擎和用户 profile 分开。
+- 兼容性测试不会激活或替换用户当前受管引擎。19.8.14 二进制是独立的隔离测试程序，与活动受管引擎和用户 profile 分开。
 - 验收测试不使用真实账号、凭据、服务商请求、模型生成或用户会话。
 
 ## 19.8.3–19.8.4 新增能力的图形界面等价项
@@ -37,7 +37,17 @@
 | xAI prompt-cache 会话头 | 仅当自定义 OMP 模型使用受支持的 OpenAI API 类型且目标主机精确为 `api.x.ai` 时，添加 `compat.promptCacheSessionHeader: x-grok-conv-id`。既有应用托管 xAI 自定义模型会在 OMP 读取模型目录前幂等升级。其他服务商和 API 类型不变。 | `omp-custom-model.test.mjs`；模型 profile 序列化与迁移回归。 |
 | `clear_context` | OMP 专属会话操作，执行前明确确认；原生会话忙碌时禁用。主进程经受限通道发送原生命令，核实新追加的重置边界位于活动分支，再用清空后的 OMP `get_messages` 快照替换 PI transcript。持久化意图日志可在中断后重放 Host 镜像替换；原生会话 ID、标题、模型、设置和旧原生会话树均保留。排队输入会报告丢弃数量。此命令不进入 Renderer 通用 RPC 白名单。 | `omp-session-controls.test.mjs`、命令对齐检查及隔离 OMP 19.4.1 原生清空/恢复测试。 |
 
-`omp-rpc-command-parity.test.mjs` 清单包含为 19.8.4 核实的 78 个公开命令，并检查每项均由显式 IPC 白名单、内部路由或明确记录的不支持边界处理；同时确认 `clear_context` 只能通过专用事务会话操作调用。该清单不是向 Renderer 暴露任意 RPC 或文件访问的许可。没有专用可见控件的命令仅限现有专用界面、内部运行流程或明确的不支持响应；不得静默回退到 PI Agent Runtime 或 PI Host 工具。
+## OMP 19.8.14 RPC 图形界面新增能力
+
+| 原生能力 | 桌面端入口 | 契约与回归覆盖 |
+| --- | --- | --- |
+| 循环状态（`get_state.loop`、`loop_updated`） | Composer 显示会话级的等待/运行/暂停紧凑状态；会话检查器刷新同一状态，并在引擎提供时显示迭代或时长限制。不展示提示词或 Shell 条件内容。 | `omp-session-controls.test.mjs`、`omp-rpc-frame-parity.test.mjs` 及隔离版 19.8.14 `get_state` 测试。 |
+| 听写麦克风电平（`dictation_levels`） | Composer 仅接受当前 `captureId` 对应的有限 0–1 电平；旧录音帧会丢弃，并在录音结束或进程退出时清零。音频采集和转写仍由 OMP 管理。 | 电平归一化回归与 19.8.14 帧清单；实体设备验收另行处理。 |
+| RPC Bash `artifactId` | OMP 返回数字保存输出 ID 时，会话检查器通过现有会话专属解析器打开 `local://<id>.log`。若存在 `artifactElidedBytes`，界面会标明文件是有界样本，不会声称内容无损。无效 ID、跨会话文件与不安全路径仍会被拒绝。 | `omp-session-controls.test.mjs`、`omp-local-spill-ref.test.mjs` 及隔离大输出 Bash 测试。 |
+
+`todo_updated` 不属于 OMP 19.8.14 的公开 RPC 契约。原生待办变化通过 `set_todos` 命令返回的 `data.todoPhases`、既有 todo 工具结果及后续 `get_state.todoPhases` 快照体现；桌面端不宣称存在主动推送的待办更新事件。
+
+`omp-rpc-command-parity.test.mjs` 清单包含经 19.8.14 核实的 78 个公开命令，并检查每项均由显式 IPC 白名单、内部路由或明确记录的不支持边界处理；同时确认 `clear_context` 只能通过专用事务会话操作调用。该清单不是向 Renderer 暴露任意 RPC 或文件访问的许可。没有专用可见控件的命令仅限现有专用界面、内部运行流程或明确的不支持响应；不得静默回退到 PI Agent Runtime 或 PI Host 工具。
 
 ## 不变量
 
@@ -60,8 +70,8 @@ OMP 发布版更新时：
 3. 有匹配可执行文件时，使用临时 profile 和数据目录验证协议协商、状态/模型读取、新增或变化的 RPC 命令、扩展事件与错误形态。不得使用活动受管 profile 或发起真实模型请求。
 4. 运行 i18n 校验、桌面类型检查、桌面构建和 `git diff --check`；分别记录测试二进制版本/哈希与活动受管引擎版本。
 
-## 19.8.4 RPC 明确限制
+## 19.8.14 RPC 明确限制
 
-- 19.8.4 公开 RPC 的 `prompt` 接受文本和 `images`，没有音频附件字段。OMP 对受支持模型的 WAV/MP3 prompt 附件无法通过此 RPC 命令表达。桌面端 Live Voice 和听写属于不同的 RPC 能力，不能据此宣称支持音频文件附件。
-- Antigravity CLI 登录会在风险提示后给出授权 URL，但 OMP 19.8.4 随后会因 RPC 模式不支持该服务商流程所需的 secret input 而拒绝请求。GUI 保留 URL/错误事件，不声称可以通过 RPC 完成该服务商登录。这是引擎协议限制，不是 Renderer 缺少输入控件。
+- 19.8.14 公开 RPC 的 `prompt` 接受文本和 `images`，没有音频附件字段。OMP 对受支持模型的 WAV/MP3 prompt 附件无法通过此 RPC 命令表达。桌面端 Live Voice 和听写属于不同的 RPC 能力，不能据此宣称支持音频文件附件。
+- Antigravity CLI 登录会在风险提示后给出授权 URL，但 OMP 19.8.14 随后会因 RPC 模式不支持该服务商流程所需的 secret input 而拒绝请求。GUI 保留 URL/错误事件，不声称可以通过 RPC 完成该服务商登录。这是引擎协议限制，不是 Renderer 缺少输入控件。
 - OMP 终端渲染器、键盘处理、独立 `<omp-tool-view>`，以及公开 RPC 不支持的音频或粘贴流程仍不在图形界面对齐范围内。桌面等价工作流必须如实描述，不能说成与 TUI 完全相同。
