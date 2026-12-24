@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.23.2",
+    date: "2026-12-24",
+    highlights: [
+      "OMP 19.8.14 yerel oturum denetimlerini kullanın; döngü, dikte ve görev durumlarını canlı izleyin.",
+      "Uzun iletiler daraltıldığında akıcı kalır ve çok uzun Bash hatalarının gerçek son kısmı korunur.",
+      "İptal ve gecikmeli giriş durumlarında arama, izinler, arka plan görevleri ve konuşma kaydırması daha güvenilir çalışır.",
+    ],
+  },
+  {
     version: "0.23.1",
     date: "2026-12-03",
     highlights: [

@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.23.2",
+    date: "2026-12-24",
+    highlights: [
+      "Nutzen Sie native OMP-19.8.14-Sitzungssteuerungen mit Live-Status für Schleifen, Diktat und Aufgaben.",
+      "Lange Nachrichten bleiben beim Zusammenklappen reaktionsschnell; bei sehr langen Bash-Fehlern bleibt das tatsächliche Ende erhalten.",
+      "Suche, Berechtigungen, Hintergrundaufgaben und Chat-Scrolling bleiben auch bei Abbruch und verzögerter Eingabe zuverlässiger.",
+    ],
+  },
+  {
     version: "0.23.1",
     date: "2026-12-03",
     highlights: [

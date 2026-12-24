@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.23.2",
+    date: "2026-12-24",
+    highlights: [
+      "Utilisez les commandes de session natives d’OMP 19.8.14 et suivez en direct les boucles, la dictée et les tâches.",
+      "Les longs messages restent fluides une fois repliés et les erreurs Bash volumineuses conservent leur vraie fin.",
+      "La recherche, les autorisations, les tâches d’arrière-plan et le défilement sont plus fiables après une annulation ou une saisie tardive.",
+    ],
+  },
+  {
     version: "0.23.1",
     date: "2026-12-03",
     highlights: [

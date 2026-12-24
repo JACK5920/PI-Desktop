@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.23.2",
+    date: "2026-12-24",
+    highlights: [
+      "桌面端現在可使用 OMP 19.8.14 原生工作階段控制，並即時查看循環、聽寫與任務狀態。",
+      "長訊息摺疊時保持介面流暢，Bash 錯誤資訊過長時仍保留真正的末尾內容。",
+      "提升搜尋、權限、背景任務與對話捲動在取消操作及延遲輸入時的可靠性。",
+    ],
+  },
+  {
     version: "0.23.1",
     date: "2026-12-03",
     highlights: [

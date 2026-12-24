@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.23.2",
+    date: "2026-12-24",
+    highlights: [
+      "OMP 19.8.14 네이티브 세션 제어를 사용하고 루프, 받아쓰기, 작업 상태를 실시간으로 확인할 수 있습니다.",
+      "긴 메시지를 접었을 때도 화면이 원활하고, 매우 긴 Bash 오류에서도 실제 마지막 부분을 보존합니다.",
+      "취소와 지연된 입력 상황에서 검색, 권한, 백그라운드 작업, 대화 스크롤의 안정성이 향상되었습니다.",
+    ],
+  },
+  {
     version: "0.23.1",
     date: "2026-12-03",
     highlights: [

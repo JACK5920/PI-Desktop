@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.23.2",
+    date: "2026-12-24",
+    highlights: [
+      "Use OMP 19.8.14 native session controls with live loop, dictation, and task-status updates.",
+      "Keep long messages responsive and retain the true tail of oversized Bash errors.",
+      "Make search, permissions, background tasks, and transcript scrolling more reliable under cancellation and delayed input.",
+    ],
+  },
+  {
     version: "0.23.1",
     date: "2026-12-03",
     highlights: [

@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.23.2",
+    date: "2026-12-24",
+    highlights: [
+      "桌面端现可使用 OMP 19.8.14 原生会话控制，并实时查看循环、听写和任务状态。",
+      "长消息折叠时保持界面流畅，Bash 错误信息过长时保留真正的末尾内容。",
+      "提升搜索、权限、后台任务和对话滚动在取消操作及延迟输入时的可靠性。",
+    ],
+  },
+  {
     version: "0.23.1",
     date: "2026-12-03",
     highlights: [

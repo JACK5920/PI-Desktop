@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.23.2",
+    date: "2026-12-24",
+    highlights: [
+      "Use os controles nativos de sessão do OMP 19.8.14 e acompanhe em tempo real loops, ditado e tarefas.",
+      "Mensagens longas continuam fluidas quando recolhidas, e erros extensos do Bash preservam seu trecho final verdadeiro.",
+      "Buscas, permissões, tarefas em segundo plano e rolagem ficam mais confiáveis após cancelamentos ou entradas atrasadas.",
+    ],
+  },
+  {
     version: "0.23.1",
     date: "2026-12-03",
     highlights: [
