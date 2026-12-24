@@ -760,14 +760,14 @@ test("native OMP 18.22.1+ risk warning is a cancellable pre-auth RPC input", asy
   }
 });
 
-test("native OMP 18.22.1+ only reveals the provider authorization URL after explicit risk acceptance", async (t) => {
+test("native OMP 19.8.4 reports the unsupported secret-input boundary after explicit provider risk acceptance", async (t) => {
   const binary = process.env.PI_OMP_BINARY;
-  if (!binary) { t.skip("Set PI_OMP_BINARY to verify the isolated native OMP login prompt."); return; }
+  if (!binary) { t.skip("Set PI_OMP_BINARY to verify the isolated native OMP login boundary."); return; }
   const { stdout } = await new Promise((resolve, reject) => {
     import("node:child_process").then(({ execFile }) => execFile(binary, ["--version"], { windowsHide: true }, (error, out) => error ? reject(error) : resolve({ stdout: out })));
   });
   const version = String(stdout).match(/\d+\.\d+\.\d+/)?.[0];
-  if (!isOmpVersionAtLeast(version, "18.22.1")) { t.skip("The RPC risk acknowledgement requires native OMP 18.22.1 or newer."); return; }
+  if (version !== "19.8.4") { t.skip("This regression records the current OMP 19.8.4 Antigravity CLI RPC boundary."); return; }
 
   const OmpRpcRuntime = await loadOmpRpcRuntime();
   const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-risk-acceptance-"));
@@ -785,14 +785,13 @@ test("native OMP 18.22.1+ only reveals the provider authorization URL after expl
     const warning = await collector.waitFor((event) => event.sessionId === sessionId && event.frame.type === "extension_ui_request" && event.frame.method === "input");
     assert.equal(warning.frame.placeholder, "yes");
     runtime.respondExtensionUi(sessionId, { type: "extension_ui_response", id: warning.frame.id, value: "yes" });
-
     const authorization = await collector.waitFor((event) => event.sessionId === sessionId && (
       event.frame.type === "auth_url" ||
       (event.frame.type === "extension_ui_request" && event.frame.method === "open_url")
     ));
     assert.ok(typeof authorization.frame.url === "string" || typeof authorization.frame.launchUrl === "string");
     assert.ok(collector.events.indexOf(warning) < collector.events.indexOf(authorization), "the authorization URL must follow explicit risk acceptance");
-    await assert.rejects(login, /sign-in failed|Login cancelled/i, "the isolated test intentionally does not complete the browser OAuth callback");
+    await assert.rejects(login, /requires secret input, which is not supported in RPC mode/i);
   } finally {
     await runtime.stopAll().catch((error) => {
       assert.match(String(error), /OMP RPC session closed/, "only tolerate the expected process-close response after the no-browser sign-in test");
@@ -880,6 +879,85 @@ test("native OMP exposes command catalog, BTW history and subagent snapshots in 
     assert.equal(hasOmpTodoSnapshot(todoTree.data?.tree, todoTree.data?.leafId, todoFixture), true);
     await assert.rejects(runtime.command("native-capability-smoke", "live_connect", { sdpOffer: "" }), /live_connect requires a non-empty sdpOffer/i);
   } finally { await runtime.stopAll(); await rm(rootDir, { recursive: true, force: true }); }
+});
+
+test("native OMP 19.8.4 exposes desktop capability state, plan toggles, and local handoff without a model call", async (t) => {
+  const binary = process.env.PI_OMP_BINARY;
+  if (!binary) { t.skip("Set PI_OMP_BINARY to validate OMP 19.8.4 desktop capability parity."); return; }
+  const { stdout } = await new Promise((resolve, reject) => {
+    import("node:child_process").then(({ execFile }) => execFile(binary, ["--version"], { windowsHide: true }, (error, out) => error ? reject(error) : resolve({ stdout: out })));
+  });
+  assert.match(stdout, /\bomp\/19\.8\.4\b/, "this parity case is pinned to the managed OMP 19.8.4 binary");
+
+  const OmpRpcRuntime = await loadOmpRpcRuntime();
+  const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-1984-desktop-parity-"));
+  const profileDir = join(rootDir, "runtime", "profile");
+  const providerRequests = [];
+  const apiServer = createServer((request, response) => {
+    providerRequests.push({ method: request.method, url: request.url });
+    response.writeHead(500, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: "The parity test must not call a model." }));
+  });
+  await new Promise((resolve, reject) => {
+    apiServer.once("error", reject);
+    apiServer.listen(0, "127.0.0.1", resolve);
+  });
+  const address = apiServer.address();
+  assert.ok(address && typeof address === "object");
+  await mkdir(profileDir, { recursive: true });
+  await writeFile(join(profileDir, "models.json"), JSON.stringify({ providers: {
+    pi_parity_test: {
+      baseUrl: `http://127.0.0.1:${address.port}/v1`, api: "openai-completions", apiKey: "isolated-parity-key",
+      models: [{ id: "parity-model", name: "Parity model", contextWindow: 32000, maxTokens: 4096, input: ["text"], reasoning: false }],
+    },
+  } }));
+  await writeFile(join(profileDir, "pi-selected-model.json"), JSON.stringify({ provider: "pi_parity_test", modelId: "parity-model" }));
+
+  const events = [];
+  const sessionId = "native-19-8-4-desktop-parity";
+  const runtime = new OmpRpcRuntime({ rootDir, manager: { getExecutablePath: async () => binary }, emit: (event) => events.push(event) });
+  try {
+    await runtime.attach({ sessionId, cwd: rootDir }, { includeMessages: false });
+    const state = await runtime.command(sessionId, "get_state");
+    for (const field of [
+      "fastModeEnabled", "fastModeActive", "fastModeSupported", "planModeEnabled",
+      "extendedContextEnabled", "computerActive", "dictationAvailable", "advisorEnabled",
+    ]) assert.equal(typeof state.data?.[field], "boolean", `native get_state must expose ${field}`);
+    assert.ok(Array.isArray(state.data?.advisors), "native get_state must return the advisor overview list");
+
+    const waitForPlanState = async (enabled) => {
+      const deadline = Date.now() + 5_000;
+      let next;
+      do {
+        next = await runtime.command(sessionId, "get_state");
+        if (next.data?.planModeEnabled === enabled) return next.data;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      } while (Date.now() < deadline);
+      assert.equal(next?.data?.planModeEnabled, enabled, `plan mode should switch to ${enabled}`);
+      return next.data;
+    };
+    if (state.data.planModeEnabled !== true) {
+      await runtime.prompt({ sessionId, cwd: rootDir, message: "/plan on" });
+      await waitForPlanState(true);
+    }
+    await runtime.prompt({ sessionId, cwd: rootDir, message: "/plan off" });
+    await waitForPlanState(false);
+
+    const handoff = await runtime.command(sessionId, "handoff", { local: true });
+    assert.equal(handoff.success, true, "local handoff is a supported RPC command");
+    if (typeof handoff.data?.savedPath === "string") {
+      const saved = await readFile(handoff.data.savedPath, "utf8");
+      assert.match(saved, /requests|pathsNamedByCalls/, "a local handoff should be the native reviewable artifact");
+    } else {
+      assert.equal(handoff.data, null, "an empty branch may correctly have no local handoff artifact");
+    }
+    assert.equal(providerRequests.some((request) => request.method === "POST"), false, `plan toggles and local handoff must not submit model requests: ${JSON.stringify(providerRequests)}`);
+    assert.equal(events.some((event) => event.frame?.type === "agent_start"), false, "these native controls must not start a model turn");
+  } finally {
+    await runtime.stopAll();
+    await new Promise((resolve) => apiServer.close(resolve));
+    await removeTestDirectoryWithRetries(rootDir);
+  }
 });
 
 test("native OMP 19.4.1 accepts the validated managed tool-interceptor profile overlay", async (t) => {
@@ -1083,6 +1161,14 @@ test("native OMP historical entry fork preserves the parent and restores both ma
   const apiServer = createServer((request, response) => {
     request.resume();
     request.on("end", () => {
+      // OMP may probe provider metadata during startup. Only a chat-completion
+      // request consumes a scripted assistant response; discovery must not
+      // shift the branch fixture's deterministic turn order.
+      if (request.method !== "POST" || !String(request.url ?? "").includes("/chat/completions")) {
+        response.writeHead(404, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: "No model discovery endpoint in this fixture." }));
+        return;
+      }
       const content = responses[Math.min(responseIndex++, responses.length - 1)];
       response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "close" });
       response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\n`);
@@ -1281,6 +1367,13 @@ test("native OMP historical edit creates a durable sibling in the same session",
     const chunks = [];
     request.on("data", (chunk) => chunks.push(chunk));
     request.on("end", () => {
+      // Provider/catalog probes are not model turns. Keep the fake completion
+      // sequence aligned with actual inference requests on newer OMP releases.
+      if (request.method !== "POST" || !String(request.url ?? "").includes("/chat/completions")) {
+        response.writeHead(404, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: "No model discovery endpoint in this fixture." }));
+        return;
+      }
       apiRequestBodies.push(Buffer.concat(chunks).toString("utf8"));
       const content = responses[Math.min(responseIndex++, responses.length - 1)];
       response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "close" });
@@ -1670,6 +1763,15 @@ test("OMP history edits use persisted native message ids and reject PI transcrip
   assert.match(runtime, /originalLeafId[\s\S]*?OMP 原生分支叶节点未恢复/);
   assert.match(ipc, /OMP 会话只支持通过原生历史树编辑消息/);
   assert.match(ipc, /req\.truncateFromMessageId/);
+});
+
+test("OMP normal prompts carry Composer file chips as native file-path context", async () => {
+  const ipc = await read("../electron/main/ipc/agent-ipc.ts");
+  const attachments = await read("../electron/main/prompt-attachments.ts");
+  assert.match(ipc, /const modelContent = appendPromptFallbackPaths\(\s*promptContent,\s*preparedAttachments,/);
+  assert.match(ipc, /ompRpcRuntime\.prompt\(\{[\s\S]*?message: modelContent,[\s\S]*?images,/);
+  assert.match(attachments, /export function appendPromptFallbackPaths\([\s\S]*?formatFileInsert\(attachment\.fallbackPath, "file"\)/);
+  assert.match(ipc, /preparePromptAttachments\([\s\S]*?preparedAttachments/);
 });
 
 test("OMP turn completion waits for native session settlement when async work remains", async () => {

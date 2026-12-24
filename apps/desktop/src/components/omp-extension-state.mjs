@@ -73,3 +73,12 @@ export function normalizeOmpEditorText(value) {
     ? value
     : null;
 }
+
+export function normalizeOmpAdvisorNames(value, limit = 8) {
+  if (!Array.isArray(value) || !Number.isSafeInteger(limit) || limit < 1) return [];
+  return value.flatMap((name) => {
+    if (typeof name !== "string") return [];
+    const normalized = name.trim().replace(/\s+/g, " ").slice(0, 100);
+    return normalized ? [normalized] : [];
+  }).slice(0, limit);
+}

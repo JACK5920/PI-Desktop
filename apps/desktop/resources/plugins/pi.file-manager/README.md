@@ -123,6 +123,13 @@ placeholder. Remote URLs, absolute paths and images beside external documents
 remain placeholders; previewing a document grants no new filesystem or network
 access. Reload the document to refresh its images.
 
+Markdown headings and fenced code blocks accept CommonMark's 0–3 leading spaces;
+fence info strings use their first word as the language. Valid `http`, `https`
+and `mailto` links open only through the Host's `shell.openExternal` permission
+bridge, with validation and audit. Unsupported schemes and malformed URLs are
+rejected. Without that grant or on an older Host, the view shows an address hint
+instead of opening it; this does not grant general network access.
+
 Run `pnpm verify:markdown` in `tests/electron` for the isolated production-view
 journey: decoded relative/encoded images, placeholder fallbacks, document switching,
 reload and external-document isolation. See `tests/electron/README.md` for dependency
@@ -226,7 +233,7 @@ node ../pi-file-manager-smoke-test.cjs
 - `.git` 目录**不会出现在树里**（体量巨大且永远无用）。
 - 忽略规则来自 `.gitignore` 与 `.ignore`（支持 `!` 取反、末尾 `/`、前导 `/` 锚定、`*` / `?` / `**`）。这是 gitignore 的一个子集，不支持 `\` 转义和 `[a-z]` 字符类；偏差只影响「显不显示」，且随时可以用工具栏的眼睛按钮翻盘。
 
-**Markdown 预览的安全做法**：预览**不使用** `dangerouslySetInnerHTML`，而是把 Markdown 解析成 React 元素——节点由 React 转义，结构上不存在注入面，因此也不需要额外的 sanitizer。原因很直接：这个视图的 bridge 通向一个能读写项目文件的插件主进程，预览里的 XSS 就等于任意文件写入。预览中的链接也不会导航（点一下就离开插件页面回不来了），点击只会把地址显示出来。
+**Markdown 预览的安全做法**：预览**不使用** `dangerouslySetInnerHTML`，而是把 Markdown 解析成 React 元素——节点由 React 转义，结构上不存在注入面，因此也不需要额外的 sanitizer。原因很直接：这个视图的 bridge 通向一个能读写项目文件的插件主进程，预览里的 XSS 就等于任意文件写入。标题与围栏按 CommonMark 规则接受 0–3 个前导空格；围栏 info string 取第一个词作为代码语言。有效的 `http` / `https` / `mailto` 链接只通过 Host 的 `shell.openExternal` 权限通道打开；主进程和 Host 均校验并审计，其他协议或无效 URL 拒绝。没有相应权限或旧 Host 不支持时，只显示地址提示，不打开外部目标；插件本身不获得通用网络访问能力。
 
 **不访问网络**：没有 `net.domains`，运行时不发起任何请求。插件数据目录里只放设置（分栏宽度、左侧列表是否收起、显示开关、Markdown 默认视图、每个项目在看哪个 folder）、上面那份审计日志，以及编辑器探测的当日缓存（`editors.json`，只存探测到的程序路径，一天一份）。
 

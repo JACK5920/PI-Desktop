@@ -2335,7 +2335,9 @@ identify the platform validation still needed.
   remain denied. Disable
   hides the view and tools; `BrowserPreview` errors; http(s) chips use
   `openExternal`. Cookie CDP is denied. Guest bounds stay inside the plugin
-  view.
+  view. The first console read waits for CDP attachment initialization, and
+  concurrent operations cannot overtake that setup; host attachment does not
+  implicitly enable the Runtime event domain.
 - **Specs linked**: ADR 0170, D333, `07-plugins/03-plugin-api.md`,
   `03-runtime/03-tools-and-permissions.md`
 - **Acceptance**: E (plugin view + tool) + security allowlist
@@ -5630,15 +5632,19 @@ window; opening a normal panel afterward must still work.
 - **Preconditions**: Isolated Electron profile and a local responsive page
   taller than the visible browser viewport. No provider account is needed.
 - **Steps**: Start a full-page screenshot for pages taller than 2048px and
-  verify proportional scaling to at most 1280×2048 output pixels. Keep one
-  capture pending while resizing the browser hole twice. Repeat with raw
-  `Page.captureScreenshot`, which retains caller-supplied capture settings.
+  verify proportional scaling to at most 1280×2048 encoded pixels. Repeat
+  viewport and full-page captures with Chromium device scale factor 2 and page
+  zoom 0.8/1.25; verify the returned image still fits the same pixel limits.
+  Keep one capture pending while resizing the browser hole twice. Repeat with
+  raw `Page.captureScreenshot`, which retains caller-supplied capture settings.
   While a capture is pending, maximize, restore, enter fullscreen, and leave
   fullscreen so the panel moves or changes size. Also queue overlapping
   captures, switch resource tabs, hide and restore a captured page, fail a
   capture, close a tab with a queued capture, and recreate a destroyed guest.
-- **Expected**: Full-page Browser captures are proportionally bounded to
-  1280×2048; viewport captures are unchanged. During capture, the native guest
+- **Expected**: Browser screenshot-tool results are proportionally bounded to
+  1280×2048 encoded pixels at every device scale and page zoom; a viewport
+  image may be resized after capture without changing the guest's live viewport.
+  During capture, the native guest
   follows the panel's current position and remains clipped within its bounds;
   it never covers the conversation. Its capture-time viewport stays stable
   until completion, then `innerWidth`/`innerHeight` match the latest requested
@@ -21059,3 +21065,26 @@ permission-request UI below has isolated fixture automation.
   unrelated public-key material remains unchanged.
 - **Automated coverage:** `crates/host-core/src/audit.rs` unit tests.
 - **Specs:** `03-runtime/09-logging-and-observability.md`.
+
+### E2E-OMP-19.8.4-rpc-gui-parity
+
+- **Preconditions:** Run OMP 19.8.4 from an isolated test binary with a temporary
+  profile and a local synthetic compatible-model endpoint. Do not use the active
+  managed profile, user conversations, real credentials, or a public provider.
+- **Steps:** Read `get_state` and check all Fast/Plan/advisor/dictation/extended-
+  context/computer fields; toggle `/plan on` and `/plan off`; call `handoff` with
+  `local: true`; verify tool approval correlation fields and advisor catch-up
+  event route; run the three historical branch/login regressions. Exercise long
+  pasted text as a Composer file reference without changing the global paste
+  threshold.
+- **Expected:** Native state and command behavior are reflected without
+  fabricating fields; local handoff creates only an OMP artifact and makes no
+  model request; history branch fixtures consume fake responses only for
+  chat-completion POSTs; Antigravity CLI reports RPC's unsupported secret-input
+  limitation after risk acknowledgement. Audio-file attachment is recorded as
+  unavailable through public RPC (live voice/dictation are separate features).
+- **Automated coverage:** OMP 19.8.4 native integration, session-control,
+  thinking-level, extension-state, command/frame parity, Composer paste and
+  prompt-attachment tests.
+- **Specs:** `03-runtime/23-omp-rpc-gui-parity.md` and
+  `docs/project/omp-rpc-gui-parity.md`.

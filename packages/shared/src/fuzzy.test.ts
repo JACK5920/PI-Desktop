@@ -82,6 +82,25 @@ describe("compareMatches", () => {
   });
 });
 
+describe("fuzzy highlight offsets", () => {
+  it("keeps path highlights aligned when lowercasing expands a character", () => {
+    const path = "İzmir/notes.md";
+    const match = fuzzyMatchPath("notes", path);
+    expect(match?.ranges).toEqual([[6, 11]]);
+    expect(path.slice(...match!.ranges[0]!)).toBe("notes");
+  });
+
+  it("keeps command highlights aligned when lowercasing expands a character", () => {
+    expect(fuzzyMatchCommand("bar", "İfoo-bar")?.ranges).toEqual([[5, 8]]);
+  });
+
+  it("still folds an expanding uppercase character for matching", () => {
+    const match = fuzzyMatchPath("izmir", "İzmir/notes.md");
+    expect(match).not.toBeNull();
+    expect(match?.ranges).toEqual([[0, 5]]);
+  });
+});
+
 describe("selectBestMatches", () => {
   // Score ties are the interesting case: they force the length and lexical
   // tiebreakers, which is where a bounded insertion could diverge from a sort.

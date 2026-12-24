@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0-pi.1 — Desktop integration
+
+- 选择性吸收上游 File Manager 0.14.0（PI-Desktop PR #2817）的 Markdown 解析修复：标题与围栏可有 0–3 个前导空格；围栏 info string 取第一个词作为语言；闭合围栏必须使用相同标记且长度不短于开头。
+- Markdown 中有效的 `http` / `https` / `mailto` 链接改为经 Host 的 `shell.openExternal` 权限通道打开；主进程与 Host 均校验，拒绝不支持的协议和无效 URL。无权限或旧 Host 下显示地址提示，不触发外部打开。
+- 保持 `.env*` 等凭据路径拒绝、Git 状态/差异只读；未引入上下文卡片、拖入 Composer、Git 写入/同步或 PR #2817 的其他未批准能力。
+
 ## 0.13.1-pi.1 — Desktop integration
 
 - 基于上游 File Manager 0.13.0（PI-Desktop PR #2557）更新视图：支持多个文件标签页及各自独立草稿，并在目录、文件和表格加载时显示轻量骨架；刷新时保留已有内容并尊重减少动态效果设置。

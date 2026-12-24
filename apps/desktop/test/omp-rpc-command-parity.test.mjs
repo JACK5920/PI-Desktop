@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 
-// Canonical RpcCommand union verified against OMP 19.4.1 docs/rpc.md and
+// Canonical RpcCommand union verified against OMP 19.8.4 rpc-types.ts and
 // exercised through the isolated binary. Keep this list synchronized with the engine;
 // new upstream commands must be implemented, deliberately handled internally,
 // or explicitly rejected with a documented reason before accepting an update.
@@ -32,7 +32,7 @@ const UPSTREAM_RPC_COMMANDS = [
 const INTERNAL_COMMANDS = ["clear_context", "navigate_tree", "negotiate_protocol", "set_host_tools", "set_host_uri_schemes"];
 const UNSUPPORTED_COMMANDS = [];
 
-test("OMP RPC command parity accounts for every command in the pinned upstream release", async () => {
+test("OMP 19.8.4 RPC command parity accounts for every command in the pinned upstream release", async () => {
   const ipc = await readFile(new URL("../electron/main/ipc/register.ts", import.meta.url), "utf8");
   const runtime = await readFile(new URL("../electron/main/omp/rpc-runtime.ts", import.meta.url), "utf8");
   const settingsStart = ipc.indexOf("const managementCommands = new Set([");
@@ -51,7 +51,7 @@ test("OMP RPC command parity accounts for every command in the pinned upstream r
   const allowed = readSet(ipc.slice(allowStart, allowEnd));
   const upstream = new Set(UPSTREAM_RPC_COMMANDS);
 
-  assert.equal(UPSTREAM_RPC_COMMANDS.length, 78, "OMP 19.4.1 command manifest changed unexpectedly");
+  assert.equal(UPSTREAM_RPC_COMMANDS.length, 78, "OMP 19.8.4 command manifest changed unexpectedly");
   assert.equal(upstream.size, UPSTREAM_RPC_COMMANDS.length, "manifest must not contain duplicate commands");
   assert.deepEqual(
     [...upstream].filter((command) => !allowed.has(command)).sort(),

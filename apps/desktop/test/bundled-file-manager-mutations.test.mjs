@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { register } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,4 +70,19 @@ test("the bundled File Manager validates names and returns entries for local cre
   assert.equal(renamed.entry.name, "notes-v2.txt");
   assert.equal(renamed.entry.path, "notes-v2.txt");
   assert.equal(await readFile(join(root, "notes-v2.txt"), "utf8"), "");
+
+  await writeFile(join(root, ".env"), "SECRET=untouched\n");
+  await writeFile(join(root, ".env.local"), "SECRET=also-untouched\n");
+  const listing = await invoke("fm.list", { path: "" });
+  assert.equal(listing.entries.some(entry => entry.name === ".env" || entry.name === ".env.local"), false);
+  for (const path of [".env", ".env.local"]) {
+    const read = await invoke("fm.read", { path });
+    assert.equal(read.ok, false, path);
+    assert.equal(read.code, "DENIED_PATH", path);
+    const write = await invoke("fm.write", { path, text: "SECRET=changed\n" });
+    assert.equal(write.ok, false, path);
+    assert.equal(write.code, "DENIED_PATH", path);
+  }
+  assert.equal(await readFile(join(root, ".env"), "utf8"), "SECRET=untouched\n");
+  assert.equal(await readFile(join(root, ".env.local"), "utf8"), "SECRET=also-untouched\n");
 });

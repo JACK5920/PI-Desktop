@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
 import { createOmpRiskAcknowledgementCancellationResponse, createOmpRiskAcknowledgementResponse, isAuthorizationCodePrompt, isOmpPreAuthRiskAcknowledgementPrompt } from "../lib/omp-rpc-prompts.mjs";
 import { useAppStore } from "../stores/app-store";
-import { normalizeOmpEditorText, ompExtensionRequestNeedsResponse, ompSelectOptionKind, updateOmpStatusMap, updateOmpWidgetMap } from "./omp-extension-state.mjs";
+import { normalizeOmpAdvisorNames, normalizeOmpEditorText, ompExtensionRequestNeedsResponse, ompSelectOptionKind, updateOmpStatusMap, updateOmpWidgetMap } from "./omp-extension-state.mjs";
 import { IconX } from "./icons";
 import { Button, Checkbox, Input, Panel, Textarea } from "./ui";
 
@@ -13,6 +13,10 @@ type RpcRequest = Record<string, any> & {
   options?: string[];
   selectionMarker?: "radio" | "checkbox";
   markableCount?: number;
+  approval?: boolean;
+  toolCallId?: string;
+  parentToolCallId?: string;
+  planFilePath?: string;
 };
 type OmpAuthLink = { url: string; instructions?: string };
 
@@ -132,6 +136,13 @@ export function OmpRpcInteraction({ sessionId, onPendingChange, resetSignal = 0,
       }
       if (frame.type === "advisor_yielded") {
         setStatuses((current) => updateOmpStatusMap(current, "advisor", t("settings.omp.advisorYielded")));
+      }
+      if (frame.type === "advisor_catchup_start") {
+        const advisors = normalizeOmpAdvisorNames(frame.advisors);
+        setStatuses((current) => updateOmpStatusMap(current, "advisor-catchup", t("settings.omp.advisorCatchup", { advisors: advisors.join(" · ") || t("settings.omp.advisorCatchupUnknown") })));
+      }
+      if (frame.type === "advisor_catchup_end") {
+        setStatuses((current) => updateOmpStatusMap(current, "advisor-catchup", undefined));
       }
       if (frame.type === "extension_ui_request") {
         const method = frame.method;
@@ -407,12 +418,34 @@ export function OmpRpcInteraction({ sessionId, onPendingChange, resetSignal = 0,
       ? t("settings.omp.loginRiskTitle")
       : request.title || t("settings.omp.requestInput");
   const checkboxSelect = method === "select" && request.selectionMarker === "checkbox";
+  const approvalToolCallId = request.approval === true ? boundedOmpText(request.toolCallId, 160) : "";
+  const approvalParentToolCallId = request.approval === true ? boundedOmpText(request.parentToolCallId, 160) : "";
+  const planFilePath = typeof request.planFilePath === "string" && request.planFilePath.trim().length <= 4096 ? request.planFilePath.trim() : "";
+  const copyPlanPath = async () => {
+    if (!planFilePath) return;
+    try {
+      await navigator.clipboard.writeText(planFilePath);
+      showToast(t("settings.omp.planFilePathCopied"), { variant: "success" });
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : String(cause), { variant: "error" });
+    }
+  };
   return (
     <div className="omp-rpc-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) dismiss(); }} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); dismiss(); } }}>
       <div role="dialog" aria-modal="true" aria-label={title}>
         <Panel className="omp-rpc-dialog">
           <div className="omp-rpc-dialog-header"><div><span className="omp-rpc-source-label">{t("settings.omp.requestSource")}</span><strong>{title}</strong></div><button type="button" className="icon-btn icon-btn-square" aria-label={t("common.cancel")} title={t("common.cancel")} onClick={() => void dismiss()}><IconX size={14} aria-hidden="true" /></button></div>
           <p className="omp-rpc-request-hint">{isLoginPrompt ? t("settings.omp.loginCodeHint") : isRiskAcknowledgement ? t("settings.omp.loginRiskHint") : t("settings.omp.interactiveRequestHint")}</p>
+        {request.approval === true ? <section className="omp-rpc-approval-context" aria-label={t("settings.omp.approvalContext")}>
+          <strong>{t("settings.omp.approvalContext")}</strong>
+          {approvalToolCallId ? <p><span>{t("settings.omp.approvalToolCall")}</span> <code>{approvalToolCallId}</code></p> : null}
+          {approvalParentToolCallId ? <p><span>{t("settings.omp.approvalParentToolCall")}</span> <code>{approvalParentToolCallId}</code></p> : null}
+        </section> : null}
+        {planFilePath ? <section className="omp-rpc-plan-file" aria-label={t("settings.omp.planFile")}>
+          <strong>{t("settings.omp.planFile")}</strong>
+          <code>{planFilePath}</code>
+          <Button type="button" variant="secondary" size="sm" onClick={() => void copyPlanPath()}>{t("settings.omp.copyPlanFilePath")}</Button>
+        </section> : null}
         {isLoginPrompt && authLink ? (
           <div className="omp-rpc-login-link">
             <span>{t("settings.omp.loginDestination", { host: targetHost(authLink.url) ?? authLink.url })}</span>

@@ -28,6 +28,7 @@ import {
   type RefObject,
   type ReactNode,
 } from "react";
+import { openOverlay, unregisterOverlay } from "../lib/overlay-manager.mjs";
 import { portalToBody } from "../lib/portal-visibility";
 import { IconChevronRight } from "./icons";
 import {
@@ -267,7 +268,15 @@ export function ContextMenu({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+    openOverlay({
+      id: "context-menu",
+      close: () => onClose(),
+      root: () => menuRef.current,
+      trigger: () => interrupted,
+      contains: (target) => Boolean(menuRef.current?.contains(target) || submenuRef.current?.contains(target)),
+    });
     return () => {
+      unregisterOverlay("context-menu");
       if (interrupted?.isConnected) interrupted.focus();
     };
   }, [state]);

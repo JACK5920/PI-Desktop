@@ -31,6 +31,8 @@ type PickerCache = {
   thinkingLevels: OmpRpcThinkingLevel[];
   thinkingLevel: OmpRpcThinkingLevel | null;
   fastMode: boolean;
+  fastModeActive: boolean;
+  fastModeSupported: boolean;
   slowMode: boolean;
   slowModeSupported: boolean;
 };
@@ -200,6 +202,8 @@ export function ComposerOmpModelPicker({
   const [thinkingLevels, setThinkingLevels] = useState<OmpRpcThinkingLevel[]>([]);
   const [thinkingLevel, setThinkingLevel] = useState<OmpRpcThinkingLevel | null>(null);
   const [fastMode, setFastMode] = useState(false);
+  const [fastModeActive, setFastModeActive] = useState(false);
+  const [fastModeSupported, setFastModeSupported] = useState(true);
   const [slowMode, setSlowMode] = useState(false);
   const [slowModeSupported, setSlowModeSupported] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -229,6 +233,8 @@ export function ComposerOmpModelPicker({
     thinkingLevelsRef.current = cached.thinkingLevels;
     setThinkingLevel(cached.thinkingLevel);
     setFastMode(cached.fastMode);
+    setFastModeActive(cached.fastModeActive);
+    setFastModeSupported(cached.fastModeSupported);
     setSlowMode(cached.slowMode);
     setSlowModeSupported(cached.slowModeSupported);
   }, []);
@@ -245,7 +251,7 @@ export function ComposerOmpModelPicker({
     try {
       const attached = await api.attachOmpRpc({ sessionId: rpcSessionId, skipMessages: true });
       if (loadSeqRef.current !== seq) return false;
-      const state = attached.state as { model?: OmpModel; thinkingLevel?: OmpRpcThinkingLevel; fastModeEnabled?: boolean; slowModeEnabled?: boolean; slowModeSupported?: boolean } | null;
+      const state = attached.state as { model?: OmpModel; thinkingLevel?: OmpRpcThinkingLevel; fastModeEnabled?: boolean; fastModeActive?: boolean; fastModeSupported?: boolean; slowModeEnabled?: boolean; slowModeSupported?: boolean } | null;
       // A cold or restarting engine answers with a null state. Adopting that
       // repainted the menu without thinking levels or the slow-mode toggle, so
       // only a live state may replace what the user already sees.
@@ -254,6 +260,8 @@ export function ComposerOmpModelPicker({
         setModel(liveState.model ?? null);
         setThinkingLevel(liveState.thinkingLevel ?? null);
         setFastMode(liveState.fastModeEnabled === true);
+        setFastModeActive(typeof liveState.fastModeActive === "boolean" ? liveState.fastModeActive : liveState.fastModeEnabled === true);
+        setFastModeSupported(liveState.fastModeSupported !== false);
         setSlowMode(liveState.slowModeEnabled === true);
         setSlowModeSupported(liveState.slowModeSupported === true);
         writeStoredModel(cacheKey, liveState.model ?? null);
@@ -325,6 +333,8 @@ export function ComposerOmpModelPicker({
         thinkingLevels: nextLevels,
         thinkingLevel: draft ? null : liveState ? liveState.thinkingLevel ?? null : previousCache?.thinkingLevel ?? null,
         fastMode: draft ? false : liveState ? liveState.fastModeEnabled === true : previousCache?.fastMode ?? false,
+        fastModeActive: draft ? false : liveState ? (typeof liveState.fastModeActive === "boolean" ? liveState.fastModeActive : liveState.fastModeEnabled === true) : previousCache?.fastModeActive ?? previousCache?.fastMode ?? false,
+        fastModeSupported: draft ? false : liveState ? liveState.fastModeSupported !== false : previousCache?.fastModeSupported ?? true,
         slowMode: draft ? false : liveState ? liveState.slowModeEnabled === true : previousCache?.slowMode ?? false,
         slowModeSupported: draft ? false : liveState ? liveState.slowModeSupported === true : previousCache?.slowModeSupported ?? false,
       });
@@ -381,6 +391,8 @@ export function ComposerOmpModelPicker({
     thinkingLevelsRef.current = storedCatalog?.thinkingLevels ?? [];
     setThinkingLevel(null);
     setFastMode(false);
+    setFastModeActive(false);
+    setFastModeSupported(true);
     setSlowMode(false);
     setSlowModeSupported(false);
     paintedRef.current = Boolean(storedModel) || (storedCatalog?.models.length ?? 0) > 0;
@@ -509,7 +521,7 @@ export function ComposerOmpModelPicker({
       if (refreshing) { refreshAgain = true; return; }
       refreshing = true;
       try {
-        const result = await api.ompRpcCommand({ sessionId, command: "get_state" }) as { data?: { model?: OmpModel | null; thinkingLevel?: OmpRpcThinkingLevel | null; fastModeEnabled?: boolean; slowModeEnabled?: boolean; slowModeSupported?: boolean } };
+        const result = await api.ompRpcCommand({ sessionId, command: "get_state" }) as { data?: { model?: OmpModel | null; thinkingLevel?: OmpRpcThinkingLevel | null; fastModeEnabled?: boolean; fastModeActive?: boolean; fastModeSupported?: boolean; slowModeEnabled?: boolean; slowModeSupported?: boolean } };
         if (disposed || useAppStore.getState().activeSessionId !== sessionId) return;
         // A reconnect can answer without data; blanking modes on that would
         // drop the slow-mode toggle for no real reason.
@@ -523,6 +535,8 @@ export function ComposerOmpModelPicker({
         setModel(nextModel);
         setThinkingLevel(state.thinkingLevel ?? null);
         setFastMode(state.fastModeEnabled === true);
+        setFastModeActive(typeof state.fastModeActive === "boolean" ? state.fastModeActive : state.fastModeEnabled === true);
+        setFastModeSupported(state.fastModeSupported !== false);
         setSlowMode(state.slowModeEnabled === true);
         setSlowModeSupported(state.slowModeSupported === true);
         if (nextModel) writeStoredModel(cacheKey, nextModel);
@@ -530,6 +544,8 @@ export function ComposerOmpModelPicker({
           model: nextModel,
           thinkingLevel: state.thinkingLevel ?? null,
           fastMode: state.fastModeEnabled === true,
+          fastModeActive: typeof state.fastModeActive === "boolean" ? state.fastModeActive : state.fastModeEnabled === true,
+          fastModeSupported: state.fastModeSupported !== false,
           slowMode: state.slowModeEnabled === true,
           slowModeSupported: state.slowModeSupported === true,
         });
@@ -656,6 +672,9 @@ export function ComposerOmpModelPicker({
           const refreshed = await api.ompRpcCommand({ sessionId: rpcSessionId, command: "get_state" }) as {
             data?: {
               thinkingLevel?: OmpRpcThinkingLevel | null;
+              fastModeEnabled?: boolean;
+              fastModeActive?: boolean;
+              fastModeSupported?: boolean;
               slowModeEnabled?: boolean;
               slowModeSupported?: boolean;
             };
@@ -664,10 +683,16 @@ export function ComposerOmpModelPicker({
           if (nativeState) {
             nextThinkingLevel = nativeState.thinkingLevel ?? null;
             setThinkingLevel(nextThinkingLevel);
+            setFastMode(nativeState.fastModeEnabled === true);
+            setFastModeActive(typeof nativeState.fastModeActive === "boolean" ? nativeState.fastModeActive : nativeState.fastModeEnabled === true);
+            setFastModeSupported(nativeState.fastModeSupported !== false);
             setSlowMode(nativeState.slowModeEnabled === true);
             setSlowModeSupported(nativeState.slowModeSupported === true);
             patchCache({
               thinkingLevel: nextThinkingLevel,
+              fastMode: nativeState.fastModeEnabled === true,
+              fastModeActive: typeof nativeState.fastModeActive === "boolean" ? nativeState.fastModeActive : nativeState.fastModeEnabled === true,
+              fastModeSupported: nativeState.fastModeSupported !== false,
               slowMode: nativeState.slowModeEnabled === true,
               slowModeSupported: nativeState.slowModeSupported === true,
             });
@@ -738,12 +763,16 @@ export function ComposerOmpModelPicker({
 
   const toggleFastMode = async () => {
     if (!sessionId) return;
+    if (!fastMode && !fastModeSupported) return;
     setLoading(true);
     try {
       const next = !fastMode;
-      await api.ompRpcCommand({ sessionId, command: "set_fast_mode", fields: { enabled: next } });
-      setFastMode(next);
-      patchCache({ fastMode: next });
+      const response = await api.ompRpcCommand({ sessionId, command: "set_fast_mode", fields: { enabled: next } }) as { data?: { enabled?: boolean; active?: boolean } };
+      const enabled = typeof response.data?.enabled === "boolean" ? response.data.enabled : next;
+      const active = typeof response.data?.active === "boolean" ? response.data.active : enabled;
+      setFastMode(enabled);
+      setFastModeActive(active);
+      patchCache({ fastMode: enabled, fastModeActive: active });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally { setLoading(false); }
@@ -927,7 +956,7 @@ export function ComposerOmpModelPicker({
         <div className="composer-omp-quick-row">
           <span className="composer-omp-quick-label">{t("settings.omp.modes")}</span>
           <div className="composer-omp-thinking-options" role="group" aria-label={t("settings.omp.modes")}>
-            <button type="button" aria-pressed={fastMode} disabled={loading} onClick={() => void toggleFastMode()}>{t("settings.omp.fastMode")}</button>
+            <button type="button" aria-pressed={fastModeActive} disabled={loading || (!fastMode && !fastModeSupported)} title={!fastModeSupported && !fastMode ? t("settings.omp.fastModeForced") : undefined} onClick={() => void toggleFastMode()}>{t("settings.omp.fastMode")}{fastModeActive && !fastMode && !fastModeSupported ? ` · ${t("settings.omp.fastModeForced")}` : ""}</button>
             {slowModeSupported ? <button type="button" aria-pressed={slowMode} disabled={loading} onClick={() => void toggleSlowMode()}>{t("settings.omp.slowMode")}</button> : null}
           </div>
         </div>

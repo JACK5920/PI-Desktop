@@ -589,11 +589,11 @@ export class BrowserHost {
     const wc = this.requireWebContents(page);
     return withCdpDeadline(page, wc, () => page.cdp.evaluate(wc, expression), "evaluate");
   }
-  console(limit?: number, sessionId?: string, tabId?: string): { messages: ReturnType<BrowserCdp["console"]> } {
+  async console(limit?: number, sessionId?: string, tabId?: string): Promise<{ messages: ReturnType<BrowserCdp["console"]> }> {
     const page = this.operationPage(sessionId, tabId);
     if (!page.started) return { messages: [] };
     const wc = this.requireWebContents(page);
-    void page.cdp.attach(wc);
+    await withCdpDeadline(page, wc, () => page.cdp.attach(wc), "console");
     return { messages: page.cdp.console(limit) };
   }
   async cdpCommand(method: string, params?: unknown, sessionId?: string, tabId?: string): Promise<unknown> {

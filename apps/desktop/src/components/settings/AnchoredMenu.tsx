@@ -21,9 +21,11 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { openOverlay, unregisterOverlay } from "../../lib/overlay-manager.mjs";
 
 const MARGIN = 8;
 const GAP = 6;
+let nextOverlayId = 0;
 
 export type AnchoredMenuProps = {
   open: boolean;
@@ -79,6 +81,8 @@ export function AnchoredMenu({
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const overlayIdRef = useRef<string | null>(null);
+  if (overlayIdRef.current === null) overlayIdRef.current = `anchored-menu-${++nextOverlayId}`;
   const [position, setPosition] = useState<{
     top: number;
     left: number;
@@ -88,6 +92,25 @@ export function AnchoredMenu({
   useEffect(() => {
     if (!open) setPosition(null);
   }, [open]);
+
+  // Anchored menus are transient siblings (model, engine, mode, permission,
+  // send options, etc.). Registering them in the shared coordinator prevents
+  // two portaled menus from remaining visible at the same time.
+  useEffect(() => {
+    const id = overlayIdRef.current;
+    if (!open || !id) {
+      if (id) unregisterOverlay(id);
+      return;
+    }
+    openOverlay({
+      id,
+      close: () => onClose(),
+      root: () => rootRef.current,
+      trigger: () => triggerRef.current,
+      contains: (target) => Boolean(menuRef.current?.contains(target)),
+    });
+    return () => unregisterOverlay(id);
+  }, [onClose, open]);
 
   /* Closing returns focus to the trigger so Tab order does not jump to <body>. */
   const wasOpen = useRef(false);

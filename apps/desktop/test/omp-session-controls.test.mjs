@@ -7,6 +7,18 @@ test("OMP session control state preserves native queue and known session values 
   assert.deepEqual(normalizeOmpSessionControlState({
     isStreaming: true,
     hasPendingAsyncWork: false,
+    fastModeEnabled: false,
+    fastModeActive: true,
+    fastModeSupported: false,
+    planModeEnabled: true,
+    extendedContextEnabled: true,
+    computerActive: false,
+    dictationAvailable: true,
+    advisorEnabled: true,
+    advisors: [
+      { name: "review", status: "running", model: { provider: "openai", id: "gpt-5.2" }, yielded: false, backlog: 2, isPaused: true },
+      { name: "invalid", status: 7 },
+    ],
     steeringMode: "all",
     followUpMode: "one-at-a-time",
     interruptMode: "wait",
@@ -19,6 +31,15 @@ test("OMP session control state preserves native queue and known session values 
   }), {
     isStreaming: true,
     hasPendingAsyncWork: false,
+    fastModeEnabled: false,
+    fastModeActive: true,
+    fastModeSupported: false,
+    planModeEnabled: true,
+    extendedContextEnabled: true,
+    computerActive: false,
+    dictationAvailable: true,
+    advisorEnabled: true,
+    advisors: [{ name: "review", status: "running", model: { provider: "openai", id: "gpt-5.2" }, yielded: false, backlog: 2, isPaused: true }],
     steeringMode: "all",
     followUpMode: "one-at-a-time",
     interruptMode: "wait",
@@ -127,6 +148,12 @@ test("OMP session panel routes mutations through native RPC and clearly separate
   assert.match(component, /cache_warming_end/);
   assert.match(component, /excludeFromContext: true/);
   assert.match(component, /supportsBashExcludeFromContext/);
+  assert.match(component, /run\("handoff", \{ local: true \}\)/, "OMP should use the native local, no-model handoff variant");
+  assert.match(component, /message: state\.planModeEnabled \? "\/plan off" : "\/plan on"/);
+  assert.match(component, /extendedContextEnabled/);
+  assert.match(component, /computerActive/);
+  assert.match(component, /dictationAvailable/);
+  assert.match(component, /advisorEnabled/);
 });
 
 test("OMP 19.2 session actions expose native resume and abort-then-deliver queue controls", async () => {
@@ -140,4 +167,46 @@ test("OMP 19.2 session actions expose native resume and abort-then-deliver queue
   assert.match(component, /isBusy && \(queue\.steering\.length > 0 \|\| queue\.followUp\.length > 0\)/);
   assert.match(component, /!isBusy && \(Number\(state\.messageCount\) \|\| 0\) > 0/);
   assert.match(component, /result\?\.aborted === false/);
+});
+
+test("OMP session controls use a single right-side drawer with collapsible sections and one refresh action", async () => {
+  const component = await readFile(new URL("../src/components/OmpSessionControls.tsx", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../src/styles/composer-menus.css", import.meta.url), "utf8");
+  assert.match(component, /omp-session-backdrop/);
+  assert.match(component, /omp-session-panel-body/);
+  assert.match(component, /omp-session-overview/);
+  assert.match(component, /omp-session-mode-tabs/);
+  assert.match(component, /panelMode === "overview"/);
+  assert.match(component, /omp-session-default-view/);
+  assert.match(component, /omp-session-common-actions/);
+  assert.match(component, /omp-session-task-card/);
+  assert.match(component, /settings\.omp\.openAdvanced/);
+  assert.match(component, /showRawTreeEvents/);
+  assert.match(component, /readableTreeRows/);
+  assert.match(component, /formatTreeRowTitle/);
+  assert.match(component, /function OmpChoice/);
+  assert.doesNotMatch(component, /<select /);
+  assert.match(component, /role="listbox"/);
+  assert.match(component, /omp-session-stats-grid/);
+  assert.match(component, /omp-session-main-layout/);
+  assert.match(component, /omp-session-section-nav/);
+  assert.match(component, /activeSection/);
+  assert.match(component, /selectSection/);
+  assert.match(component, /sectionContentRef\.current\?\.scrollTo/);
+  assert.match(component, /refreshAll\(\)/);
+  assert.match(component, /event\.key !== "Escape"/);
+  assert.match(component, /<details hidden=\{activeSection !== "queue"\} className="omp-session-section"/);
+  assert.match(component, /<details hidden=\{activeSection !== "queue"\} className="omp-session-section" open>/);
+  assert.doesNotMatch(component, /onToggle=\{\(\) => toggleSection/);
+  assert.match(styles, /\.omp-session-panel \{ position: fixed;/);
+  assert.match(styles, /\.omp-session-panel \{[\s\S]*top: clamp\(64px, 10vh, 112px\)/);
+  assert.match(styles, /\.omp-session-panel \{[\s\S]*height: fit-content/);
+  assert.match(styles, /\.omp-session-main-layout \{[\s\S]*align-items: start/);
+  assert.match(styles, /\.omp-session-section-nav \{[\s\S]*align-self: start/);
+  assert.match(styles, /\.omp-session-main-layout \{[\s\S]*grid-template-columns: 150px/);
+  assert.match(styles, /\.omp-session-section-nav button\.is-active/);
+  assert.match(styles, /\.omp-session-panel-body \{[\s\S]*overflow: hidden/);
+  assert.match(styles, /\.omp-session-section-content \{[\s\S]*overflow: auto/);
+  assert.doesNotMatch(styles, /\.omp-session-tree ol \{[^}]*max-height:/);
+  assert.doesNotMatch(styles, /\.omp-session-forkable-messages \{[^}]*max-height:/);
 });

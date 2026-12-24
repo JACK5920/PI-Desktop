@@ -41,6 +41,16 @@ const MAX_CONSOLE_MESSAGES = 100;
 const SCREENSHOT_MAX_WIDTH = 1280;
 const SCREENSHOT_MAX_HEIGHT = 2048;
 
+/** Keep the encoded screenshot inside provider limits after Chromium applies the display pixel ratio. */
+function screenshotScale(width: number, height: number, ratio: number): number {
+  if (!(width > 0) || !(height > 0) || !Number.isFinite(ratio) || ratio <= 0) return 1;
+  return Math.min(
+    1,
+    SCREENSHOT_MAX_WIDTH / (width * ratio),
+    SCREENSHOT_MAX_HEIGHT / (height * ratio),
+  );
+}
+
 export type BrowserConsoleMessage = {
   type: string;
   text: string;
@@ -131,6 +141,9 @@ function consoleText(args: unknown): string {
  */
 export class BrowserCdp {
   private attachedId: number | null = null;
+  private attachedContents: WebContents | null = null;
+  private attachPromise: Promise<void> | null = null;
+  private attachGeneration = 0;
   private uids = new Map<string, number>();
   private messages: BrowserConsoleMessage[] = [];
   private onDebuggerMessage?: (
@@ -147,12 +160,19 @@ export class BrowserCdp {
     if (wc.isDestroyed()) {
       throw new Error("browser guest is not available");
     }
-    if (this.isAttached(wc)) return;
+    if (this.isAttached(wc)) {
+      // A second operation must not overtake the first operation's CDP domain
+      // initialization just because Electron reports the debugger attached.
+      if (this.attachPromise) await this.attachPromise;
+      return;
+    }
     this.detach();
     if (!wc.debugger.isAttached()) {
       wc.debugger.attach(BROWSER_CDP_PROTOCOL);
     }
     this.attachedId = wc.id;
+    this.attachedContents = wc;
+    const generation = ++this.attachGeneration;
     this.onDebuggerMessage = (_event, method, params) => {
       if (method !== "Runtime.consoleAPICalled" && method !== "Console.messageAdded") {
         return;
@@ -172,23 +192,47 @@ export class BrowserCdp {
       if (this.messages.length > MAX_CONSOLE_MESSAGES) this.messages.shift();
     };
     wc.debugger.on("message", this.onDebuggerMessage);
-    await wc.debugger.sendCommand("Runtime.enable");
-    await wc.debugger.sendCommand("Console.enable");
-    await wc.debugger.sendCommand("Page.enable");
-    await wc.debugger.sendCommand("DOM.enable");
-    await wc.debugger.sendCommand("Accessibility.enable");
-    // Chromium ignores input on detached guests unless it emulates focus.
-    // This does not focus or attach a native window, so background tools can
-    // interact with their own page without disturbing the visible session.
-    await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+    const initialization = Promise.resolve().then(async () => {
+      const send = async (method: string, params?: Record<string, unknown>) => {
+        this.assertCurrentAttachment(wc, generation);
+        await wc.debugger.sendCommand(method, params);
+        this.assertCurrentAttachment(wc, generation);
+      };
+      // Runtime.enable is intentionally not part of host initialization.
+      // Runtime.evaluate/callFunctionOn work without enabling Runtime events;
+      // Console.enable supplies the console stream without subscribing to the
+      // broader Runtime domain.
+      await send("Console.enable");
+      await send("Page.enable");
+      await send("DOM.enable");
+      await send("Accessibility.enable");
+      // Chromium ignores input on detached guests unless it emulates focus.
+      // This does not focus or attach a native window, so background tools can
+      // interact with their own page without disturbing the visible session.
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    });
+    this.attachPromise = initialization;
+    try {
+      await initialization;
+    } catch (error) {
+      if (generation === this.attachGeneration) this.detach(wc);
+      throw error;
+    } finally {
+      if (this.attachPromise === initialization) this.attachPromise = null;
+    }
   }
 
   detach(wc?: WebContents): void {
-    const target = wc && !wc.isDestroyed() ? wc : null;
-    if (target?.debugger.isAttached()) {
-      if (this.onDebuggerMessage) {
-        target.debugger.off("message", this.onDebuggerMessage);
-      }
+    const attached = this.attachedContents;
+    // A stale cleanup from an old page must not detach a newer page's debugger.
+    if (wc && attached && wc !== attached) return;
+    this.attachGeneration += 1;
+    this.attachPromise = null;
+    const target = attached ?? wc ?? null;
+    if (target && !target.isDestroyed() && this.onDebuggerMessage) {
+      target.debugger.off("message", this.onDebuggerMessage);
+    }
+    if (target && !target.isDestroyed() && target.debugger.isAttached()) {
       try {
         target.debugger.detach();
       } catch {
@@ -196,8 +240,21 @@ export class BrowserCdp {
       }
     }
     this.onDebuggerMessage = undefined;
+    this.attachedContents = null;
     this.attachedId = null;
     this.uids.clear();
+  }
+
+  private assertCurrentAttachment(wc: WebContents, generation: number): void {
+    if (
+      generation !== this.attachGeneration ||
+      this.attachedContents !== wc ||
+      this.attachedId !== wc.id ||
+      wc.isDestroyed() ||
+      !wc.debugger.isAttached()
+    ) {
+      throw new Error("browser guest is not available");
+    }
   }
 
   async send(wc: WebContents, method: string, params?: unknown): Promise<unknown> {
@@ -238,14 +295,11 @@ export class BrowserCdp {
         contentSize?: { width?: number; height?: number };
         cssContentSize?: { width?: number; height?: number };
       };
+      const ratio = await this.devicePixelRatio(wc);
       const size = metrics.cssContentSize ?? metrics.contentSize ?? { width: 0, height: 0 };
       const width = Math.max(1, Number(size.width) || 1);
       const height = Math.max(1, Number(size.height) || 1);
-      const scale = Math.min(
-        1,
-        SCREENSHOT_MAX_WIDTH / width,
-        SCREENSHOT_MAX_HEIGHT / height,
-      );
+      const scale = screenshotScale(width, height, ratio);
       clip = { x: 0, y: 0, width, height, scale };
     }
     const result = (await wc.debugger.sendCommand("Page.captureScreenshot", {
@@ -256,7 +310,51 @@ export class BrowserCdp {
     if (typeof result?.data !== "string" || !result.data) {
       throw new Error("screenshot produced no data");
     }
-    return { mimeType: "image/jpeg", data: result.data };
+    return { mimeType: "image/jpeg", data: await this.normalizeScreenshot(result.data) };
+  }
+
+  private async devicePixelRatio(wc: WebContents): Promise<number> {
+    try {
+      const evaluated = (await wc.debugger.sendCommand("Runtime.evaluate", {
+        expression: "window.devicePixelRatio",
+        returnByValue: true,
+      })) as { result?: { value?: unknown } };
+      const value = Number(evaluated?.result?.value);
+      return Number.isFinite(value) && value > 0 ? value : 1;
+    } catch {
+      return 1;
+    }
+  }
+
+  private async normalizeScreenshot(data: string): Promise<string> {
+    const { nativeImage } = await import("electron");
+    if (!nativeImage) {
+      if (process.versions.electron) {
+        throw new Error("screenshot image normalization is unavailable in Electron");
+      }
+      return data;
+    }
+    const image = nativeImage.createFromBuffer(Buffer.from(data, "base64"));
+    const size = image.getSize();
+    if (size.width < 1 || size.height < 1) {
+      throw new Error("screenshot produced an invalid image");
+    }
+    if (size.width <= SCREENSHOT_MAX_WIDTH && size.height <= SCREENSHOT_MAX_HEIGHT) {
+      return data;
+    }
+    const scale = Math.min(
+      SCREENSHOT_MAX_WIDTH / size.width,
+      SCREENSHOT_MAX_HEIGHT / size.height,
+    );
+    const resized = image.resize({
+      width: Math.max(1, Math.floor(size.width * scale)),
+      height: Math.max(1, Math.floor(size.height * scale)),
+    });
+    const resizedSize = resized.getSize();
+    if (resizedSize.width > SCREENSHOT_MAX_WIDTH || resizedSize.height > SCREENSHOT_MAX_HEIGHT) {
+      throw new Error("screenshot could not be resized to provider-safe dimensions");
+    }
+    return resized.toJPEG(70).toString("base64");
   }
 
   async click(wc: WebContents, uid: string): Promise<void> {

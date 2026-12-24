@@ -65,7 +65,7 @@ function createController({ updater, settings = {}, persist = async () => {} }) 
   return { controller, sent };
 }
 
-test("dismissing an in-app update cancels its download and disables install on quit", async () => {
+test("dismissing an in-app update hides the notice without cancelling its download", async () => {
   const updater = new FakeUpdater();
   const persisted = [];
   const { controller } = createController({
@@ -79,16 +79,16 @@ test("dismissing an in-app update cancels its download and disables install on q
 
   await controller.dismiss();
 
-  assert.deepEqual(updater.cancellations, ["0.16.1"]);
-  assert.equal(updater.autoDownload, false);
-  assert.equal(updater.autoInstallOnAppQuit, false);
-  assert.equal(controller.getState().status, "available");
+  assert.deepEqual(updater.cancellations, []);
+  assert.equal(updater.autoDownload, true);
+  assert.equal(updater.autoInstallOnAppQuit, true);
+  assert.equal(controller.getState().status, "downloading");
   assert.equal(controller.getState().dismissed, true);
-  assert.deepEqual(persisted, ["0.16.1"]);
+  assert.deepEqual(persisted, []);
   controller.dispose();
 });
 
-test("a restored dismissal blocks that release and a newer release resumes automatic delivery", async () => {
+test("a restored dismissal is cleared and does not block the current or a newer release", async () => {
   const updater = new FakeUpdater();
   const persisted = [];
   let clearDismissal;
@@ -105,15 +105,17 @@ test("a restored dismissal blocks that release and a newer release resumes autom
   });
 
   await controller.check();
-  assert.deepEqual(updater.downloadStarts, []);
-  assert.equal(updater.autoDownload, false);
-  assert.equal(updater.autoInstallOnAppQuit, false);
-  assert.equal(controller.getState().dismissed, true);
+  await cleared;
+  assert.deepEqual(updater.downloadStarts, ["0.16.1"]);
+  assert.equal(updater.autoDownload, true);
+  assert.equal(updater.autoInstallOnAppQuit, true);
+  assert.equal(controller.getState().dismissed, false);
+  assert.deepEqual(persisted, [null]);
 
+  updater.emit("update-not-available");
   updater.nextVersion = "0.16.2";
   await controller.check();
-  await cleared;
-  assert.deepEqual(updater.downloadStarts, ["0.16.2"]);
+  assert.deepEqual(updater.downloadStarts, ["0.16.1", "0.16.2"]);
   assert.equal(updater.autoDownload, true);
   assert.equal(updater.autoInstallOnAppQuit, true);
   assert.equal(controller.getState().dismissed, false);

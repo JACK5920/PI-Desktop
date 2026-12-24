@@ -24,6 +24,7 @@ test("the actual bundled File Manager lists and reads remote files through the H
   const identity = "remote-project:bundled-regression";
   const service = createWorkspacePluginFiles({ browseRoot: directory, protectedPaths: [data] });
   const requests = [];
+  const openedUrls = [];
   const runtime = new PluginRuntime({
     hostEntry: fileURLToPath(new URL("../electron/main/plugin-host-process.mjs", import.meta.url)),
     spawnProcess({ entry }) {
@@ -41,6 +42,7 @@ test("the actual bundled File Manager lists and reads remote files through the H
       roots: [{ path: identity, name: "Remote fixture", primary: true }],
       remote: { hostKey: "fixture", path: root, readOnly: true },
     }),
+    openExternal: async url => { openedUrls.push(url); },
     readRemoteWorkspaceFiles: async request => {
       requests.push(request);
       assert.equal(request.workspacePath, identity);
@@ -57,8 +59,21 @@ test("the actual bundled File Manager lists and reads remote files through the H
       else process.env.PI_DESKTOP_DATA_DIR = previousData;
     }
   });
-  await runtime.loadFromPath(fileURLToPath(new URL("../resources/plugins/pi.file-manager", import.meta.url)));
+  const pluginPath = fileURLToPath(new URL("../resources/plugins/pi.file-manager", import.meta.url));
+  await runtime.loadFromPath(pluginPath);
   const invoke = (channel, payload) => runtime.invokePanelBridge("pi.file-manager", channel, payload);
+
+  const openedLink = await invoke("fm.link.open", { url: "https://example.com/docs?q=1" });
+  assert.equal(openedLink.ok, true, JSON.stringify(openedLink));
+  const openedMail = await invoke("fm.link.open", { url: "mailto:help@example.com" });
+  assert.equal(openedMail.ok, true, JSON.stringify(openedMail));
+  for (const url of ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,x", "https:bad"]) {
+    const denied = await invoke("fm.link.open", { url });
+    assert.equal(denied.ok, false, url);
+    assert.equal(denied.code, "INVALID_ARGUMENT", url);
+  }
+  assert.deepEqual(openedUrls, ["https://example.com/docs?q=1", "mailto:help@example.com"]);
+  assert.equal(requests.length, 0, "remote workspace links are opened by the local Host, not forwarded to SSH");
   const listing = await invoke("fm.list", { path: "" });
   assert.equal(listing.ok, true, JSON.stringify(listing));
   assert.deepEqual(listing.entries.map(entry => entry.path), ["docs"]);
@@ -71,4 +86,10 @@ test("the actual bundled File Manager lists and reads remote files through the H
   assert.equal(denied.code, "REMOTE_READ_ONLY");
   assert.equal(await readFile(join(root, "docs/guide.md"), "utf8"), "ACTUAL BUNDLED REMOTE BYTES\n");
   assert.deepEqual(requests.map(request => request.operation), ["list", "preview"]);
+
+  await runtime.loadFromPath(pluginPath, ["ui.view", "fs.read"]);
+  const revoked = await invoke("fm.link.open", { url: "https://example.com" });
+  assert.equal(revoked.ok, false, JSON.stringify(revoked));
+  assert.equal(revoked.code, "PERMISSION_DENIED");
+  assert.equal(openedUrls.length, 2, "revoked shell permission never reaches the OS service");
 });

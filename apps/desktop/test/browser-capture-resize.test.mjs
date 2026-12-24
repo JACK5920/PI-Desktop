@@ -9,6 +9,21 @@ import test from "node:test";
 const electron = `data:text/javascript,${encodeURIComponent(`
   import { EventEmitter } from "node:events";
   export const shell = {};
+  function fakeImage(width, height, label) {
+    return {
+      isEmpty: () => false,
+      getSize: () => ({ width, height }),
+      resize: ({ width: nextWidth, height: nextHeight }) => fakeImage(nextWidth, nextHeight, "normalized"),
+      toJPEG: () => Buffer.from(label + ":" + width + "x" + height),
+    };
+  }
+  export const nativeImage = {
+    createFromBuffer(buffer) {
+      const value = buffer.toString();
+      if (value === "oversized") return fakeImage(2560, 4096, "oversized");
+      return fakeImage(800, 600, "fixture");
+    },
+  };
   export class View {
     children = [];
     parent = null;
@@ -39,6 +54,8 @@ const electron = `data:text/javascript,${encodeURIComponent(`
         url: "", destroyed: false, viewport: { width: 0, height: 0 },
         captures: [],
         layoutSize: { width: 800, height: 6000 },
+        devicePixelRatio: 1,
+        screenshotData: "fixture-image",
         async loadURL(url) {
           this.emit("did-start-navigation", {}, url, false, true);
           this.url = url;
@@ -68,6 +85,9 @@ const electron = `data:text/javascript,${encodeURIComponent(`
           if (method === "Page.getLayoutMetrics") {
             return { cssContentSize: { ...wc.layoutSize } };
           }
+          if (method === "Runtime.evaluate" && params?.expression === "window.devicePixelRatio") {
+            return { result: { value: wc.devicePixelRatio } };
+          }
           if (method !== "Page.captureScreenshot") return {};
           const savedViewport = { ...wc.viewport };
           let resolve, reject;
@@ -76,7 +96,7 @@ const electron = `data:text/javascript,${encodeURIComponent(`
           wc.emit("capture-start");
           try {
             await pending;
-            return { data: "fixture-image" };
+            return { data: wc.screenshotData };
           } finally { wc.viewport = savedViewport; }
         },
       });
@@ -150,6 +170,27 @@ test("full-page screenshot scales both dimensions to provider-safe limits", asyn
     wc.captures.at(-1).resolve();
     await capture;
   }
+});
+
+test("high-DPI full-page capture scales CSS pixels and normalizes encoded dimensions", async (t) => {
+  const { host, wc } = await harness(t);
+  wc.layoutSize = { width: 1000, height: 4000 };
+  wc.devicePixelRatio = 2;
+  wc.screenshotData = Buffer.from("oversized").toString("base64");
+
+  const started = once(wc, "capture-start");
+  const capture = host.screenshot({ fullPage: true });
+  await started;
+  assert.deepEqual(wc.captures.at(-1).params.clip, {
+    x: 0,
+    y: 0,
+    width: 1000,
+    height: 4000,
+    scale: 2048 / 8000,
+  });
+  wc.captures.at(-1).resolve();
+  const shot = await capture;
+  assert.equal(Buffer.from(shot.data, "base64").toString(), "normalized:1280x2048");
 });
 
 for (const raw of [false, true]) {

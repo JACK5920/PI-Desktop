@@ -118,7 +118,7 @@ test("background Browser actions stay on the invoking session while another page
   const shot = await h.host.screenshot({}, "A");
   assert.equal(Buffer.from(shot.data, "base64").toString(), "https://fixture.invalid/a");
   await h.host.cdpCommand("Page.enable", {}, "A");
-  assert.deepEqual(h.host.console(10, "A"), { messages: [] });
+  assert.deepEqual(await h.host.console(10, "A"), { messages: [] });
   assert.equal(a.wc.clicks, 1);
   assert.equal(a.wc.value, "A's draft");
   assert.equal(b.wc.clicks, 0);

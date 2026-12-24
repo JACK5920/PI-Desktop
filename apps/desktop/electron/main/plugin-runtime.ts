@@ -503,7 +503,7 @@ export type PluginHostServices = {
     click: (uid: string, sessionId?: string, tabId?: string) => Promise<void>;
     fill: (uid: string, text: string, sessionId?: string, tabId?: string) => Promise<void>;
     evaluate: (expression: string, sessionId?: string, tabId?: string) => Promise<unknown>;
-    console: (limit?: number, sessionId?: string, tabId?: string) => unknown;
+    console: (limit?: number, sessionId?: string, tabId?: string) => Promise<unknown>;
     cdp: (method: string, params?: unknown, sessionId?: string, tabId?: string) => Promise<unknown>;
   };
   onPluginUnload?: (pluginId: string) => void;
