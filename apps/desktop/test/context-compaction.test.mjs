@@ -350,11 +350,11 @@ test("a fallback notice is stripped without discarding its carried summary", () 
   assert.match(runtime, /function stripCompactionFallbackNotice\(/);
   assert.match(
     runtime,
-    /const previousSummary = stripCompactionFallbackNotice\(\s*prepared\.value\.previousSummary,\s*\)/,
+    /const previousSummary = previousSummaryBody\(\s*stripCompactionFallbackNotice\(\s*prepared\.value\.previousSummary\s*\),\s*this\.activeCompaction\?\.details,\s*\)/,
   );
   assert.match(
     runtime,
-    /previousSummary:\s*stripCompactionFallbackNotice\(terminal\.summary\)/,
+    /previousSummary:\s*stripCompactionFallbackNotice\(terminal\.summary\)\s*\?\?\s*sourceInput\.value\.previousSummary/,
   );
 });
 

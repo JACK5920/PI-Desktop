@@ -66,7 +66,9 @@ test("installed extension registers a pre-execution hook and applies the same co
 
 test("OMP Task batch cards render a native tool failure as failed instead of dispatched", async () => {
   const source = await readFile(new URL("../src/features/chat/transcript/ToolRow.tsx", import.meta.url), "utf8");
-  const batchStatus = source.slice(source.indexOf("const statusLabel = ompBatch"), source.indexOf("const delegationPayload =", source.indexOf("const statusLabel = ompBatch")));
-  assert.match(batchStatus, /status === "error"[\s\S]*?t\("chat\.toolFailed"\)/);
-  assert.match(batchStatus, /status === "denied"[\s\S]*?t\("chat\.toolDenied"\)/);
+  const batchStatusStart = source.indexOf("const displayOutcome = ompBatch");
+  const batchStatusEnd = source.indexOf("const creating =", batchStatusStart);
+  const batchStatus = source.slice(batchStatusStart, batchStatusEnd);
+  assert.match(batchStatus, /status === "error"\s*\?\s*"failed"/);
+  assert.match(batchStatus, /status === "denied"\s*\?\s*"denied"/);
 });
