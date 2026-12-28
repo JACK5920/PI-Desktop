@@ -43,6 +43,27 @@ test("copy conversation keeps speaking turns and skips tool rows", () => {
   assert.equal(text, "You:\nFix the crash\n\nAssistant:\nPatched `main.ts`.");
 });
 
+test("copy conversation omits explicitly marked Responses progress but keeps the final answer", () => {
+  const signature = (phase, id) => JSON.stringify({ v: 1, id, phase });
+  const progress = "Checking files. ";
+  const answer = "The fix is ready.";
+  const content = progress + answer;
+  const replay = {
+    version: 1,
+    blocks: [
+      { type: "text", length: progress.length, signature: signature("commentary", "msg_progress") },
+      { type: "text", length: answer.length },
+    ],
+  };
+  assert.equal(
+    conversationPlainText(
+      [{ role: "assistant", content, providerReplay: replay }],
+      { user: "You", assistant: "Assistant" },
+    ),
+    "Assistant:\nThe fix is ready.",
+  );
+});
+
 test("an empty conversation copies nothing so the action can stay disabled", () => {
   assert.equal(
     conversationPlainText(

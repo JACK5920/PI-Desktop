@@ -546,6 +546,14 @@ into the UI. Do not identify these failures by matching an exception sentence
 or by treating all JavaScript `TypeError`s alike: fetch transport failures
 retain the existing network/retry and cancellation behavior.
 
+Outside that structured local boundary, recognized deterministic JavaScript
+runtime failures that occur while building a request (for example invalid URL,
+reference/range errors, or a property access on a missing value) are terminal
+`PROVIDER_ERROR`s, not retryable provider outages. A real transport failure or
+stream termination remains classified by its transport/stream evidence first;
+an HTTP status counts only when it came from an actual response rather than
+text embedded in a local exception.
+
 Restored-history validation may fail before a runtime stream exists. In that case
 the existing RPC error `data` carries `errorCode`, `retriable: false`, and safe
 `details` (`origin`, `phase`, optional cause type). No provider request is made,

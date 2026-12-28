@@ -1,4 +1,5 @@
 import { requestTextWithoutAnnotations } from "./response-annotations.js";
+import { responsesAnswerText, type AssistantProviderReplay } from "@pi-desktop/shared";
 
 /**
  * Text readings of a transcript, for the right-click menu's clipboard actions.
@@ -15,7 +16,18 @@ import { requestTextWithoutAnnotations } from "./response-annotations.js";
 export type TranscriptTextMessage = {
   role: string;
   content?: string;
+  providerReplay?: AssistantProviderReplay;
 };
+
+/** Use the final answer, not explicitly marked provider progress, for copying. */
+export function conversationMessageText(message: TranscriptTextMessage): string {
+  const content = message.content ?? "";
+  if (message.role === "user") return requestTextWithoutAnnotations(content).trim();
+  if (message.role === "assistant") {
+    return requestTextWithoutAnnotations(responsesAnswerText(content, message.providerReplay)).trim();
+  }
+  return "";
+}
 
 export type TranscriptSpeakerLabels = {
   user: string;
@@ -33,8 +45,7 @@ export function conversationPlainText(
 ): string {
   const blocks: string[] = [];
   for (const message of messages) {
-    if (message.role !== "user" && message.role !== "assistant") continue;
-    const text = requestTextWithoutAnnotations(message.content ?? "").trim();
+    const text = conversationMessageText(message);
     if (!text) continue;
     const speaker =
       message.role === "user" ? labels.user : labels.assistant;

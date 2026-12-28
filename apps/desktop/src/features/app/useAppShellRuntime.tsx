@@ -12,6 +12,7 @@ import {
 } from "@pi-desktop/shared";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { openChatFind } from "../../components/ChatFind";
 import { installRendererApi } from "../../capture/renderer-api";
 import { StartupSplash } from "../../components/StartupSplash";
 import { api } from "../../lib/api";
@@ -921,6 +922,10 @@ export function useAppShellRuntime() {
       }
       if (shortcut.id === "voiceToggle" || shortcut.id === "voiceCancel") {
         if (runLiveVoiceShortcut(shortcut.id)) e.preventDefault();
+        return;
+      }
+      if (shortcut.id === "findInChat") {
+        openChatFind(e);
         return;
       }
       e.preventDefault();

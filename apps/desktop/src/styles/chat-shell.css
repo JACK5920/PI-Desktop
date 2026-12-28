@@ -130,10 +130,68 @@
 }
 
 .session-pane {
+  position: relative;
   display: flex;
   min-height: 0;
   flex: 1;
   flex-direction: column;
+}
+
+.chat-find {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  width: min(308px, calc(100% - 32px));
+  padding: 3px 4px 3px 12px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--ds-raised);
+  box-shadow: 0 2px 12px var(--ds-border-default), 0 1px 3px var(--ds-border-subtle);
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-find .field-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.chat-find .field-input:focus {
+  background: transparent;
+  box-shadow: none;
+}
+
+.chat-find > svg {
+  flex: none;
+  color: var(--ds-text-muted);
+}
+
+.chat-find:has(.field-input:focus) > svg {
+  color: var(--ds-text-primary);
+}
+
+.chat-find [role="status"] {
+  margin-inline: 4px;
+  white-space: nowrap;
+}
+
+.chat-find .icon-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--radius-full);
 }
 
 /* A hidden pane keeps its layout box, and therefore its scroll offset, which is

@@ -2053,7 +2053,10 @@ Single message render — either user (plaintext) or assistant (markdown streami
   outside the row, falls back to the whole turn.
   Copy conversation reads the complete session on demand, including unloaded
   history and untruncated message text, and preserves the visible in-flight
-  tail. It does not change the reading window or scroll position. A failed
+  tail. For assistant messages, it omits only Responses commentary spans that
+  a valid provider-replay record explicitly marks as progress; ordinary answer
+  text, legacy records, and content with missing or invalid replay metadata
+  remain copyable. It does not change the reading window or scroll position. A failed
   read reports an error without copying partial history. Copying from the
   menu reports through the toast host because the surface closes as soon
   as the item runs.

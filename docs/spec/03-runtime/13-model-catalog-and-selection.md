@@ -526,6 +526,15 @@ Composer context-window labels resolve the exact binding with `effectiveContextW
 5. The Composer renders effective enabled levels in canonical order. Dispatch
    normalization cannot silently enable a native unsupported level.
 
+For the native Google Generative AI and Vertex wires, the runtime may derive
+`null` entries in the transient Pi `thinkingLevelMap` when published metadata or
+the Google model ID proves a base level is unsupported. In particular, Gemini
+Pro must not let an omitted `minimal` entry turn an explicit `off` choice into
+an unsupported `THINKING_LEVEL_MINIMAL` request. Explicit mappings remain
+authoritative; Gemini Flash keeps its supported `minimal` level, budget-token
+models are unchanged, and non-Google wires never receive this compatibility
+projection. The derived map is request metadata, not a persisted provider edit.
+
 ### 11.2 Vision capability resolution
 
 1. Resolve the published image-input baseline from the matching model record.

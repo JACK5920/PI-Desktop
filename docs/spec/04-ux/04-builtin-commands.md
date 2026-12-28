@@ -7,6 +7,15 @@ The same entries are available in the composer `/` menu.
 
 Shortcut: **Cmd/Ctrl + Shift + P** (D014)
 
+**Cmd/Ctrl + F** (`findInChat`, configurable) opens a compact find field in
+the visible conversation; it is a separate transcript action, not a seventh
+builtin command. It searches loaded top-level user and assistant message text
+literally and case-insensitively, initially selecting the newest match. Earlier
+and later page controls extend the searchable loaded range. Enter and
+Shift+Enter move between matches; Escape closes find, including after focus
+moves into the transcript or Composer. A modal dialog and IME composition take
+precedence, and switching sessions discards the query.
+
 ## 2. Command ID convention
 
 ```text

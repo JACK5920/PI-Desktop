@@ -16,6 +16,7 @@
 |---|---|---|
 | `Option + Space` (macOS) / `Alt + Space` (Windows/Linux) | 打开插件启动器 | 应用程序启动后操作系统全局；可定制 |
 | `Cmd/Ctrl + Shift + P` | 打开命令面板 | 全球 (D014) |
+| `Cmd/Ctrl + F` | 在可见对话中查找文本 | 当前对话；可配置；模态框与输入法组词优先 |
 | `Cmd/Ctrl + N` | 新 chat/session | 全球 |
 | `Cmd/Ctrl + O` | 打开项目 | 全球 |
 | `Alt + Shift + W` | 呼出或隐藏窗口（切换） | 系统级全局（D439）；隐藏到托盘，绝不退出 |
@@ -1059,6 +1060,7 @@ Mode/provider/model/permission/shell 配置和新提示仍然存在
 
 ### 8a.2 参考芯片和剪贴板文件
 
+- 本地 `file:` Markdown URL 会在清理前转换为文件引用，不会作为原生链接放行。行内 Markdown 图片遵循相同的本地引用路径：只转换无主机名或 `localhost` 的 file URL；远程 authority、解码后形似 UNC 的路径、query/hash 后缀和控制字符均保持惰性。
 - 仅当全部文件都是无原生路径的 `image/*` 副本时，非空白 `text/plain`
   正文优先（Word 文本选择）。真实文件、任意非图片文件、纯图片及空白文字加
   图片的粘贴仍走附件流程。只复用已有 preload 文件路径解析，不重新读取系统剪贴板。

@@ -1755,6 +1755,31 @@ identify the platform validation still needed.
 - **Status**: Documented; automation pending
 
 
+#### E2E-PROVIDER-configured-service-search: Filter configured AI services
+
+- **Preconditions**: Settings contains multiple providers with distinct names,
+  endpoint hosts, account labels, and model IDs.
+- **Steps**: Search by each of those visible identity fields, then enter a
+  query with no match. Clear the query and attempt to reorder while filtered.
+- **Expected**: Matching service rows filter locally without changing stored
+  order or making a request. The no-match state is explicit; add/import actions
+  remain available. Drag reordering is disabled while filtered and returns
+  after clearing the query.
+- **Automation**: `service-row-status.test.mjs` covers matching, no-match, and
+  stable order; renderer interaction coverage remains pending.
+
+#### E2E-PROVIDER-google-thinking-levels: Avoid unsupported Gemini Pro minimal
+
+- **Preconditions**: Synthetic model metadata for Gemini 3+ Pro and Flash; no
+  Google account or live model request.
+- **Steps**: Build native Google provider models with an explicit `off`
+  selection, then build the same model records on a non-Google compatible wire.
+- **Expected**: The Google Pro projection marks both `off` and unsupported
+  `minimal` as unavailable, while Flash retains supported `minimal`. Explicit
+  model maps and budget-token metadata remain unchanged; non-Google providers
+  receive no Google-specific derived map.
+- **Automation**: `google-compat.test.ts` and the Google model-binding test.
+
 #### E2E-005: Add a provider and save API key
 
 - **Preconditions**: App running; no provider configured; the models.dev snapshot ships with the build.
@@ -2277,6 +2302,27 @@ identify the platform validation still needed.
 - **Status**: Draft
 
 ### Conversation Stream & Abort
+
+#### E2E-CHAT-find-in-conversation: Find moves through visible transcript matches
+
+- **Preconditions**: Isolated session with multiple loaded top-level user and
+  assistant messages, one older page, nested tool rows, and a modal fixture.
+- **Steps**: 1) Focus the active conversation and press the configured find
+  shortcut (default Cmd/Ctrl+F). 2) Search for text present in several
+  top-level messages and use Enter / Shift+Enter plus the previous/next
+  controls. 3) Load an earlier page while the query remains active and move to
+  a newly loaded hit. 4) Verify nested tool rows are not counted. 5) Open a
+  modal, compose with an IME, switch sessions, and press Escape in each state.
+- **Expected**: The floating field is scoped to the visible session, reports
+  the selected match/count, and moves to the newest match first; Enter and
+  Shift+Enter cycle forward/backward. Page controls extend the loaded search
+  range without a provider request. Modal and IME input take precedence,
+  Escape dismisses find when appropriate, and switching sessions discards the
+  query and restores focus to its trigger.
+- **Automation**: `chat-find.test.mjs` covers literal Unicode-aware matching;
+  a renderer user-path probe must cover shortcut dispatch, focus, match
+  navigation, page loading, modal/IME precedence, and session-switch cleanup.
+- **Status**: Unit coverage present; renderer user-path automation pending.
 
 #### E2E-008: New session and send message
 
@@ -6222,6 +6268,9 @@ window; opening a normal panel afterward must still work.
   1–140, not only the loaded tail. Repeat from a search context window and
   with a truncated long message. Preserve visible in-flight text; a failed
   history read must report an error and leave the clipboard unchanged.
+  When a valid provider-replay record marks a Responses commentary span, omit
+  just that span while retaining its final answer. Legacy/invalid replay
+  metadata and unmarked content remain copied verbatim.
   Copy must not load history until selected or change the reading position.
   Run `node scripts/e2e-copy-conversation.mjs`.
 

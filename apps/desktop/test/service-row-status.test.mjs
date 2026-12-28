@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  filterServices,
   hostFromBaseUrl,
   monogramLetter,
   serviceRowBadges,
@@ -53,6 +54,21 @@ const entry = (over = {}) => ({
 
 const badgeKeys = (row, context) =>
   serviceRowBadges(row, { isDefault: false, ...context }, t).map((badge) => badge.key);
+
+test("service search matches display names, account labels, hosts and model ids without reordering", () => {
+  const rows = [
+    provider(),
+    account({ models: [{ id: "claude-opus" }] }),
+    provider({ id: "local", name: "Local gateway", baseUrl: "http://127.0.0.1:1234/v1", models: [{ id: "qwen" }] }),
+  ];
+  const accountFor = (id) => id === "acct-1" ? entry() : null;
+
+  assert.deepEqual(filterServices(rows, " openai.com ", accountFor, t).map((row) => row.id), ["p1"]);
+  assert.deepEqual(filterServices(rows, "me@example.com", accountFor, t).map((row) => row.id), ["acct-1"]);
+  assert.deepEqual(filterServices(rows, "qwen", accountFor, t).map((row) => row.id), ["local"]);
+  assert.equal(filterServices(rows, "", accountFor, t), rows);
+  assert.deepEqual(filterServices(rows, "missing", accountFor, t), []);
+});
 
 test("a row's kind follows its credential and its owner", () => {
   assert.equal(serviceRowKind(provider()), "api");

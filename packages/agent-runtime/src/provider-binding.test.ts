@@ -74,6 +74,34 @@ describe("account-local Pi registries", () => {
   });
 });
 
+describe("Google model binding compatibility", () => {
+  it("blocks Gemini Pro levels that Google does not accept without changing the wire API", () => {
+    const model = buildProviderModel({
+      ...keyedProvider,
+      id: "google-account",
+      name: "Google account",
+      vendorKey: "google",
+      apiStyle: "google_generative_ai",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      modelId: "gemini-3.8-pro-preview",
+      modelConfig: {
+        source: "models.dev",
+        name: "Gemini Pro",
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+        api: "google-generative-ai",
+        reasoning: true,
+        input: ["text", "image"],
+        contextWindow: 1_048_576,
+        maxTokens: 65_536,
+        supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+      },
+    });
+
+    expect(model.api).toBe("google-generative-ai");
+    expect(model.thinkingLevelMap).toMatchObject({ off: null, minimal: null });
+  });
+});
+
 describe("Mistral Chat Completions store suppression", () => {
   const captureRequestBody = async (
     provider: RuntimeProviderConfig,

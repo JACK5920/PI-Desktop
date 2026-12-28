@@ -303,6 +303,8 @@ Composer 模型列表中的上下文窗口标签通过 `effectiveContextWindow` 
 5. The Composer renders effective enabled levels in canonical order. Dispatch
    normalization cannot silently enable a native unsupported level.
 
+对于原生 Google Generative AI 与 Vertex wire，运行时可在发布元数据或 Google 模型 ID 明确证明基础档位不受支持时，为临时 Pi `thinkingLevelMap` 推导 `null` 项。特别是 Gemini Pro：缺少 `minimal` 条目时，不能让显式选择 `off` 被转换成不受支持的 `THINKING_LEVEL_MINIMAL` 请求。显式映射始终优先；Gemini Flash 保留受支持的 `minimal`，token-budget 模型不变，非 Google wire 不会收到这项兼容投影。推导映射属于请求元数据，不是持久化的提供商设置修改。
+
 ### 11.2 Vision capability resolution
 
 1. Resolve the published image-input baseline from the matching model record.

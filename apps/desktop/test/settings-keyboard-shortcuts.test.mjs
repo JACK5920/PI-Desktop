@@ -39,6 +39,7 @@ test("shared shortcut map drives renderer dispatch and native menu accelerators"
     "openProject",
     "openSettings",
     "openSearch",
+    "findInChat",
     "openCommandPalette",
     "toggleSidebar",
     "openWorkPanel",
@@ -59,6 +60,7 @@ test("shared shortcut map drives renderer dispatch and native menu accelerators"
   assert.match(appSource, /keybindingMatchesEvent/);
   assert.match(appSource, /keybindingDisplayParts/);
   assert.match(appSource, /runLiveVoiceShortcut\(shortcut\.id\)/);
+  assert.match(appSource, /shortcut\.id === "findInChat"[\s\S]*openChatFind\(e\)/);
   assert.match(appSource, /case "openWorkPanel"/);
   assert.match(appSource, /useAppStore\.getState\(\)\.toggleWorkPanel\(\)/);
   assert.match(menuSource, /resolveKeybinding\(shortcut, keybindings/);

@@ -508,6 +508,12 @@ a usage tab.
 - **Providers** studio:
   - OpenAI-compatible and custom-service add-provider dialog (opened from Add
     provider / empty-state CTA)
+  - When configured services exist, a local search field filters the visible
+    service rows by display name/account label, base URL, or configured model
+    ID. Filtering preserves the saved order, makes no request per keystroke,
+    and temporarily disables drag reordering; clearing the query restores the
+    full list. A non-empty query with no matches shows one dedicated empty
+    state without hiding the add/import actions.
   - provider cards with host, first configured model, secret status,
     and test / make-default / delete actions
   - Add account and Add provider use the same primary button treatment

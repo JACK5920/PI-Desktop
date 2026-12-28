@@ -198,7 +198,7 @@ describe("classifyAgentError", () => {
   ])("makes certificate verification failure %s terminal", (code) => {
     const cause = Object.assign(new Error("certificate verification failed"), { code });
     for (const error of [cause, new Error("Connection error.", { cause }), code]) {
-      expect(classifyAgentError(error)).toMatchObject({
+      expect(classifyAgentError(error), String(error)).toMatchObject({
         code: "NETWORK_ERROR",
         retriable: false,
         details: { networkCategory: "tls", networkCode: code },
@@ -1160,6 +1160,40 @@ describe("classifyAgentError", () => {
   it("truncates oversized provider bodies", () => {
     const { message } = classifyAgentError(`500: ${"x".repeat(5000)}`);
     expect(message.length).toBeLessThan(700);
+  });
+
+  it("does not retry deterministic client/runtime errors or misread embedded status text", () => {
+    for (const error of [
+      new TypeError("Invalid URL"),
+      new TypeError("Cannot read properties of undefined (reading 'signal')"),
+      new RangeError("Maximum call stack size exceeded"),
+      new ReferenceError("clientValue is not defined"),
+      new URIError("URI malformed"),
+      "Connection error.: Invalid URL",
+      "Connection error.: TypeError: Invalid URL",
+      "TypeError: Invalid URL (503)",
+    ]) {
+      expect(classifyAgentError(error)).toMatchObject({
+        code: "PROVIDER_ERROR",
+        retriable: false,
+      });
+    }
+  });
+
+  it("preserves real transport and provider-status retries around deterministic errors", () => {
+    expect(classifyAgentError(new TypeError("fetch failed"))).toMatchObject({
+      code: "NETWORK_ERROR",
+      retriable: true,
+    });
+    expect(classifyAgentError(new TypeError("stream terminated"))).toMatchObject({
+      code: "STREAM_FAILED",
+      retriable: true,
+    });
+    expect(classifyAgentError("502: upstream unavailable")).toMatchObject({
+      code: "PROVIDER_ERROR",
+      retriable: true,
+      details: { providerStatus: 502 },
+    });
   });
 
   it("keeps a pseudo errno out of the reported network code", () => {

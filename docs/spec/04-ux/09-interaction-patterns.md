@@ -13,6 +13,7 @@
 |---|---|---|
 | `Option + Space` (macOS) / `Alt + Space` (Windows/Linux) | Open plugin launcher | OS-global after application boot; customizable |
 | `Cmd/Ctrl + Shift + P` | Open command palette | Global (D014) |
+| `Cmd/Ctrl + F` | Find text in the visible conversation | Active conversation; configurable; dialogs and IME composition take precedence |
 | `Cmd/Ctrl + N` | New chat/session | Global |
 | `Cmd/Ctrl + O` | Open project | Global |
 | `Alt + Shift + W` | Show or hide the window (toggle) | OS-global (D439); hides to the tray, never quits |
@@ -1698,7 +1699,10 @@ Project drag/drop follows these patterns:
   No project is required to open a scratch artifact. Missing workspace state
   is normalized consistently across asynchronous session-change guards.
   Local `file:` Markdown URLs are converted to file references before
-  sanitization, not admitted as native links. `path:line[:column]`,
+  sanitization, not admitted as native links. Inline Markdown image URLs follow
+  the same local-reference path: only hostless or `localhost` file URLs are
+  converted; remote authorities, UNC-shaped decoded paths, query/hash suffixes,
+  and control characters stay inert. `path:line[:column]`,
   `path:line-range` and GitHub `path#Lline[-Lend]` retain source navigation
   from plain text, inline code and Markdown links, including HTML; ranges open
   at their starting line. Ambiguous shorthand paths do not resolve. Unavailable

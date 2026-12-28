@@ -10,6 +10,11 @@
 
 import { isContextOverflow, type AssistantMessage } from "@earendil-works/pi-ai";
 import { ErrorCodes, isCertificateVerificationError } from "@pi-desktop/shared";
+import {
+  isDeterministicJsRuntimeError,
+  jsRuntimeErrorName,
+  TYPE_ERR_PREFIX,
+} from "./client-request-errors.js";
 import { readLocalRequestErrorDetails } from "./local-request-errors.js";
 
 export type ClassifiedAgentError = {
@@ -134,11 +139,17 @@ function redactSensitiveErrorText(message: string): string {
  * `@google/genai` ApiError.message is the JSON body with no prefix, so the
  * last probe reads a 400-599 `code` from that object.
  */
-function extractStatus(err: unknown, message: string): number | undefined {
+function extractStatus(
+  err: unknown,
+  message: string,
+  deterministicJsRuntime = false,
+): number | undefined {
   let current: any = err;
   for (let depth = 0; depth < 4 && current; depth += 1) {
     if (typeof current.statusCode === "number") return current.statusCode;
     if (typeof current.status === "number") return current.status;
+    // A local JS exception may wrap an SDK error with a stale HTTP status.
+    if (jsRuntimeErrorName(current) !== undefined) break;
     current = current.cause;
   }
   const patterns = [
@@ -152,7 +163,8 @@ function extractStatus(err: unknown, message: string): number | undefined {
     /\((\d{3})\)/,
     /status(?: code)?[ :]+(\d{3})\b/i,
   ];
-  for (const pattern of patterns) {
+  const messagePatternCount = deterministicJsRuntime ? 4 : patterns.length;
+  for (const pattern of patterns.slice(0, messagePatternCount)) {
     const match = message.match(pattern);
     if (match) {
       const status = Number(match[1]);
@@ -563,8 +575,10 @@ export function classifyAgentError(err: unknown): ClassifiedAgentError {
       ? err
       : err instanceof Error
         ? err.message
-        : typeof envelope?.errorMessage === "string"
+        : typeof envelope?.errorMessage === "string" && envelope.errorMessage.trim()
           ? envelope.errorMessage
+          : envelope?.cause instanceof Error && envelope.cause.message.trim()
+            ? envelope.cause.message
           : envelope?.role === "assistant"
             ? "provider stream failed"
             : String(err);
@@ -574,7 +588,9 @@ export function classifyAgentError(err: unknown): ClassifiedAgentError {
     safeMessage.length > MAX_ERROR_MESSAGE_CHARS
       ? `${safeMessage.slice(0, MAX_ERROR_MESSAGE_CHARS)}…`
       : safeMessage;
-  const status = extractStatus(err, rawMessage);
+  const runtimeErrorSource = envelope?.cause !== undefined ? envelope.cause : err;
+  const deterministicJsRuntime = isDeterministicJsRuntimeError(runtimeErrorSource, rawMessage);
+  const status = extractStatus(err, rawMessage, deterministicJsRuntime);
   const providerCode = extractErrorCode(err);
   const details: Record<string, unknown> = {
     ...(status !== undefined ? { providerStatus: status } : {}),
@@ -623,6 +639,12 @@ export function classifyAgentError(err: unknown): ClassifiedAgentError {
       retriable: false,
       details: { origin: "local" },
     };
+  }
+  // Deterministic JS failures happen before a valid provider request exists.
+  // A status embedded later in an invalid URL or runtime message is not an
+  // HTTP response and must not turn it into a retryable 5xx.
+  if (status === undefined && deterministicJsRuntime) {
+    return result("PROVIDER_ERROR", false);
   }
   // Network failures never carry an HTTP status; probe before status logic so
   // "fetch failed" causes don't fall through to the generic bucket. The cause
@@ -734,6 +756,12 @@ export function classifyAgentError(err: unknown): ClassifiedAgentError {
   }
   if (STREAM_TERMINATION_PATTERN.test(rawMessage) || /stream/i.test(rawMessage)) {
     return result("STREAM_FAILED", true);
+  }
+  // `stream`/`timeout` wording has already been handled above. Remaining JS
+  // runtime exceptions are deterministic; SyntaxError stays eligible for the
+  // provider retry path because truncated 5xx JSON often surfaces as SyntaxError.
+  if (jsRuntimeErrorName(runtimeErrorSource) || TYPE_ERR_PREFIX.test(rawMessage)) {
+    return result("PROVIDER_ERROR", false);
   }
   return result("PROVIDER_ERROR", true);
 }
