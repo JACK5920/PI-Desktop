@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 
-// Outbound frame contract verified against OMP 19.8.14 rpc-types.ts and the
+// Outbound frame contract verified against OMP 19.8.15 rpc-types.ts and the
 // isolated native binary.
 // `agent_pause` is deliberately absent: RPC converts it to a non-terminal
 // `agent_end` on the wire. Host update/result frames are inbound, not here.
@@ -50,7 +50,7 @@ const OMP_OUTBOUND_FRAME_TYPES = [
   "command_output", "prompt_result", "session_settled",
 ];
 
-test("OMP 19.8.14 outbound RPC frames all have one explicit desktop route", () => {
+test("OMP 19.8.15 outbound RPC frames all have one explicit desktop route", () => {
   const routed = [...PI_AGENT_ADAPTER_FRAMES, ...RUNTIME_CONTROL_FRAMES, ...OMP_NATIVE_EVENT_FRAMES];
   assert.equal(new Set(OMP_OUTBOUND_FRAME_TYPES).size, OMP_OUTBOUND_FRAME_TYPES.length, "upstream frame manifest must not contain duplicates");
   assert.equal(new Set(routed).size, routed.length, "desktop routing categories must not overlap");
@@ -61,7 +61,7 @@ test("OMP 19.8.14 outbound RPC frames all have one explicit desktop route", () =
   assert.ok(OMP_NATIVE_UI_FRAMES.includes("extension_ui_request"));
 });
 
-test("OMP 19.8.14 loop and dictation-level frames update their native GUI surfaces", async () => {
+test("OMP 19.8.15 loop and dictation-level frames update their native GUI surfaces", async () => {
   const native = await readFile(new URL("../src/components/OmpNativeControls.tsx", import.meta.url), "utf8");
   const session = await readFile(new URL("../src/components/OmpSessionControls.tsx", import.meta.url), "utf8");
   assert.match(native, /frame\.type === "loop_updated"[\s\S]*?setLoopState\(loop\)/);

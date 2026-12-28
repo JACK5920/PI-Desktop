@@ -4,9 +4,9 @@
 
 ## 版本与权威来源
 
-- 当前对齐基线为 OMP **19.8.14**，由 `omp-rpc-native-integration.test.mjs` 使用的隔离可执行文件验证。
+- 当前对齐基线为 OMP **19.8.15**，由 `omp-rpc-native-integration.test.mjs` 使用的隔离可执行文件验证。
 - 若引擎提供，运行时会协商公开 RPC v2 协议。桌面测试中的固定命令和出站帧清单是可执行兼容性门槛；只有核对发布源码和隔离原生二进制后才能更新。
-- 兼容性测试不会激活或替换用户当前受管引擎。19.8.14 二进制是独立的隔离测试程序，与活动受管引擎和用户 profile 分开。
+- 兼容性测试不会激活或替换用户当前受管引擎。19.8.15 二进制是独立的隔离测试程序，与活动受管引擎和用户 profile 分开。
 - 验收测试不使用真实账号、凭据、服务商请求、模型生成或用户会话。
 
 ## 19.8.3–19.8.4 新增能力的图形界面等价项
@@ -37,7 +37,7 @@
 | xAI prompt-cache 会话头 | 仅当自定义 OMP 模型使用受支持的 OpenAI API 类型且目标主机精确为 `api.x.ai` 时，添加 `compat.promptCacheSessionHeader: x-grok-conv-id`。既有应用托管 xAI 自定义模型会在 OMP 读取模型目录前幂等升级。其他服务商和 API 类型不变。 | `omp-custom-model.test.mjs`；模型 profile 序列化与迁移回归。 |
 | `clear_context` | OMP 专属会话操作，执行前明确确认；原生会话忙碌时禁用。主进程经受限通道发送原生命令，核实新追加的重置边界位于活动分支，再用清空后的 OMP `get_messages` 快照替换 PI transcript。持久化意图日志可在中断后重放 Host 镜像替换；原生会话 ID、标题、模型、设置和旧原生会话树均保留。排队输入会报告丢弃数量。此命令不进入 Renderer 通用 RPC 白名单。 | `omp-session-controls.test.mjs`、命令对齐检查及隔离 OMP 19.4.1 原生清空/恢复测试。 |
 
-## OMP 19.8.14 RPC 图形界面新增能力
+## OMP 19.8.14 RPC 图形界面能力在 19.8.15 基线中继续保留
 
 | 原生能力 | 桌面端入口 | 契约与回归覆盖 |
 | --- | --- | --- |
@@ -45,9 +45,18 @@
 | 听写麦克风电平（`dictation_levels`） | Composer 仅接受当前 `captureId` 对应的有限 0–1 电平；旧录音帧会丢弃，并在录音结束或进程退出时清零。音频采集和转写仍由 OMP 管理。 | 电平归一化回归与 19.8.14 帧清单；实体设备验收另行处理。 |
 | RPC Bash `artifactId` | OMP 返回数字保存输出 ID 时，会话检查器通过现有会话专属解析器打开 `local://<id>.log`。若存在 `artifactElidedBytes`，界面会标明文件是有界样本，不会声称内容无损。无效 ID、跨会话文件与不安全路径仍会被拒绝。 | `omp-session-controls.test.mjs`、`omp-local-spill-ref.test.mjs` 及隔离大输出 Bash 测试。 |
 
-`todo_updated` 不属于 OMP 19.8.14 的公开 RPC 契约。原生待办变化通过 `set_todos` 命令返回的 `data.todoPhases`、既有 todo 工具结果及后续 `get_state.todoPhases` 快照体现；桌面端不宣称存在主动推送的待办更新事件。
+`todo_updated` 不属于 OMP 19.8.14 或 19.8.15 的公开 RPC 契约。原生待办变化通过 `set_todos` 命令返回的 `data.todoPhases`、既有 todo 工具结果及后续 `get_state.todoPhases` 快照体现；桌面端不宣称存在主动推送的待办更新事件。
 
-`omp-rpc-command-parity.test.mjs` 清单包含经 19.8.14 核实的 78 个公开命令，并检查每项均由显式 IPC 白名单、内部路由或明确记录的不支持边界处理；同时确认 `clear_context` 只能通过专用事务会话操作调用。该清单不是向 Renderer 暴露任意 RPC 或文件访问的许可。没有专用可见控件的命令仅限现有专用界面、内部运行流程或明确的不支持响应；不得静默回退到 PI Agent Runtime 或 PI Host 工具。
+`omp-rpc-command-parity.test.mjs` 清单包含经 19.8.15 核实的 78 个公开命令。上游 `rpc-types.ts` 在 19.8.14 与 19.8.15 之间字节完全一致，因此命令和出站帧契约没有变化。清单检查每项均由显式 IPC 白名单、内部路由或明确记录的不支持边界处理；同时确认 `clear_context` 只能通过专用事务会话操作调用。该清单不是向 Renderer 暴露任意 RPC 或文件访问的许可。没有专用可见控件的命令仅限现有专用界面、内部运行流程或明确的不支持响应；不得静默回退到 PI Agent Runtime 或 PI Host 工具。
+
+## OMP 19.8.15 RPC 图形界面变化
+
+| 原生能力 | 桌面端入口 | 契约与回归覆盖 |
+| --- | --- | --- |
+| `/reload` 扩展热重载 | 原生命令选择器展示 OMP 命令，并沿用现有 RPC prompt 路径提交。OMP 在当前 RPC 进程内重载扩展来源，并通过 `available_commands_update` 发布刷新后的命令目录；不需要 PI 侧重写加载逻辑，也不需要重启会话。 | `omp-rpc-native-integration.test.mjs` 在 RPC 启动后向临时 profile 加入测试扩展、调用 `/reload`，核实新命令进入实时目录、原生 session ID 与子进程 PID 不变，并确认没有启动模型轮次。 |
+| BTW Tern 动作（`btw.ternActions`） | PI-Desktop 不开放该能力。OMP 只有在 `sideTernExe()` 检测到 Tern 宿主且设置已启用时才执行这些动作；PI-Desktop 不是 Tern 宿主，也没有可映射的目标。 | 对照 `rpc-btw.ts` 上游实现；记录为 Tern 宿主专属能力，不添加无效桌面设置。 |
+
+19.8.15 没有新增公开 RPC 命令、帧或桌面适配器。19.8.15 命令/帧对齐测试和隔离原生集成测试构成版本门槛；不发起真实服务商请求。
 
 ## 不变量
 

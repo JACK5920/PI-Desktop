@@ -882,16 +882,16 @@ test("native OMP exposes command catalog, BTW history and subagent snapshots in 
   } finally { await runtime.stopAll(); await rm(rootDir, { recursive: true, force: true }); }
 });
 
-test("native OMP 19.8.14 exposes capability, loop, todo, Bash artifact, plan and handoff parity without a model call", async (t) => {
+test("native OMP 19.8.15 exposes capability, loop, todo, Bash artifact, plan and handoff parity without a model call", async (t) => {
   const binary = process.env.PI_OMP_BINARY;
-  if (!binary) { t.skip("Set PI_OMP_BINARY to validate OMP 19.8.14 desktop capability parity."); return; }
+  if (!binary) { t.skip("Set PI_OMP_BINARY to validate OMP 19.8.15 desktop capability parity."); return; }
   const { stdout } = await new Promise((resolve, reject) => {
     import("node:child_process").then(({ execFile }) => execFile(binary, ["--version"], { windowsHide: true }, (error, out) => error ? reject(error) : resolve({ stdout: out })));
   });
-  assert.match(stdout, /\bomp\/19\.8\.14\b/, "this parity case is pinned to the isolated OMP 19.8.14 binary");
+  assert.match(stdout, /\bomp\/19\.8\.15\b/, "this parity case is pinned to the isolated OMP 19.8.15 binary");
 
   const OmpRpcRuntime = await loadOmpRpcRuntime();
-  const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-19814-desktop-parity-"));
+  const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-19815-desktop-parity-"));
   const profileDir = join(rootDir, "runtime", "profile");
   const providerRequests = [];
   const apiServer = createServer((request, response) => {
@@ -915,7 +915,7 @@ test("native OMP 19.8.14 exposes capability, loop, todo, Bash artifact, plan and
   await writeFile(join(profileDir, "pi-selected-model.json"), JSON.stringify({ provider: "pi_parity_test", modelId: "parity-model" }));
 
   const events = [];
-  const sessionId = "native-19-8-14-desktop-parity";
+  const sessionId = "native-19-8-15-desktop-parity";
   const runtime = new OmpRpcRuntime({ rootDir, manager: { getExecutablePath: async () => binary }, emit: (event) => events.push(event) });
   try {
     await runtime.attach({ sessionId, cwd: rootDir }, { includeMessages: false });
@@ -979,6 +979,69 @@ test("native OMP 19.8.14 exposes capability, loop, todo, Bash artifact, plan and
   } finally {
     await runtime.stopAll();
     await new Promise((resolve) => apiServer.close(resolve));
+    await removeTestDirectoryWithRetries(rootDir);
+  }
+});
+
+test("native OMP 19.8.15 reloads extension sources and refreshes commands without restarting RPC", async (t) => {
+  const binary = process.env.PI_OMP_BINARY;
+  if (!binary) { t.skip("Set PI_OMP_BINARY to verify OMP 19.8.15 in-session extension reload."); return; }
+  const { stdout } = await new Promise((resolve, reject) => {
+    import("node:child_process").then(({ execFile }) => execFile(binary, ["--version"], { windowsHide: true }, (error, out) => error ? reject(error) : resolve({ stdout: out })));
+  });
+  assert.match(stdout, /\bomp\/19\.8\.15\b/, "this regression is pinned to the isolated OMP 19.8.15 binary");
+
+  const OmpRpcRuntime = await loadOmpRpcRuntime();
+  const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-19815-reload-"));
+  const profileDir = join(rootDir, "runtime", "profile");
+  const extensionDir = join(profileDir, "extensions");
+  const sessionId = "native-19-8-15-extension-reload";
+  const collector = createEventCollector();
+  await mkdir(profileDir, { recursive: true });
+  await writeFile(join(profileDir, "models.json"), JSON.stringify({ providers: {
+    pi_reload_test: {
+      baseUrl: "http://127.0.0.1:1/v1", api: "openai-completions", apiKey: "isolated-reload-key",
+      models: [{ id: "reload-model", name: "Reload model", contextWindow: 32000, maxTokens: 4096, input: ["text"], reasoning: false }],
+    },
+  } }));
+  await writeFile(join(profileDir, "pi-selected-model.json"), JSON.stringify({ provider: "pi_reload_test", modelId: "reload-model" }));
+  const runtime = new OmpRpcRuntime({ rootDir, manager: { getExecutablePath: async () => binary }, emit: (event) => collector.emit(event) });
+  try {
+    await runtime.attach({ sessionId, cwd: rootDir }, { includeMessages: false });
+    const beforeState = await runtime.command(sessionId, "get_state");
+    const beforeCommands = await runtime.command(sessionId, "get_available_commands");
+    const commandNames = (beforeCommands.data?.commands ?? []).map((command) => command.name);
+    assert.ok(commandNames.includes("reload"), `OMP 19.8.15 must expose /reload through its native command catalog; got ${commandNames.join(", ")}`);
+    assert.ok(!commandNames.includes("reload_probe"), "the isolated extension must not be visible before the in-session reload");
+
+    const rpcSession = runtime.sessions.get(sessionId);
+    const childPid = rpcSession?.child?.pid;
+    assert.ok(Number.isInteger(childPid), "the isolated RPC child must be observable for the no-restart assertion");
+
+    await mkdir(extensionDir, { recursive: true });
+    await writeFile(join(extensionDir, "reload-probe.ts"), `export default function (pi) {
+      pi.registerCommand("reload_probe", { description: "isolated reload parity probe", handler() {} });
+    }\n`);
+    const commandUpdate = collector.waitFor((event) => event.sessionId === sessionId
+      && event.frame.type === "available_commands_update"
+      && event.frame.commands?.some((command) => command.name === "reload_probe"), 10_000);
+    const commandOutput = collector.waitFor((event) => event.sessionId === sessionId
+      && event.frame.type === "command_output", 10_000);
+    await runtime.prompt({ sessionId, cwd: rootDir, message: "/reload" });
+    const [updatedCatalogEvent, output] = await Promise.all([commandUpdate, commandOutput]);
+
+    assert.ok(typeof output.frame.text === "string" && output.frame.text.trim().length > 0, "native /reload should produce its completion output");
+    assert.ok(updatedCatalogEvent.frame.commands.some((command) => command.name === "reload_probe"), "the native command catalog update must include the newly discovered extension command");
+    const [afterState, afterCommands] = await Promise.all([
+      runtime.command(sessionId, "get_state"),
+      runtime.command(sessionId, "get_available_commands"),
+    ]);
+    assert.equal(afterState.data?.sessionId, beforeState.data?.sessionId, "reloading extensions must preserve the native session identity");
+    assert.equal(runtime.sessions.get(sessionId)?.child?.pid, childPid, "reloading extensions must not restart the OMP RPC process");
+    assert.ok((afterCommands.data?.commands ?? []).some((command) => command.name === "reload_probe"), "the refreshed command catalog must remain queryable after /reload");
+    assert.equal(collector.events.some((event) => event.frame.type === "agent_start"), false, "extension reload must not start a model turn");
+  } finally {
+    await runtime.stopAll();
     await removeTestDirectoryWithRetries(rootDir);
   }
 });
