@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The installed-plugins card grid and its control rail, driven through the
  * real components in Chromium.
  *

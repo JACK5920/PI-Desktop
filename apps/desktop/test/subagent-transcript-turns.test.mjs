@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { register } from "node:module";
 import { dirname, join } from "node:path";
 import test from "node:test";
