@@ -6,7 +6,15 @@
     "packages/shared/src/changelog-en.ts": "Declarative English release-note catalog kept as one independently loaded locale chunk; changelog data is exempt from the ordinary source-module size budget.",
     "packages/shared/src/changelog-zh-CN.ts": "Declarative Simplified Chinese release-note catalog kept as one independently loaded locale chunk; changelog data is exempt from the ordinary source-module size budget.",
     "packages/shared/src/changelog-zh-TW.ts": "Declarative Traditional Chinese release-note catalog kept as one independently loaded locale chunk; changelog data is exempt from the ordinary source-module size budget.",
-    "apps/desktop/electron/main/omp/rpc-runtime.ts": "The first native OMP RPC integration keeps frame limits, request correlation, session lifecycle, event routing, and shutdown cleanup in one consistency boundary; keep this documented exception while the contract stabilizes, then split framing, session lifecycle, and event adaptation before expanding RPC coverage."
+    "apps/desktop/electron/main/omp/rpc-runtime.ts": "The first native OMP RPC integration keeps frame limits, request correlation, session lifecycle, event routing, and shutdown cleanup in one consistency boundary; keep this documented exception while the contract stabilizes, then split framing, session lifecycle, and event adaptation before expanding RPC coverage.",
+    "packages/agent-runtime/src/runtime.projection-transcript.test.ts": "Behaviour-domain test file split from runtime.test.ts; keeps the shared helpers and the same 417 tests, and is frozen by hotspotCeilings.",
+    "packages/agent-runtime/src/runtime.configuration.test.ts": "Behaviour-domain test file split from runtime.test.ts; keeps the shared helpers and the same 417 tests, and is frozen by hotspotCeilings.",
+    "packages/agent-runtime/src/runtime.plan-thinking.test.ts": "Behaviour-domain test file split from runtime.test.ts; keeps the shared helpers and the same 417 tests, and is frozen by hotspotCeilings.",
+    "packages/agent-runtime/src/runtime.history-events.test.ts": "Behaviour-domain test file split from runtime.test.ts; keeps the shared helpers and the same 417 tests, and is frozen by hotspotCeilings.",
+    "packages/agent-runtime/src/runtime.compaction.test.ts": "Behaviour-domain test file split from runtime.test.ts; keeps the shared helpers and the same 417 tests, and is frozen by hotspotCeilings.",
+    "packages/agent-runtime/src/runtime.subagents.test.ts": "Behaviour-domain test file split from runtime.test.ts; keeps the shared helpers and the same 417 tests, and is frozen by hotspotCeilings.",
+    "packages/agent-runtime/src/runtime.compaction-tail.test.ts": "Behaviour-domain test file split from runtime.test.ts; keeps the shared helpers and the same 417 tests, and is frozen by hotspotCeilings.",
+    "packages/agent-runtime/src/runtime.ui-transport.test.ts": "Behaviour-domain test file split from runtime.test.ts; keeps the shared helpers and the same 417 tests, and is frozen by hotspotCeilings."
   },
   "rust": {
     "crates/host-core/src/rpc/mod.rs": "Legacy RPC dispatch module; its extraction is outside this refactor scope.",
@@ -24,6 +32,9 @@
     "crates/host-core/src/user_skills.rs": "User-skill catalog crossed the Rust 1000-LOC limit when the scan-and-batch-import path landed (PR #515); the file still holds one cohesive discovery/import lifecycle and is exempted until the batch-import surface is separated.",
     "crates/host-core/src/config_sync/engine.rs": "Configuration-sync orchestration keeps capture, reconciliation, approval gating, journal recovery, and public state projection in one lifecycle; transport, domain capture, remote history, and apply responsibilities are already separated, and the remaining orchestration will be split after the sync lifecycle stabilises.",
     "crates/host-core/src/computer/backend/cua.rs": "Initial native Computer Use integration keeps bounded UIA snapshot parsing, target mapping, action dispatch, and post-action verification within one platform-owned backend; retain this documented exception while the native contract stabilizes, then split tree parsing and action execution around shared private types.",
-    "crates/host-core/src/computer/policy.rs": "Computer Use policy expansion adds grant lifecycle, target resolution and rebinding, bounded inspection, action validation, and refusal rules; retain this documented exception while grant semantics stabilize, then extract inspection and action-validation modules with cross-boundary regressions."
+    "crates/host-core/src/computer/policy.rs": "Computer Use policy expansion adds grant lifecycle, target resolution and rebinding, bounded inspection, action validation, and refusal rules; retain this documented exception while grant semantics stabilize, then extract inspection and action-validation modules with cross-boundary regressions.",
+    "crates/host-core/src/rpc/tests.rs": "Test module moved out of rpc/mod.rs; frozen by hotspotCeilings until split by RPC domain.",
+    "crates/host-core/src/sessions/tests.rs": "Test module moved out of sessions.rs; frozen by hotspotCeilings until split by session domain.",
+    "crates/host-core/src/tools/tests.rs": "Test module moved out of tools/mod.rs; frozen by hotspotCeilings until split by tool domain."
   }
 }
