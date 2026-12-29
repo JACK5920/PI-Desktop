@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.23.3",
+    date: "2026-12-29",
+    highlights: [
+      "按 Ctrl+F 查找当前对话内容，连续添加 @ 引用时光标不再回跳。",
+      "减少切换对话后看不到最后一条回复的情况。代码示例和引用块里的会话链接不再自动加载。",
+      "适配 OMP 19.8.16，服务商未上报缓存用量时不再误显示为 0% 命中。",
+    ],
+  },
+  {
     version: "0.23.2",
     date: "2026-12-24",
     highlights: [

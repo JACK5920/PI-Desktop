@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.23.3",
+    date: "2026-12-29",
+    highlights: [
+      "Busca en la conversación actual con Ctrl+F y añade menciones @ consecutivas sin que salte el cursor.",
+      "La última respuesta se conserva mejor al cambiar de conversación. Los enlaces a conversaciones en ejemplos de código y citas en bloque ya no se cargan automáticamente.",
+      "Con OMP 19.8.16, la ausencia de datos de caché ya no se muestra como una tasa de aciertos del 0 %.",
+    ],
+  },
+  {
     version: "0.23.2",
     date: "2026-12-24",
     highlights: [

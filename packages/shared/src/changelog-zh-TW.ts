@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.23.3",
+    date: "2026-12-29",
+    highlights: [
+      "按 Ctrl+F 搜尋目前的對話內容，連續新增 @ 引用時游標不再跳回。",
+      "減少切換對話後看不到最後一則回覆的情況。程式碼範例和引文區塊中的對話連結不再自動載入。",
+      "支援 OMP 19.8.16，服務商未回報快取用量時不再誤顯示為 0% 命中率。",
+    ],
+  },
+  {
     version: "0.23.2",
     date: "2026-12-24",
     highlights: [

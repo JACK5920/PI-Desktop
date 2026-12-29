@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.23.3",
+    date: "2026-12-29",
+    highlights: [
+      "Ctrl+F ile mevcut sohbette arama yapın ve imleç atlamadan art arda @ etiketleri ekleyin.",
+      "Sohbet değiştirirken son yanıtın görünmeme sorunu azaltıldı. Kod örnekleri ve alıntı bloklarındaki sohbet bağlantıları artık otomatik yüklenmiyor.",
+      "OMP 19.8.16 ile eksik önbellek verileri artık %0 isabet oranı olarak gösterilmiyor.",
+    ],
+  },
+  {
     version: "0.23.2",
     date: "2026-12-24",
     highlights: [

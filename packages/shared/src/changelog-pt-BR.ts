@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.23.3",
+    date: "2026-12-29",
+    highlights: [
+      "Pesquise na conversa atual com Ctrl+F e adicione menções @ em sequência sem que o cursor salte.",
+      "A última resposta fica visível com mais frequência ao trocar de conversa. Links de conversas em exemplos de código e blocos de citação não são mais carregados automaticamente.",
+      "Com o OMP 19.8.16, a falta de dados do cache não aparece mais como uma taxa de acertos de 0%.",
+    ],
+  },
+  {
     version: "0.23.2",
     date: "2026-12-24",
     highlights: [

@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.23.3",
+    date: "2026-12-29",
+    highlights: [
+      "Ctrl+F로 현재 대화를 검색하고 커서가 튀지 않게 @ 멘션을 연속으로 추가할 수 있습니다.",
+      "대화 전환 시 마지막 답변이 보이지 않는 문제를 줄였습니다. 코드 예시와 인용 블록의 대화 링크는 더 이상 자동으로 불러오지 않습니다.",
+      "OMP 19.8.16에서 캐시 사용량 정보가 없을 때 적중률이 0%로 잘못 표시되지 않습니다.",
+    ],
+  },
+  {
     version: "0.23.2",
     date: "2026-12-24",
     highlights: [

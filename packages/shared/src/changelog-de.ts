@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.23.3",
+    date: "2026-12-29",
+    highlights: [
+      "Mit Ctrl+F den aktuellen Chat durchsuchen und mehrere @-Erwähnungen ohne Cursorsprünge einfügen.",
+      "Beim Chatwechsel bleibt die letzte Antwort zuverlässiger sichtbar. Chatlinks in Codebeispielen und Blockzitaten werden nicht mehr automatisch geladen.",
+      "Mit OMP 19.8.16 erscheinen fehlende Cache-Daten nicht mehr als Trefferquote von 0 %.",
+    ],
+  },
+  {
     version: "0.23.2",
     date: "2026-12-24",
     highlights: [
