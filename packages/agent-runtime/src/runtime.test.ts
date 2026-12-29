@@ -9896,6 +9896,37 @@ describe("DesktopAgentRuntime subagents", () => {
     );
   }
 
+  it.each(["Delegate single-file lookups.", "Do not use subagents."])(
+    "keeps explicit delegation preferences without task-size gates: %s",
+    async (content) => {
+      const { loadSubagentDefinitions } = await import("./subagent-definitions.js");
+      const { SUBAGENT_PRESETS } = await import("@pi-desktop/shared");
+      const { definitions } = await loadSubagentDefinitions(null);
+      expect(definitions).toHaveLength(SUBAGENT_PRESETS.length);
+      const runtime = createRuntime({
+        subagents: definitions,
+        projectInstructions: { entries: [{ source: "AGENTS.md", content }] },
+      });
+      try {
+        const prompt = runtime["agent"].state.systemPrompt;
+        expect(prompt).toContain(content);
+        expect(prompt).toContain("whether and how to delegate");
+        expect(prompt).toContain("No recursive delegation");
+        expect(prompt).not.toMatch(/Do the work yourself by default|at most one optional review/i);
+        const description = taskTool(runtime).description;
+        expect(description).toContain("TaskWait");
+        expect(description).not.toMatch(/prefer doing the work yourself|only delegate when|does not warrant delegation|do not delegate what/i);
+        for (const role of definitions) {
+          expect(description).toContain(role.description);
+          expect(SUBAGENT_PRESETS.find((preset) => preset.id === role.name)?.description).toBe(role.description);
+          expect(role.description).not.toMatch(/sweep over many files|output is long|multi-file change|spans several files|visual work should run in its own context/i);
+        }
+      } finally {
+        await runtime.dispose();
+      }
+    },
+  );
+
   it("offers Task as a core Agent-mode tool that advertises every definition", async () => {
     const runtime = createRuntime({ subagents: [explorer, pinned] });
     const tool = taskTool(runtime);

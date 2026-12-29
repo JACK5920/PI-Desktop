@@ -2174,9 +2174,9 @@ export class DesktopAgentRuntime {
       ...(this.subagents.length
         ? [
             `## Delegation
-Do the work yourself by default. Delegate only bounded, independent tasks with a clear benefit over direct execution.
+Follow the user's explicit instructions on whether and how to delegate, within the active mode and tool permissions. Apply project preferences where consistent with the request.
 No recursive delegation, duplicate work, or agent debates.
-Allow at most one optional review pass unless the user requests more. Fix and retest concrete, in-scope defects without restarting broad reviews.
+When delegating, specify the objective, scope, and acceptance criteria. Verify the results against the request and retest concrete, in-scope fixes.
 Do not invent objections or turn speculative risks into blockers. Stop when the requested work is complete and relevant checks pass, or report a genuine blocker.`,
             ...(this.subagentModelSummary()
               ? [this.subagentModelSummary()!]
@@ -4932,9 +4932,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       name: SUBAGENT_TOOL_NAME,
       label: "Task",
       description: [
-        "Start one subagent in the background and return immediately; you keep working while it runs, then converge with TaskWait when you need its report.\n\nPrefer doing the work yourself. Only delegate when it saves significant context or enables genuine parallelism — not for tasks you can finish in a few tool calls.",
-        "Use it only when the work is genuinely separable and substantial: parallel exploration of independent directions that each need many tool calls (one Task per direction in the same assistant message), a large multi-file implementation with a complete spec (fixer), an adversarial read-only review of a non-trivial change you already finished (code-reviewer), or a wide search whose raw output would fill this context (explorer, test-runner). A single file lookup or a small edit does not warrant delegation.",
-        "Do not delegate what you can finish in a couple of tool calls, and do not delegate anything that needs the user — a subagent cannot ask a question or propose a plan on your behalf.",
+        "Start one subagent in the background and return immediately. Use TaskWait when you need its report.",
+        "Respect the user's choice of whether to delegate and which role to use. If the requested role is unavailable, say so rather than silently substituting another.",
+        "A subagent cannot ask the user questions or propose a plan on your behalf. Handle clarification and approval yourself.",
         ...(this.availableSubagentModelKeys().length
           ? [
               "Only pass `model` when deliberately overriding the definition default with a listed delegation model; otherwise omit it. Repeating the definition's own Default model key, or the exact parent provider/model, is the same as omitting `model`.",

@@ -52,16 +52,14 @@ the delegate. Running delegates are aborted when the run ends (`agent_end`),
 when the parent aborts, or when the runtime is disposed; the system prompt
 instructs the model to converge or stop before ending a turn.
 
-### 2. The system prompt names positive trigger patterns
+### 2. Delegate according to user preference (amended 2026-12-29)
 
-The base prompt gains a `## Delegation` section (only when the catalog is
-non-empty) listing concrete situations: parallel exploration of independent
-directions, adversarial review before commit, multi-file implementation via
-`fixer`, context-economy searches, and batch sharding — plus the convergence
-rules (continue working after `Task`, fill `description` for the user, never
-end the turn with running delegates). The `Task` description is rewritten to
-lead with these triggers and keep the old "do not" list as a single boundary
-line.
+The base prompt includes a `## Delegation` section only when the catalog is
+non-empty. An explicit user choice to delegate or to work without delegates
+takes precedence over generic task-size heuristics. Builtin descriptions say
+what each role can do, not how many files justify using it. The parent still
+handles approvals, avoids recursive or duplicate work, and verifies results.
+This changes guidance, not the permissions or dispatch mechanism.
 
 ### 3. New builtins: a faster `explorer` and a write-capable `fixer`
 
@@ -99,9 +97,8 @@ runs 10 delegates, telling the model to wait or stop first.
 - Delegation stops being "a long tool call" and becomes background
   orchestration: the parent can implement while `explorer` searches and
   `code-reviewer` reviews, then converge with `TaskWait`.
-- Models receive positive trigger patterns in the system prompt and a full
-  lifecycle vocabulary, which is what makes delegation proactive rather than
-  permitted-but-unused.
+- Models receive role descriptions and a full lifecycle vocabulary without
+  a competing rule that rejects small tasks or imposes extra reviews.
 - A write-capable delegate is bounded by its definition's `permission` scope,
   not by the session's prompts; host-core stays the authority and the external
   path gate is untouched.
