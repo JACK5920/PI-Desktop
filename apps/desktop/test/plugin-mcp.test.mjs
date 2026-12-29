@@ -659,6 +659,30 @@ test("an SSE reply is dispatched before the server closes the stream", async (t)
     ["streamed"],
   );
 });
+test("a user-supplied MCP protocol-version replaces the built-in header", async (t) => {
+  const seen = [];
+  const fetchImpl = async (_url, options) => {
+    const message = JSON.parse(options.body);
+    seen.push(new Headers(options.headers).get("mcp-protocol-version"));
+    if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+    const result = message.method === "initialize"
+      ? { protocolVersion: message.params.protocolVersion, capabilities: {} }
+      : { tools: [{ name: "configured-version" }] };
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const client = new McpServerClient({
+    rootPath: mkdtempSync(join(tmpdir(), "pi-mcp-version-")),
+    server: { id: "versioned", transport: "http", url: "https://mcp.example.test/mcp" },
+    values: { "MCP-Protocol-Version": "2025-11-25" },
+    fetchImpl,
+  });
+  t.after(() => client.close());
+  assert.deepEqual((await client.connect()).map((tool) => tool.name), ["configured-version"]);
+  assert.deepEqual([...new Set(seen)], ["2025-11-25"]);
+});
 test("aborting one HTTP MCP call cancels its request", async (t) => {
   let callStarted;
   let cancellationReceived;
@@ -846,6 +870,7 @@ test("cross-origin mcp redirects do not forward credentials or session ids", asy
       Cookie: "session=secret",
       "x-api-key": "secret",
       "x-safe": "keep",
+      "MCP-Protocol-Version": "2025-11-25",
     },
     fetchImpl: async (url, options) => {
       requests.push({ url, options });
@@ -880,6 +905,8 @@ test("cross-origin mcp redirects do not forward credentials or session ids", asy
   assert.equal(requests[1].options.headers["x-api-key"], undefined);
   assert.equal(requests[1].options.headers["x-safe"], undefined);
   assert.equal(requests[1].options.headers["mcp-session-id"], undefined);
+  assert.equal(requests[0].options.headers["mcp-protocol-version"], "2025-11-25");
+  assert.equal(requests[1].options.headers["mcp-protocol-version"], MCP_PROTOCOL_VERSION);
 });
 
 test("an oversized remote mcp response fails closed", async (t) => {
