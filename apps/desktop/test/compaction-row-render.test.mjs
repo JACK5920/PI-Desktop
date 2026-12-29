@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -52,6 +53,16 @@ test("a stored compaction summary is exposed in a native keyboard-accessible dis
     assert.match(html, /role="region" aria-label="Context compacted · #2"/);
     assert.match(html, /Checkpoint <strong(?: [^>]*)?>kept<\/strong> for later\./);
   });
+});
+
+test("collapsed checkpoints stay on one line without truncating expanded summaries", async () => {
+  const css = await readFile(new URL("../src/styles/messages.css", import.meta.url), "utf8");
+  const rule = (selector) => css.split(selector + " {")[1]?.split("}")[0] ?? "";
+  assert.match(rule(".transcript-compaction-row"), /flex-wrap: nowrap/);
+  assert.match(rule(".transcript-compaction-detail"), /text-overflow: ellipsis/);
+  assert.match(rule(".transcript-compaction-detail"), /white-space: nowrap/);
+  assert.match(rule(".transcript-compaction-row:has(.transcript-compaction-disclosure[open])"), /flex-wrap: wrap/);
+  assert.match(rule(".transcript-compaction-summary"), /overflow-wrap: anywhere/);
 });
 
 test("missing and fallback summaries stay non-expandable and do not expose fallback text", async () => {

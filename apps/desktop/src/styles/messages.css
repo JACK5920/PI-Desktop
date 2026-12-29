@@ -2232,7 +2232,7 @@
  * The flanking pseudo-elements only centre it — no rule is drawn (D297). */
 .transcript-compaction-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
   width: 100%;
@@ -2248,6 +2248,19 @@
   content: "";
 }
 
+.transcript-compaction-label,
+.transcript-compaction-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transcript-compaction-label {
+  flex: none;
+  max-width: 56%;
+}
+
 .transcript-compaction-detail {
   color: var(--ds-text-secondary);
 }
@@ -2258,6 +2271,8 @@
 }
 
 .transcript-compaction-disclosure > summary {
+  position: relative;
+  padding-inline-end: 1.25em;
   cursor: pointer;
   list-style: none;
 }
@@ -2267,8 +2282,9 @@
 }
 
 .transcript-compaction-disclosure > summary::after {
-  display: inline-block;
-  margin-inline-start: 4px;
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
   content: "▾";
   transition: transform 120ms ease;
 }
@@ -2305,7 +2321,15 @@
 }
 
 .transcript-compaction-row:has(.transcript-compaction-disclosure[open]) {
+  flex-wrap: wrap;
   justify-content: center;
+}
+
+.transcript-compaction-row:has(.transcript-compaction-disclosure[open]) .transcript-compaction-label,
+.transcript-compaction-disclosure[open] > summary {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .transcript-compaction-row:has(.transcript-compaction-disclosure[open])::before,
