@@ -1139,6 +1139,8 @@ sklm: {
     },
     "title": "Paramètres",
     "providers": "Fournisseurs d'IA",
+    "searchProviders": "Rechercher des fournisseurs",
+    "noMatchingProviders": "Aucun fournisseur correspondant",
     "models": "Modèles",
     "permissions": "Autorisations",
     "appearance": "Apparence",

@@ -1125,6 +1125,8 @@ export const ptBR = {
     },
     title: "Configuração",
     providers: "Provedores de IA",
+    searchProviders: "Pesquisar provedores",
+    noMatchingProviders: "Nenhum provedor encontrado",
     models: "Modelos",
     permissions: "Permissões",
     appearance: "Aparência",

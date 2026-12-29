@@ -1187,6 +1187,8 @@ sklm: {
     },
     title: "設定",
     providers: "AI 服務",
+    searchProviders: "搜尋服務",
+    noMatchingProviders: "沒有符合的服務",
     models: "模型",
     permissions: "許可權",
     appearance: "外觀",

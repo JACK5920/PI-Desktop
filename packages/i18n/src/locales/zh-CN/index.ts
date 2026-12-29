@@ -1134,6 +1134,8 @@ sklm: {
     },
     title: "设置",
     providers: "AI 服务",
+    searchProviders: "搜索服务",
+    noMatchingProviders: "没有匹配的服务",
     models: "模型",
     permissions: "权限",
     appearance: "外观",

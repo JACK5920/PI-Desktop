@@ -1146,6 +1146,8 @@ sklm: {
     },
     title: "설정",
     providers: "AI 프로바이더",
+    searchProviders: "프로바이더 검색",
+    noMatchingProviders: "일치하는 프로바이더가 없습니다",
     models: "모델",
     permissions: "권한",
     appearance: "모양",

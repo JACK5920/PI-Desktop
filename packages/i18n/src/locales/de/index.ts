@@ -1139,6 +1139,8 @@ sklm: {
     },
     "title": "Einstellungen",
     "providers": "KI-Anbieter",
+    "searchProviders": "Anbieter suchen",
+    "noMatchingProviders": "Keine passenden Anbieter",
     "models": "Modelle",
     "permissions": "Berechtigungen",
     "appearance": "Aussehen",

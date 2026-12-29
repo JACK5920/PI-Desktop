@@ -1146,6 +1146,8 @@ sklm: {
     },
     title: "Ayarlar",
     providers: "AI servisleri",
+    searchProviders: "Servis ara",
+    noMatchingProviders: "Eşleşen servis yok",
     models: "Modeller",
     permissions: "İzinler",
     appearance: "Görünüm",

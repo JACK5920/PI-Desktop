@@ -1146,6 +1146,8 @@ sklm: {
     },
     title: "Settings",
     providers: "AI providers",
+    searchProviders: "Search providers",
+    noMatchingProviders: "No matching providers",
     models: "Models",
     permissions: "Permissions",
     appearance: "Appearance",
