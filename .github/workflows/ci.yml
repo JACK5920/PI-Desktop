@@ -53,6 +53,12 @@ jobs:
           ARCHITECTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
         run: node scripts/check-architecture.mjs
 
+      - name: Check text hygiene
+        run: node scripts/check-text-hygiene.mjs
+
+      - name: Unit-test the repository checks
+        run: node --test scripts/check-text-hygiene.test.mjs scripts/check-architecture.test.mjs scripts/check-release-artifacts.test.mjs
+
       - name: Unit-test the Pi patch checks
         run: node --test scripts/pi-patch-hash.test.mjs
 
