@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { register } from "node:module";
 import test from "node:test";
 import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import ts from "typescript";
+
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const transcriptText = await import("../src/lib/chat-transcript-text.ts");
 
 const t = (key) => key;
 const noop = () => {};
@@ -20,6 +24,7 @@ function loadMenuItems() {
     "react/jsx-runtime": jsxRuntime,
     "i18next": {},
     "../../../components/ContextMenu": {},
+    "../../../lib/chat-transcript-text": transcriptText,
     "../../../components/icons": new Proxy({}, { get: () => () => null }),
   };
   const module = { exports: {} };
@@ -254,6 +259,14 @@ test("conversation copy requires a session and dialogue or unloaded history", ()
     messages: [],
   };
   assert.equal(hasConversationToCopy(empty), false);
+  assert.equal(
+    hasConversationToCopy({ ...empty, messages: [{ role: "assistant", content: "   " }] }),
+    false,
+  );
+  assert.equal(
+    hasConversationToCopy({ ...empty, messages: [{ role: "assistant", content: "Done." }] }),
+    true,
+  );
   assert.equal(
     hasConversationToCopy({ ...empty, sessionId: undefined, messages: [{ role: "user", content: "hello" }] }),
     false,
