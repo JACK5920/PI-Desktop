@@ -80,6 +80,7 @@ export type PlanRuntimeDependencies = {
   resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
   isQuitting: () => boolean;
   onTurnSettled?: (sessionId: string, turnId: string) => Promise<void>;
+  settleTranscript?: (sessionId: string) => Promise<void>;
 };
 
 export function createPlanRuntime({
@@ -105,6 +106,7 @@ export function createPlanRuntime({
   resolveAgentRuntimeLaunch,
   isQuitting,
   onTurnSettled,
+  settleTranscript,
 }: PlanRuntimeDependencies): {
   finishTurn: FinishTurn;
   finishApprovedExecution: (executionId: string, status: PlanExecutionFinishStatus, errorCode?: string) => Promise<void>;
@@ -210,6 +212,16 @@ function finishTurn(
 
   const runFinalization = async (): Promise<void> => {
     try {
+      // Readers can re-open the transcript as soon as endTurn completes.
+      if (settleTranscript) {
+        try {
+          await settleTranscript(id);
+        } catch (error) {
+          logger.app("persistence", "warn", "turn transcript settlement failed", {
+            sessionId: id, data: String(error),
+          });
+        }
+      }
       if (runtimeState.host) {
         try {
           const result = await runtimeState.host.call<{

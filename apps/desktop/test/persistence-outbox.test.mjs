@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -99,6 +99,70 @@ function mockHost(handler) {
     call: async (method, params) => handler(method, params),
   };
 }
+
+test("turn settlement waits for its own append, not a blocked later session", { timeout: 3_000 }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-outbox-settle-"));
+  const outbox = new PersistenceOutbox(dir, silent);
+  const start = Promise.withResolvers();
+  const first = Promise.withResolvers();
+  const later = Promise.withResolvers();
+  const host = mockHost(async (_, params) => {
+    start.resolve();
+    await (params.sessionId === "a" ? first.promise : later.promise);
+  });
+  t.after(async () => {
+    first.resolve();
+    later.resolve();
+    await outbox.flush(() => host);
+    await rm(dir, { recursive: true });
+  });
+  await outbox.enqueue({ key: "a", sessionId: "a", message: { id: "reply" } }, () => host);
+  await start.promise;
+  await outbox.enqueue({ key: "b", sessionId: "b", message: { id: "later" } }, () => host);
+  let settled = false;
+  const done = outbox.settleSession("a", () => host).then(() => { settled = true; });
+  await outbox.settleSession("empty", () => host);
+  assert.equal(settled, false);
+  first.resolve();
+  await done;
+  assert.equal(outbox.size(), 1);
+  assert.match(await readMainSource(), /settleTranscript: .*persistenceOutbox\.settleSession/);
+});
+
+test("turn settlement respects retry backoff and retries on host replacement", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-outbox-retry-"));
+  const outbox = new PersistenceOutbox(dir, silent, { now: () => 42 });
+  t.after(() => rm(dir, { recursive: true }));
+  let attempts = 0;
+  const busy = mockHost(async () => { attempts++; throw new Error("temporarily busy"); });
+  await outbox.enqueue({ key: "a", sessionId: "a", message: { id: "reply" } }, () => busy);
+  await outbox.settleSession("a", () => busy);
+  assert.equal(attempts, 1);
+  assert.equal(outbox.size(), 1);
+  const restarted = mockHost(async () => { attempts++; });
+  await outbox.settleSession("a", () => restarted);
+  assert.equal(attempts, 2);
+  assert.equal(outbox.size(), 0);
+  await outbox.flush(() => restarted);
+});
+
+test("a bounded turn wait leaves a stuck append queued for normal delivery", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-outbox-timeout-"));
+  const outbox = new PersistenceOutbox(dir, silent);
+  const write = Promise.withResolvers();
+  const host = mockHost(() => write.promise);
+  t.after(async () => {
+    write.resolve();
+    await outbox.flush(() => host);
+    await rm(dir, { recursive: true });
+  });
+  await outbox.enqueue({ key: "a", sessionId: "a", message: { id: "reply" } }, () => host);
+  await outbox.settleSession("a", () => host, 0);
+  assert.equal(outbox.size(), 1);
+  write.resolve();
+  await outbox.flush(() => host);
+  assert.equal(outbox.size(), 0);
+});
 
 test("duplicate message id does not stall later outbox entries (D444)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-outbox-"));

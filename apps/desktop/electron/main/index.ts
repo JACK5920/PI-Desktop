@@ -729,6 +729,7 @@ const planRuntime = createPlanRuntime({
   resolveAgentRuntimeLaunch,
   isQuitting: () => mainState.quitting,
   onTurnSettled: sessionCollaboration.settle,
+  settleTranscript: (sessionId) => persistenceOutbox.settleSession(sessionId, getHost),
 });
 const {
   finishTurn,

@@ -34,7 +34,7 @@ function deferred() {
 const SESSION = "s1";
 const FIRST_TURN = "initial";
 
-function fixture() {
+function fixture(settleTranscript) {
   const activeTurns = new Map([[SESSION, FIRST_TURN]]);
   const persistedQueue = new Map();
   const prompts = [];
@@ -108,6 +108,7 @@ function fixture() {
   });
 
   const planRuntime = createPlanRuntime({
+    settleTranscript,
     runtimeState: { host, agentHostBridge: bridge },
     planState: { approvedExecutionDrain: null },
     logger: { app() {} },
@@ -189,6 +190,42 @@ function fixture() {
     },
   };
 }
+
+test("turn end and announcement wait for the last transcript append", async () => {
+  const append = deferred();
+  const sessions = [];
+  const f = fixture((id) => {
+    sessions.push(id);
+    return append.promise;
+  });
+  const finishing = f.finish();
+  assert.equal(f.finish(), finishing);
+  await setImmediate();
+  assert.deepEqual(sessions, [SESSION]);
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.announcements.length, 0);
+  assert.equal(f.coordination.isSessionBusy(SESSION), true);
+  append.resolve();
+  await setImmediate();
+  assert.equal(f.writes.length, 1);
+  f.writes[0].resolve({ ok: true });
+  await finishing;
+  assert.equal(f.announcements.length, 1);
+});
+
+test("an outbox failure must not strand a terminal turn", async () => {
+  let attempted = false;
+  const f = fixture(async () => {
+    attempted = true;
+    throw new Error("host unavailable");
+  });
+  const finishing = f.finish("error");
+  await setImmediate();
+  assert.equal(attempted, true);
+  f.writes[0].resolve({ ok: true });
+  await finishing;
+  assert.equal(f.activeTurns.has(SESSION), false);
+});
 
 for (const status of ["completed", "error", "aborted"]) {
   test(`queued prompts resume once, in FIFO order, after ${status} turn finalization`, async () => {

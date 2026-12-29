@@ -44,6 +44,8 @@ const RETRY_BACKOFF_MS = 5_000;
 const MAX_RETRY_BACKOFF_MS = 60_000;
 /** Quarantined appends retained for manual recovery. */
 const MAX_DEAD_LETTERS = 256;
+/** A stalled host must never keep a turn (or the next queued prompt) open indefinitely. */
+const TURN_SETTLE_TIMEOUT_MS = 5_000;
 
 /**
  * Keeps transcript appends away from a dead host pipe. The file is an
@@ -62,6 +64,7 @@ export class PersistenceOutbox {
   private deadLetters: QuarantinedAppend[] = [];
   private flushing: Promise<void> | null = null;
   private readonly mutationDrains = new Map<string, number>();
+  private readonly settlementWaiters = new Map<string, Set<() => void>>();
   private persistChain = Promise.resolve();
   private headRetry: {
     entry: MessageAppend;
@@ -133,6 +136,7 @@ export class PersistenceOutbox {
     if (!entriesChanged && !deadLettersChanged) return;
     this.entries = next;
     this.deadLetters = nextDeadLetters;
+    this.notifyDrained(sessionId);
     if (entriesChanged) await this.persist();
     if (deadLettersChanged) await this.persistDeadLetters();
   }
@@ -170,6 +174,48 @@ export class PersistenceOutbox {
       if (remaining) this.mutationDrains.set(sessionId, remaining);
       else this.mutationDrains.delete(sessionId);
     }
+  }
+
+  /**
+   * Best-effort turn barrier, not a mutation drain. Keep the normal retry and
+   * quarantine policy, and unblock as soon as this session leaves the FIFO,
+   * even if the next session's host write is slow.
+   */
+  async settleSession(
+    sessionId: string,
+    getHost: () => HostProcess | null,
+    timeoutMs = TURN_SETTLE_TIMEOUT_MS,
+  ): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
+    let notify!: () => void;
+    const drained = new Promise<void>((resolve) => { notify = resolve; });
+    const flushPending = async () => {
+      await this.loaded;
+      if (closed || !this.entries.some((entry) => entry.sessionId === sessionId)) return;
+      const waiters = this.settlementWaiters.get(sessionId) ?? new Set<() => void>();
+      waiters.add(notify);
+      this.settlementWaiters.set(sessionId, waiters);
+      // A flush already returning when enqueue ran may have missed the last row.
+      await this.flush(getHost);
+      if (!closed && this.entries.some((entry) => entry.sessionId === sessionId)) await this.flush(getHost);
+    };
+    try {
+      const deadline = new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); });
+      await Promise.race([flushPending(), drained, deadline]);
+    } finally {
+      closed = true;
+      clearTimeout(timer);
+      const waiters = this.settlementWaiters.get(sessionId);
+      waiters?.delete(notify);
+      if (!waiters?.size) this.settlementWaiters.delete(sessionId);
+    }
+  }
+
+  private notifyDrained(sessionId: string): void {
+    const waiters = this.settlementWaiters.get(sessionId);
+    if (!waiters || this.entries.some((entry) => entry.sessionId === sessionId)) return;
+    for (const notify of waiters) notify();
   }
 
   size(): number {
@@ -255,6 +301,7 @@ export class PersistenceOutbox {
       // A newer snapshot may have replaced this key while the host wrote it.
       // Only remove the exact entry acknowledged by that write.
       if (this.entries[0] === current) this.entries.shift();
+      this.notifyDrained(current.sessionId);
       this.headRetry = null;
       await this.persist();
     }
@@ -292,6 +339,7 @@ export class PersistenceOutbox {
       data: String(error),
     });
     if (this.entries[0] === entry) this.entries.shift();
+    this.notifyDrained(entry.sessionId);
     this.headRetry = null;
     await this.persist();
     await this.persistDeadLetters();
