@@ -34,7 +34,7 @@ import { OmpSubagentArchive } from "../omp/subagent-archive.mjs";
 import { archiveOmpTaskProgress } from "../omp/subagent-progress-archive.mjs";
 import { liveOwnerFromInvoke } from "../live-voice/owner";
 import { ompFrameToAgentEvent } from "../omp/rpc-event-adapter";
-import { normalizeOmpTranscriptSnapshot, persistOmpForkTranscriptSnapshots } from "../../../src/lib/omp-transcript-sync.mjs";
+import { normalizeOmpTranscriptSnapshot, persistOmpForkTranscriptSnapshots } from "../../../shared/omp-transcript-sync.mjs";
 import { registerStorageIpc } from "../storage/ipc";
 import { registerConfigSyncIpc } from "./config-sync-ipc";
 import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
@@ -60,6 +60,7 @@ import { getActiveComputerUseRun } from "../computer-use/active-run";
 import type { IpcRegistrar } from "./types";
 import type { createTraySessions } from "../tray-sessions";
 import type { createTaskbarUnreadBadge } from "../taskbar-unread-badge";
+import type { UserSubagentDocument } from "@pi-desktop/agent-runtime";
 
 export type RegisterIpcDependencies = {
   isQuitting: () => boolean;
@@ -88,7 +89,7 @@ export type RegisterIpcDependencies = {
   ) => void;
   /** The shell's answer to a composer suggestion it was offered (ADR 0333). */
   settleComposerSuggestion: (answer: ComposerSuggestionAnswer) => boolean;
-  activeUserSubagentDocuments: (...args: any[]) => Promise<any>;
+  activeUserSubagentDocuments: (projectPath: string | undefined) => Promise<UserSubagentDocument[]>;
   disabledBuiltinSubagents: () => Promise<string[]>;
   disabledBuiltinSkills: () => Promise<string[]>;
   /** Host activation plus the inline-visualization switch, for runtime consumers. */
