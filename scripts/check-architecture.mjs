@@ -36,6 +36,26 @@ const limits = {
   },
 };
 
+// Frozen growth ceilings for existing hotspots. These files may shrink, never
+// grow: a split lowers the ceiling for the next change instead of reopening
+// the budget. When one is split or renamed, update this list in the same
+// change so the protection follows the responsibility, not the old path.
+const hotspotCeilings = {
+  "packages/agent-runtime/src/runtime.ts": 9_906,
+  "apps/desktop/electron/main/plugin-runtime.ts": 7_038,
+  "apps/desktop/src/components/Sidebar.tsx": 2_921,
+  "apps/desktop/src/components/Composer.tsx": 915,
+  "apps/desktop/src/lib/api.ts": 2_575,
+  "packages/agent-runtime/src/runtime.test.ts": 14_858,
+  "crates/host-core/src/rpc/mod.rs": 12_105,
+  "crates/host-core/src/sessions.rs": 9_542,
+  "crates/host-core/src/tools/mod.rs": 6_030,
+  "crates/host-core/src/transcripts.rs": 2_912,
+  "apps/desktop/electron/main/bootstrap/window.ts": 2_313,
+  "apps/desktop/electron/main/omp/rpc-runtime.ts": 2_286,
+  "packages/agent-runtime/src/native-pi-session.ts": 1_432,
+};
+
 function git(args) {
   return execFileSync("git", args, {
     cwd: root,
@@ -199,6 +219,29 @@ for (const entry of largeNewTypeScript) {
   }
 }
 
+// Hotspot ceilings apply to existing files on every run, not only to new
+// files: this is the part the previous new-file-only check left unguarded.
+for (const [hotspotPath, max] of Object.entries(hotspotCeilings)) {
+  const entry = byPath.get(hotspotPath);
+  if (!entry) {
+    failures.push(
+      hotspotPath +
+        " is a frozen hotspot but is missing; update hotspotCeilings in scripts/check-architecture.mjs when it is split or renamed",
+    );
+    continue;
+  }
+  if (entry.loc > max) {
+    failures.push(
+      formatEntry(entry) +
+        " exceeds its frozen hotspot ceiling of " +
+        max +
+        " LOC (grew by " +
+        (entry.loc - max) +
+        ")",
+    );
+  }
+}
+
 console.log("Architecture metrics");
 console.log("Source files: " + metrics.length);
 console.log("Total LOC: " + metrics.reduce((total, entry) => total + entry.loc, 0));
@@ -240,6 +283,17 @@ console.log(
   "  New TS/TSX files checked: " +
     (base ? addedFiles.length : "skipped; no usable base"),
 );
+console.log("");
+console.log("Frozen hotspot ceilings");
+for (const [hotspotPath, max] of Object.entries(hotspotCeilings)) {
+  const entry = byPath.get(hotspotPath);
+  const current = entry ? entry.loc : "missing";
+  const note =
+    entry && entry.loc < max
+      ? " (can be lowered to " + entry.loc + ")"
+      : "";
+  console.log("  " + hotspotPath + ": " + current + " / " + max + note);
+}
 
 if (largeNewTypeScript.length > 0) {
   console.log("");

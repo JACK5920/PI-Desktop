@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const script = fileURLToPath(new URL("./check-architecture.mjs", import.meta.url));
+
+// Every frozen hotspot must exist for the check to pass; tests create them
+// empty and only grow the one under test.
+const HOTSPOTS = [
+  "apps/desktop/electron/main/index.ts",
+  "apps/desktop/src/stores/app-store.ts",
+  "apps/desktop/src/components/Composer.tsx",
+  "apps/desktop/src/components/Sidebar.tsx",
+  "apps/desktop/src/lib/api.ts",
+  "apps/desktop/electron/main/plugin-runtime.ts",
+  "apps/desktop/electron/main/bootstrap/window.ts",
+  "apps/desktop/electron/main/omp/rpc-runtime.ts",
+  "packages/agent-runtime/src/runtime.ts",
+  "packages/agent-runtime/src/runtime.test.ts",
+  "packages/agent-runtime/src/native-pi-session.ts",
+  "crates/host-core/src/rpc/mod.rs",
+  "crates/host-core/src/sessions.rs",
+  "crates/host-core/src/tools/mod.rs",
+  "crates/host-core/src/transcripts.rs",
+];
+
+function git(cwd, args) {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+}
+
+function initRepo() {
+  const dir = mkdtempSync(join(tmpdir(), "arch-check-"));
+  git(dir, ["init", "-b", "main"]);
+  git(dir, ["config", "user.email", "dev@example.com"]);
+  git(dir, ["config", "user.name", "Dev"]);
+  return dir;
+}
+
+function writeFile(dir, relPath, content = "") {
+  const full = join(dir, relPath);
+  mkdirSync(dirname(full), { recursive: true });
+  writeFileSync(full, content);
+}
+
+function seedHotspots(dir, omit = []) {
+  for (const relPath of HOTSPOTS) {
+    if (omit.includes(relPath)) continue;
+    writeFile(dir, relPath, "\n");
+  }
+}
+
+function runCheck(cwd, extra = []) {
+  try {
+    const stdout = execFileSync("node", [script, ...extra], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return { code: 0, stdout, stderr: "" };
+  } catch (error) {
+    return {
+      code: error.status ?? 1,
+      stdout: error.stdout?.toString() ?? "",
+      stderr: error.stderr?.toString() ?? "",
+    };
+  }
+}
+
+test("passes when every frozen hotspot is at or below its ceiling", () => {
+  const dir = initRepo();
+  try {
+    seedHotspots(dir);
+    const result = runCheck(dir);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /Frozen hotspot ceilings/);
+    assert.match(result.stdout, /Architecture check passed/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("fails when an existing hotspot grows past its ceiling", () => {
+  const dir = initRepo();
+  try {
+    seedHotspots(dir);
+    writeFile(
+      dir,
+      "packages/agent-runtime/src/runtime.ts",
+      "x\n".repeat(9_907),
+    );
+    const result = runCheck(dir);
+    assert.equal(result.code, 1);
+    assert.match(
+      result.stderr,
+      /packages\/agent-runtime\/src\/runtime\.ts \(9907 LOC\) exceeds its frozen hotspot ceiling of 9906 LOC \(grew by 1\)/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("fails when a frozen hotspot is removed or renamed without updating the list", () => {
+  const dir = initRepo();
+  try {
+    seedHotspots(dir, ["apps/desktop/src/lib/api.ts"]);
+    const result = runCheck(dir);
+    assert.equal(result.code, 1);
+    assert.match(
+      result.stderr,
+      /apps\/desktop\/src\/lib\/api\.ts is a frozen hotspot but is missing/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("still rejects a new TypeScript file above the 800 LOC budget", () => {
+  const dir = initRepo();
+  try {
+    seedHotspots(dir);
+    writeFile(dir, "README.md", "# test\n");
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-m", "base"]);
+    const base = git(dir, ["rev-parse", "HEAD"]);
+    writeFile(
+      dir,
+      "packages/agent-runtime/src/new-big.ts",
+      "export const x = 1;\n".repeat(801),
+    );
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-m", "add big file"]);
+    const result = runCheck(dir, ["--base", base]);
+    assert.equal(result.code, 1);
+    assert.match(
+      result.stderr,
+      /new-big\.ts \(801 LOC\) is a new TypeScript source file over 800 LOC/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

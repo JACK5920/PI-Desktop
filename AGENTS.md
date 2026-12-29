@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-11-18.2
+Policy-Sync: 2026-12-30.1
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -361,13 +361,28 @@ Known hotspots — treat as **SHRINK OR STAY STABLE**:
 ```text
 apps/desktop/electron/main/index.ts
 apps/desktop/src/stores/app-store.ts
-apps/desktop/src/components/ChatTranscript.tsx
 apps/desktop/src/components/Composer.tsx
-crates/host-core/src/plugins.rs
-crates/host-core/src/db.rs
-crates/host-core/src/providers.rs
-crates/host-core/src/plans.rs
+apps/desktop/src/components/Sidebar.tsx
+apps/desktop/src/lib/api.ts
+apps/desktop/electron/main/plugin-runtime.ts
+apps/desktop/electron/main/bootstrap/window.ts
+apps/desktop/electron/main/omp/rpc-runtime.ts
+packages/agent-runtime/src/runtime.ts
+packages/agent-runtime/src/runtime.test.ts
+packages/agent-runtime/src/native-pi-session.ts
+crates/host-core/src/rpc/mod.rs
+crates/host-core/src/sessions.rs
+crates/host-core/src/tools/mod.rs
+crates/host-core/src/transcripts.rs
 ```
+
+`scripts/check-architecture.mjs` enforces a frozen ceiling on every listed
+hotspot except the two entry files above, which have their own hard limits:
+a hotspot may shrink, never grow, and splitting or renaming one requires
+updating the ceiling list in the same change. The list was last refreshed on
+2026-12-30 after the review-verification pass (the old list still named
+`ChatTranscript.tsx`, which is now a one-line forwarder, and modules that
+were already split).
 
 Do not use a historical God Module as the default place for new
 functionality, and do not solve one God Module by creating another.
