@@ -1,6 +1,6 @@
 import type { AgentEventEnvelope, AppError, UiMessage } from "@pi-desktop/shared";
 import type { OmpRpcFrame } from "./rpc-runtime";
-import { normalizeOmpUsage } from "../../../src/lib/omp-transcript-sync.mjs";
+import { normalizeOmpUsage } from "../../../shared/omp-transcript-sync.mjs";
 import { classifyOmpFailure } from "./session-model-recovery";
 
 /**

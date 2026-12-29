@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { allowInsecureUserEndpoints } from "@pi-desktop/shared";
-import { parseGitCloneUrl } from "../lib/git-clone-url";
+import { parseGitCloneUrl } from "../../shared/git-clone-url";
 import {
   filterSwitcherProjects,
   listSwitcherProjects,

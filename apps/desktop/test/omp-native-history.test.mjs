@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { canCaptureOmpNativePromptMapping, describeOmpNativeLegacyLookup, describeOmpNativePromptMappingSkip, findNewOmpNativeUserEntryId, findOmpNativeTreeEntry, lookupOmpNativeEntryIdForLegacyMessage, resolveOmpNativeMessageEntryId } from "../electron/main/omp/history-entry.mjs";
-import { normalizeOmpTranscriptSnapshot } from "../src/lib/omp-transcript-sync.mjs";
+import { normalizeOmpTranscriptSnapshot } from "../shared/omp-transcript-sync.mjs";
 
 const message = (role, text, timestamp) => ({ role, content: [{ type: "text", text }], timestamp });
 

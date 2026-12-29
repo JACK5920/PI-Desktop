@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { MAX_PROJECT_NAME_CHARS } from "../lib/sidebar-preferences";
 import { api } from "../lib/api";
-import { parseGitCloneUrl } from "../lib/git-clone-url";
+import { parseGitCloneUrl } from "../../shared/git-clone-url";
 import { allowInsecureUserEndpoints } from "@pi-desktop/shared";
 import {
   defaultProjectName,

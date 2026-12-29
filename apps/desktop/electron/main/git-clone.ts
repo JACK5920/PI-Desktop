@@ -4,13 +4,13 @@ import { isAbsolute, relative, resolve } from "node:path";
 import {
   isGitCloneRepoName,
   parseGitCloneUrl,
-} from "../../src/lib/git-clone-url.ts";
+} from "../../shared/git-clone-url.ts";
 import {
   allowInsecureUserEndpointsEnabled,
   noteInsecureUserEndpoint,
 } from "./endpoint-policy.ts";
 
-export { parseGitCloneUrl } from "../../src/lib/git-clone-url.ts";
+export { parseGitCloneUrl } from "../../shared/git-clone-url.ts";
 
 export const GIT_CLONE_TIMEOUT_MS = 10 * 60 * 1000;
 

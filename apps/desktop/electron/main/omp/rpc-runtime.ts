@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { applyProxyToChildEnv } from "../network-proxy";
 import { normalizeOmpHostToolRequest, workspacePathFromOmpUri } from "./host-bridge.mjs";
-import { normalizeOmpTranscriptSnapshot } from "../../../src/lib/omp-transcript-sync.mjs";
+import { normalizeOmpTranscriptSnapshot } from "../../../shared/omp-transcript-sync.mjs";
 import { describeOmpNativeLegacyLookup, describeOmpNativePromptMappingSkip, findNewOmpNativeUserEntryId, findOmpNativeTreeEntry, resolveOmpNativeMessageEntryId } from "./history-entry.mjs";
 import { OMP_TASK_TOOLS_GUARD_EXTENSION } from "./task-tools-guard.mjs";
 import { readOmpProfileSettings } from "./profile-settings.mjs";

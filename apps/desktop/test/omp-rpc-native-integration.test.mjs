@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import ts from "typescript";
 import { calculateCacheRate } from "../src/lib/context-usage.ts";
-import { normalizeOmpTranscriptSnapshot, persistOmpForkTranscriptSnapshots } from "../src/lib/omp-transcript-sync.mjs";
+import { normalizeOmpTranscriptSnapshot, persistOmpForkTranscriptSnapshots } from "../shared/omp-transcript-sync.mjs";
 import { hasOmpTodoSnapshot, mergeOmpTodoMetadata } from "../src/components/omp-todo-edit.mjs";
 import { writeOmpProfileSettings } from "../electron/main/omp/profile-settings.mjs";
 import { resolveOmpLocalSpillFile } from "../electron/main/omp/local-spill-ref.mjs";
@@ -107,7 +107,7 @@ async function loadOmpRpcRuntime() {
   source = source.replace(hostBridgeImport, `const { normalizeOmpHostToolRequest, workspacePathFromOmpUri } = await import("${hostBridgeUrl}");`);
   const transcriptImport = /import \{ normalizeOmpTranscriptSnapshot \} from "[^\"]*omp-transcript-sync\.mjs";/;
   assert.match(source, transcriptImport, "expected the safe OMP transcript snapshot mapper import");
-  const transcriptMapper = await read("../src/lib/omp-transcript-sync.mjs");
+  const transcriptMapper = await read("../shared/omp-transcript-sync.mjs");
   const transcriptMapperUrl = `data:text/javascript;base64,${Buffer.from(transcriptMapper).toString("base64")}`;
   source = source.replace(transcriptImport, `const { normalizeOmpTranscriptSnapshot } = await import("${transcriptMapperUrl}");`);
   const historyEntryImport = /import \{ describeOmpNativeLegacyLookup, describeOmpNativePromptMappingSkip, findNewOmpNativeUserEntryId, findOmpNativeTreeEntry, resolveOmpNativeMessageEntryId \} from "\.\/history-entry\.mjs";/;

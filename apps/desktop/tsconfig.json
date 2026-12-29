@@ -12,6 +12,7 @@
   },
   "include": [
     "src/**/*",
+    "shared/**/*",
     "electron/**/*",
     "electron.vite.config.ts"
   ]

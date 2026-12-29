@@ -9,7 +9,7 @@
  * helpers turn that opaque string into a structured, actionable failure.
  */
 
-import { normalizeOmpTranscriptSnapshot } from "../../../src/lib/omp-transcript-sync.mjs";
+import { normalizeOmpTranscriptSnapshot } from "../../../shared/omp-transcript-sync.mjs";
 
 export type OmpModelRef = { provider: string; modelId: string };
 
