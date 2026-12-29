@@ -790,6 +790,12 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 - **里程碑**：M2
 - **状态**：草案
 
+#### E2E-SESSION-final-reply-before-turn-end
+
+- 延迟 A 的最后一条写入，结束回合并切到 B。在排在后面的 B 写入仍阻塞时放行 A。
+  完成后返回 A，应能读到最后回复，排队提示只发送一次。若 Host 一直无响应，
+  五秒后结束等待，待写记录不丢失。
+
 #### E2E-SESSION-outbox-duplicate-id-does-not-drop-history
 
 - **先决条件**：两个会话的工具行把同一个 `toolCallId` 当作 `messages.id`（例如 `call_421522`）。第一个会话已经持久化该 id。第二个会话随后又跑了若干回合，助手/工具行排在这条碰撞追加之后。
@@ -931,6 +937,9 @@ task-candidate E2E 从请求工作树运行，但使用主工作区已经准备�
 
 #### E2E-SESSION-reference-conversation-link：粘贴的会话链接把那段对话带进本轮
 
+- 将链接分别粘贴到已有行内代码、围栏代码和引用行中，只有示例之后的正文链接
+  可以读取摘录。接受一个子代理标签后立即输入第二个 `@expl`，包括不换行空格
+  分隔的情况，菜单和光标都应跟随新查询。
 - **先决条件**：隔离的桌面配置；一个项目内有会话 A 与 B，另一个项目内有会话 C；
   已配置一个会依据给定上下文作答的模型。
 - **步骤**： 1) 在 A 的对话溢出菜单选「复制会话链接」，读取剪贴板。
@@ -7376,6 +7385,8 @@ eleven-tool-round desktop paths are verified by
 
 #### E2E-142：后台委托通过 TaskWait 收敛并遵守权限作用域
 
+- 对比要求委派小范围查询和明确要求不委派两种情况。检查 PI 提示及 Task 目录
+  不含冲突的任务规模门槛，原有角色、权限和 TaskWait 保持有效。
 - **先决条件**：一个绑定项目、权限模式可以在 `ask`、`accept-edits` 和 `auto`
   之间切换的 Agent 会话，其提供方的流可以被驱动；五个内置子代理（`explorer`、
   `code-reviewer`、`test-runner`、`fixer`、`ui-designer`）以及一个全局 `~/.agents/subagents/readonly.md`
@@ -7572,6 +7583,7 @@ eleven-tool-round desktop paths are verified by
 
 #### E2E-164：上下文压缩保留活动任务边界
 
+- 在窄面板中检查压缩摘要折叠时保持单行且箭头可见。用键盘展开后能阅读完整的换行摘要。
 - **先决条件**：提供商夹具可以在一个会话中完成多个连续任务，在终止边界触发自动
   检查点，在工具循环期间触发活动回合检查点，并且可以重启会话。桌面 transcript
   runner 还会将确定性的本地 provider 溢出恢复事件经过生产运行时事件处理、转录投影和

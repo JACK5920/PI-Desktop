@@ -1006,6 +1006,13 @@ transient and never restored into durable UI messages or transcript records.
 
 ## 5f. Subagent delegation (D201, ADR 0062, ADR 0089)
 
+PI's parent prompt and Task catalog respect explicit user preferences for
+whether to delegate and which role to use. Follow compatible project guidance;
+do not impose a task-size threshold or a fixed review count. The parent handles
+clarification, checks results and converges with `TaskWait`. This is prompt
+guidance, not a new grant: mode, permission scopes, the non-recursion rule and
+the ten-delegate session limit still apply. OMP owns its own prompts.
+
 The session Agent can hand separable pieces of work to delegates that run in
 their own context, in the background, and report back on demand.
 

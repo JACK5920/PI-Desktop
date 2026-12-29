@@ -1584,6 +1584,11 @@ Shutdown drains both pending snapshots and unfinished writes before disposing
 the host. A final-message flush stays scoped to that message; later replies keep
 the streaming throttle, and other sessions can save independently.
 Electron handshake awaits the outbox drain before a cold `session.get`.
+Before `session.endTurn`, Electron gives the session's queued appends up to
+five seconds to reach the host. It need not wait for later rows in other
+sessions. An unavailable host, active backoff, failure or timeout must not
+strand the turn. The wait neither drops rows nor overrides normal outbox
+retry, quarantine or checkpoint recovery.
 Renderer-side Stop never rewrites a transcript that has a
 started reply (spec 01 §5.3); its only rewrite is the undo of an unanswered
 prompt, computed from the full durable transcript merged with the live rows.

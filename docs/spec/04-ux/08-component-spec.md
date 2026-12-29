@@ -1677,6 +1677,10 @@ near-zero duration. A folded group keeps its rows mounted, `aria-hidden`, and
 
 ## 7. ChatTranscript
 
+In narrow panes a collapsed compaction checkpoint stays on one line.
+Ellipsize the token detail before the disclosure arrow. Opening it exposes
+the full detail and wrapping Markdown summary; fallback rows stay non-interactive.
+
 ### 7.1 Purpose
 
 Scrollable container rendering the ordered sequence of user messages, assistant
@@ -3245,6 +3249,10 @@ indexes the card and each localized control label.
 ---
 
 ## 11. Composer
+
+After insertion of an inline chip, place the caret once, not again on the
+next frame. Normal and non-breaking spaces both separate a following
+`@` mention or slash command from the preceding chip.
 
 ### 11.1 Purpose
 
@@ -4819,6 +4827,11 @@ Conversation overflow                    Composer draft (unsent)
 
 ### 20B.4 Interaction
 
+- Only links in prose trigger session lookup. Inline code, fenced examples
+  (including unfinished fences), indented code and lines marked with `>`
+  stay literal and do not consume the four-link budget. Chip insertion
+  considers the surrounding draft; main rechecks the submitted text.
+- Only same-project excerpts are allowed. A bare UUID is not a link.
 - Copy conversation link writes `pi-desktop://session/<sessionId>` from the
   conversation overflow menu. The durable id is the reference; Copy
   conversation ID still exposes the bare id in developer mode.

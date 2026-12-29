@@ -2570,6 +2570,13 @@ identify the platform validation still needed.
 - **Milestone**: M2
 - **Status**: Draft
 
+#### E2E-SESSION-final-reply-before-turn-end
+
+- Delay the last append in A, finish its turn and switch to B. Release A
+  while a later B write is still blocked. Reopen A after completion: the
+  reply is readable and the queued prompt resumes once. With a stalled
+  host, the five-second wait expires without losing the queued row.
+
 #### E2E-SESSION-outbox-duplicate-id-does-not-drop-history
 
 - **Preconditions**: Two sessions whose provider tool rows reuse the same
@@ -2897,6 +2904,10 @@ identify the platform validation still needed.
 
 #### E2E-SESSION-reference-conversation-link: A pasted conversation link carries that conversation into the turn
 
+- Also paste links into existing inline code, fenced code and quoted lines.
+  Only a prose link after the example may fetch an excerpt. Accept an agent
+  chip and immediately type another `@expl`: the menu and caret must follow
+  the new query, including after a non-breaking space.
 - **Preconditions**: Isolated desktop profile; one project with conversations A
   and B, and a second project with conversation C; a configured model that
   answers from the context it is given.
@@ -13689,6 +13700,9 @@ This test plan spec is accepted when:
 
 #### E2E-142: Background delegation converges through TaskWait and honors permission scopes
 
+- Compare instructions asking for a delegate on a small lookup and asking
+  for no delegates. Check the PI prompt and Task catalog for conflicting
+  size gates; verify existing roles, permissions and TaskWait remain intact.
 - **Preconditions**: A project-bound Agent session whose permission mode can be
   switched between `ask`, `accept-edits`, and `auto`, with a provider whose
   stream can be driven; the five builtin subagents (`explorer`,
@@ -14661,6 +14675,8 @@ This test plan spec is accepted when:
 
 #### E2E-164: Context compaction preserves the active task boundary
 
+- In a narrow pane verify a collapsed summary stays on one line with its
+  arrow visible. Expand with the keyboard and read the full wrapped summary.
 - **Preconditions**: A provider fixture can complete multiple sequential tasks,
   trigger inline automatic compaction at 90% of `hardLimit` (before the hard
   boundary), exercise an active-turn checkpoint during a tool loop, and restart
