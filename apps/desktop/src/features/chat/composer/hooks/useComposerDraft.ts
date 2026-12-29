@@ -589,13 +589,9 @@ export function useComposerDraft({
     setValue(nextText);
     setCursor(caret);
     setFileReferences(nextReferences);
-    if (!focus) return;
-    requestAnimationFrame(() => {
-      const element = ref.current;
-      if (!element) return;
-      element.focus();
-      setEditorCaret(element, caret);
-    });
+    // The layout effect places pendingEditorCaretRef once after painting chips.
+    // A second placement next frame would overwrite newer typing or selection.
+    if (focus) ref.current?.focus();
   };
 
   const expandTextReference = async (token: string) => {

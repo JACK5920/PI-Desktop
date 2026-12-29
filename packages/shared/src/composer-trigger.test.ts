@@ -17,6 +17,13 @@ import {
   stripInlineComposerFileReferenceTokens,
 } from "./composer-trigger.js";
 
+it("recognizes an adjacent trigger after a Chromium chip and non-breaking space", () => {
+  for (const [token, mode] of [["@review", "file"], ['@"my file', "file"], ["/review", "slash"]]) {
+    const draft = "\uE001\u00a0" + token;
+    expect(detectTrigger(draft, draft.length)).toMatchObject({ mode, tokenStart: 2, tokenEnd: draft.length });
+  }
+});
+
 describe("splitComposerDirectoryPrompt", () => {
   const path = "/tmp/a & <b> &lt;";
 

@@ -43,9 +43,10 @@ export function normalizeLargePasteThreshold(value: unknown): number {
   return value;
 }
 
-const WHITESPACE = new Set([" ", "\t", "\n", "\r"]);
+// Chromium can insert a non-breaking space beside a non-editable chip.
+const WHITESPACE = new Set([" ", "\t", "\n", "\r", "\u00a0"]);
 /** Characters that end the token scan-back, per pi's autocomplete. */
-const DELIMITERS = new Set([" ", "\t", "\n", "\r", '"', "'", "="]);
+const DELIMITERS = new Set([...WHITESPACE, '"', "'", "="]);
 
 /** U+3001 IDEOGRAPHIC COMMA — the mark a Chinese IME gives for "/" (D405). */
 export const IDEOGRAPHIC_COMMA = "、";

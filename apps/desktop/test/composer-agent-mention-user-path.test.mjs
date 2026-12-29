@@ -124,6 +124,16 @@ window.agentMentionProbe = async () => {
   check(!options().includes("@fixer"), "a root file named fixer must hide that agent");
   check(options().indexOf("@explorer") < options().indexOf("README.md"), "agents list above files");
 
+  // Continue typing before a deferred caret from the previous chip could run.
+  await type("@expl");
+  await until(() => options()[0] === "@explorer", "missing first agent");
+  flushSync(() => editor().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  check(editor().querySelector("[data-agent]"), "first chip was not committed");
+  check(document.execCommand("insertText", false, " @expl"), "could not type the next mention");
+  await settle();
+  await until(() => options().includes("@explorer"), "the second mention lost its menu");
+  check(draft.cursor === draft.value.length, "the preceding chip rewound the caret");
+
   // Mid-sentence accept → one atomic chip that serializes to a resolvable token.
   await type("look @expl");
   await until(() => options()[0] === "@explorer", "the query did not rank the explorer first");
