@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import { SESSION_LINK_SCHEME, sessionLinkSpans, formatSessionLink } from "@pi-desktop/shared";
 
 function extract(source, name) {
   const tree = ts.createSourceFile("module.ts", source, ts.ScriptTarget.Latest, true);
@@ -17,7 +18,7 @@ function extract(source, name) {
   return result;
 }
 
-function harness(native, { files = [], text = "", items = [], paused, sourceSessionId = "source" } = {}) {
+function harness(native, { files = [], text = "", items = [], types = ["Files"], paused, sourceSessionId = "source" } = {}) {
   const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
   const editor = read("../src/features/chat/composer/editor.ts");
   const hook = read("../src/features/chat/composer/hooks/useComposerAttachments.ts");
@@ -43,7 +44,7 @@ function harness(native, { files = [], text = "", items = [], paused, sourceSess
     context: () => context, ...context, draft: context, isInputBlocked: false,
     setPasting() {}, readEditorValue: editor => editor.textContent,
     editorSelectionRange: () => ({ start: 7, end: 7 }),
-    pasteSessionLinks: () => false, parseSessionLinks: () => [],
+    SESSION_LINK_SCHEME, sessionLinkSpans,
     showErrorToast: error => errors.push(error.message),
     api: {
       getDroppedFilePath: () => null,
@@ -70,16 +71,37 @@ function harness(native, { files = [], text = "", items = [], paused, sourceSess
     useAppStore: { getState: () => ({ activeSessionId, workspace: { path: workspacePath }, sessions: [{ id: "source" }, { id: "created" }] }) },
     materializeDraftSession: async () => { created.push(workspacePath); activeSessionId = "created"; return "created"; },
   };
-  const code = extract(editor, "clipboardFiles") + "\n" + extract(editor, "preferClipboardText") + "\nmodule.exports = " + extract(hook, "pasteClipboardFiles");
+  const code = [
+    extract(editor, "clipboardFiles"), extract(editor, "preferClipboardText"),
+    "const sessionChipName = " + extract(hook, "sessionChipName"),
+    "const pasteSessionLinks = " + extract(hook, "pasteSessionLinks"),
+    "module.exports = " + extract(hook, "pasteClipboardFiles"),
+  ].join(";\n");
   vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, environment);
   return {
     drafts, errors, writes, imported, transfers, created, nativeReads, textInsertions,
     edit(text) { element.textContent = text; revision++; },
     switchSession() { activeSessionId = "other"; },
     switchProject() { workspacePath = "/synthetic/other-project"; },
-    paste: () => environment.module.exports({ currentTarget: element, preventDefault() {}, clipboardData: { files, items, types: ["Files"], getData: () => text } }),
+    paste: () => environment.module.exports({ currentTarget: element, preventDefault() {}, clipboardData: { files, items, types, getData: () => text } }),
   };
 }
+
+test("pasting a session link respects existing Markdown and preserves nearby examples", async () => {
+  const link = formatSessionLink("source-chat");
+  for (const context of ["~~~md\n \n~~~", "quote\n> ", "start ``"]) {
+    const literal = harness(null, { text: link, types: ["text/plain"] });
+    literal.edit(context);
+    await literal.paste();
+    assert.deepEqual(literal.textInsertions, [link]);
+    assert.equal(literal.drafts.length, 0);
+  }
+  const example = "`" + formatSessionLink("example") + "` ";
+  const inline = harness(null, { text: example + link + " ", types: ["text/plain"] });
+  await inline.paste();
+  assert.equal(inline.drafts[0].text, "before " + example + "\ue001 after");
+  assert.deepEqual(Array.from(inline.drafts[0].references, ref => ref.path), ["source-chat"]);
+});
 
 const folder = { kind: "directory", path: "/synthetic/copied folder", name: "copied folder" };
 test("paste uses native directory paths even when Chromium exposes no File", async () => {

@@ -338,9 +338,9 @@ test("large pasted text is preserved byte-for-byte in session scratch", async ()
 test("a pasted session link becomes an inline chip with the link as its text", () => {
   // The paste path turns each link into a token-backed chip, and the draft
   // keeps the conversation link as the text the model receives.
-  assert.match(composer, /const sessionIds = parseSessionLinks\(text\);/);
-  assert.match(composer, /pasteSessionLinks\(text\);/);
-  assert.match(composer, /for \(const span of \[\.\.\.sessionLinkSpans\(text\)\]\.reverse\(\)\)/);
+  assert.match(composer, /pasteSessionLinks\(text\)/);
+  assert.match(composer, /sessionLinkSpans\(combined\)/);
+  assert.match(composer, /span\.start < selectionStart \|\| span\.end > selectionStart \+ text\.length/);
   assert.match(
     composer,
     /createFileReference\(span\.id, sessionChipName\(span\.id\), ownerSessionId, \{\s*kind: "session",\s*token,/,

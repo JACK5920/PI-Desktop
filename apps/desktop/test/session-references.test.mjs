@@ -54,6 +54,21 @@ test("an empty reference never produces an excerpt", () => {
   );
 });
 
+test("only prose links reach session.get, not quoted or example links in the same prompt", async () => {
+  const host = fakeHost({
+    real: { id: "real", projectPath: PROJECT, messages: [{ role: "assistant", content: "reply" }] },
+  });
+  const content = [
+    "> " + formatSessionLink("quoted"), "``" + formatSessionLink("example") + "``",
+    "~~~md", formatSessionLink("fenced"), "~~~", formatSessionLink("real"),
+  ].join("\n");
+  const attachments = await resolveSessionReferences({
+    host, logger: silentLogger, sessionId: "current", projectPath: PROJECT, content,
+  });
+  assert.deepEqual(host.calls.map(([, params]) => params.id), ["real"]);
+  assert.equal(attachments.length, 1);
+});
+
 test("session links resolve against their own project only", async () => {
   const host = fakeHost({
     "same-project": {

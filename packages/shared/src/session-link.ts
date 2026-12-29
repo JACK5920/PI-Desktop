@@ -30,6 +30,60 @@ export function formatSessionLink(sessionId: string): string {
   return `${SESSION_LINK_SCHEME}://${SESSION_LINK_HOST}/${sessionId}`;
 }
 
+/** Mask examples without moving any UTF-16 offsets used for chip insertion. */
+function sessionLinkProse(text: string): string {
+  if (!/[`~>\t]|^ {4}/m.test(text)) return text;
+  const pieces: string[] = [];
+  let start = 0;
+  let fence = "";
+  for (const line of text.matchAll(/[^\r\n]+|\r\n|[\r\n]/g)) {
+    const source = line[0];
+    if (source[0] === "\r" || source[0] === "\n") continue;
+    const marker = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(source);
+    if (fence) {
+      if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = "";
+    } else if (marker && !(marker[1][0] === "`" && marker[2].includes("`"))) {
+      fence = marker[1];
+    } else if (!/^(?:[ \t]*>| {4}|\t)/.test(source)) {
+      continue;
+    }
+    pieces.push(maskInlineExamples(text.slice(start, line.index)), " ".repeat(source.length));
+    start = line.index + source.length;
+  }
+  pieces.push(maskInlineExamples(text.slice(start)));
+  return pieces.join("");
+}
+
+/** A span closes only on an equal-length backtick run. Count runs first so
+ * unmatched openers do not repeatedly scan the rest of a long paste. */
+function maskInlineExamples(text: string): string {
+  if (!text.includes("`")) return text;
+  const remaining = new Map<number, number>();
+  for (const run of text.matchAll(/`+/g)) {
+    const length = run[0].length;
+    remaining.set(length, (remaining.get(length) ?? 0) + 1);
+  }
+  const pieces: string[] = [];
+  let start = 0;
+  let open = 0;
+  for (const run of text.matchAll(/`+/g)) {
+    const length = run[0].length;
+    const count = (remaining.get(length) ?? 1) - 1;
+    remaining.set(length, count);
+    if (!open && count > 0) {
+      pieces.push(text.slice(start, run.index));
+      start = run.index;
+      open = length;
+    } else if (open === length) {
+      const end = run.index + length;
+      pieces.push(" ".repeat(end - start));
+      start = end;
+      open = 0;
+    }
+  }
+  return pieces.join("") + text.slice(start);
+}
+
 /**
  * Every distinct session a draft references, in first-mention order. A trailing
  * `)` or `.` a sentence added is not part of the id: the id character class
@@ -38,7 +92,7 @@ export function formatSessionLink(sessionId: string): string {
 export function parseSessionLinks(text: string): string[] {
   if (!text?.includes(`${SESSION_LINK_SCHEME}://`)) return [];
   const found: string[] = [];
-  for (const match of text.matchAll(SESSION_LINK_PATTERN)) {
+  for (const match of sessionLinkProse(text).matchAll(SESSION_LINK_PATTERN)) {
     const id = match[1];
     if (!SESSION_LINK_ID.test(id)) continue;
     if (found.includes(id)) continue;
@@ -61,13 +115,13 @@ export function parseSessionLinkToken(text: string): string | null {
   return ids.length === 1 && trimmed.endsWith(ids[0]) ? ids[0] : null;
 }
 
-/** Every session link in `text` with the span it occupies, in text order. */
+/** Prose links only; spans point into the original text, not stripped Markdown. */
 export function sessionLinkSpans(
   text: string,
 ): Array<{ id: string; start: number; end: number }> {
   if (!text?.includes(`${SESSION_LINK_SCHEME}://`)) return [];
   const spans: Array<{ id: string; start: number; end: number }> = [];
-  for (const match of text.matchAll(SESSION_LINK_PATTERN)) {
+  for (const match of sessionLinkProse(text).matchAll(SESSION_LINK_PATTERN)) {
     const id = match[1];
     if (!SESSION_LINK_ID.test(id) || match.index === undefined) continue;
     spans.push({ id, start: match.index, end: match.index + match[0].length });

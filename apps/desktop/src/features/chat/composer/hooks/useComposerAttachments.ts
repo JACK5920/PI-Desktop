@@ -6,7 +6,7 @@ import {
   type DragEvent as ReactDragEvent,
 } from "react";
 import type { TFunction } from "i18next";
-import { parseSessionLinks, sessionLinkSpans } from "@pi-desktop/shared";
+import { SESSION_LINK_SCHEME, sessionLinkSpans } from "@pi-desktop/shared";
 import { materializeDraftSession, useAppStore } from "../../../../stores/app-store";
 import { api } from "../../../../lib/api";
 import {
@@ -183,10 +183,14 @@ export function useComposerAttachments({
     const ownerSessionId = activeSessionId ?? "";
     const previousReferences = snapshotReferences(ownerSessionId);
     const sessionReferences: ComposerFileReference[] = [];
+    // Classify in context: a bare link can be pasted into an existing code
+    // fence or quote. Never replace links outside this paste.
+    const combined = sourceValue.slice(0, selectionStart) + text + sourceValue.slice(selectionEnd);
     let pasted = text;
-    for (const span of [...sessionLinkSpans(text)].reverse()) {
+    for (const span of sessionLinkSpans(combined).reverse()) {
+      if (span.start < selectionStart || span.end > selectionStart + text.length) continue;
       const token = nextChipToken();
-      pasted = pasted.slice(0, span.start) + token + pasted.slice(span.end);
+      pasted = pasted.slice(0, span.start - selectionStart) + token + pasted.slice(span.end - selectionStart);
       sessionReferences.unshift(
         createFileReference(span.id, sessionChipName(span.id), ownerSessionId, {
           kind: "session",
@@ -194,7 +198,7 @@ export function useComposerAttachments({
         }),
       );
     }
-    if (!sessionReferences.length) return;
+    if (!sessionReferences.length) return false;
     const nextText = sourceValue.slice(0, selectionStart) + pasted + sourceValue.slice(selectionEnd);
     const nextReferences = [
       ...previousReferences.map((reference) =>
@@ -210,6 +214,7 @@ export function useComposerAttachments({
       ],
     });
     draft.applyEditorDraft(nextText, nextReferences, selectionStart + pasted.length);
+    return true;
   };
 
   const pasteClipboardFiles = async (event: ClipboardEvent<HTMLDivElement>) => {
@@ -363,11 +368,9 @@ export function useComposerAttachments({
       return;
     }
 
-    const sessionIds = parseSessionLinks(text);
-    if (sessionIds.length) {
+    if (text.includes(SESSION_LINK_SCHEME + "://") && pasteSessionLinks(text)) {
       event.preventDefault();
       void api.recordClipboardPaste(text).catch(() => undefined);
-      pasteSessionLinks(text);
       return;
     }
 

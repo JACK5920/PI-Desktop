@@ -9,6 +9,28 @@ import {
 } from "./session-link.js";
 
 describe("session links", () => {
+  it("keeps example links literal and preserves prose offsets after Markdown blocks", () => {
+    const link = formatSessionLink;
+    const text = [
+      "🙋 " + link("first") + " `" + link("inline") + "`",
+      "``sample ` " + link("multi") + " ` end``",
+      "  > " + link("quoted"),
+      "````ts", "```", link("long-fence"), "````",
+      "~~~", link("tilde"), "~~~",
+      "    " + link("indented"),
+      "与 " + link("last") + "。", "```", link("unclosed"),
+    ].join("\r\n");
+    expect(parseSessionLinks(text)).toEqual(["first", "last"]);
+    expect(sessionLinkSpans(text).map(({ start, end }) => text.slice(start, end))).toEqual([link("first"), link("last")]);
+  });
+
+  it("does not consume the link budget with examples or suppress prose after a stray tick", () => {
+    const examples = Array.from({ length: 6 }, (_, i) => "`" + formatSessionLink("example" + i) + "`");
+    const text = examples.join(" ") + "\n`unfinished " + formatSessionLink("valid");
+    expect(parseSessionLinks(text)).toEqual(["valid"]);
+    expect(parseSessionLinks("`two\n" + formatSessionLink("multiline") + "`")).toEqual([]);
+  });
+
   it("round-trips the link a session row copies", () => {
     const id = "6f1d2c3b-4a59-4e7f-8a90-b1c2d3e4f506";
     const link = formatSessionLink(id);
