@@ -1,0 +1,73 @@
+name: Nightly E2E
+
+on:
+  schedule:
+    # 18:30 UTC = 02:30 Asia/Shanghai; the suite is long and needs a quiet runner.
+    - cron: "30 18 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop-e2e:
+    name: Selected desktop E2E (Linux, xvfb)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes openbox xauth xvfb
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Electron binary
+        run: pnpm --filter @pi-desktop/desktop exec install-electron
+
+      - name: Configure Chromium SUID sandbox
+        run: |
+          sandbox=apps/desktop/node_modules/electron/dist/chrome-sandbox
+          sudo chown root:root "$sandbox"
+          sudo chmod 4755 "$sandbox"
+
+      - name: Build workspace packages
+        run: pnpm build:js
+
+      - name: Build Desktop bundle
+        run: pnpm --filter @pi-desktop/desktop build
+
+      - name: Build host-core
+        run: cargo build -p host-core --locked
+
+      - name: Storage migration E2E
+        run: node scripts/e2e-storage-migration.mjs
+
+      - name: Transcript cache E2E
+        run: node scripts/e2e-transcript-cache.mjs
+
+      - name: Transcript rendering and disclosure E2E
+        run: xvfb-run --auto-servernum sh -c 'node scripts/e2e-transcript-render.mjs && node scripts/e2e-transcript-disclosure-anchor.mjs'
+
+      - name: Plugin project enumeration E2E
+        run: xvfb-run --auto-servernum pnpm test:e2e:plugin-projects
+
+      - name: Trusted extensions E2E
+        env:
+          DEBUG_E2E: "1"
+        run: xvfb-run --auto-servernum pnpm test:e2e:trusted-extensions
