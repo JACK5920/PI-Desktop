@@ -1,5 +1,7 @@
 import type { UiMessage } from "@pi-desktop/shared";
 
+export function normalizeOmpUsage(value: unknown): UiMessage["usage"];
+
 export function normalizeOmpTranscriptSnapshot(value: unknown): {
   ok: boolean;
   reason: string | null;

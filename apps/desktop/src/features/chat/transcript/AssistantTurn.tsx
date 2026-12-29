@@ -335,6 +335,7 @@ export const AssistantTurn = memo(function AssistantTurn({
             modelId={modelId}
             responseModelId={responseModelId}
             usage={usage}
+            cacheReadIncomplete={summary.cacheReadIncomplete}
             responseDurationMs={responseDurationMs}
             thinkingDurationMs={thinkingDurationMs}
             responseOutputTokens={responseOutputTokens}

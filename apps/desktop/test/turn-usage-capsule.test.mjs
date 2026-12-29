@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { formatTurnCacheRead } from "../src/lib/context-usage.ts";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -80,6 +81,18 @@ test("the capsule exposes dialog semantics and an accessible turn summary", () =
   assert.match(capsule, /aria-hidden="true"/);
   assert.match(capsule, /new Intl\.NumberFormat\(i18n\.language\)/);
   assert.match(capsule, /formatCompactTokenCount/);
+});
+
+test("the turn popover distinguishes exact, missing, and partial cache reads", async () => {
+  const turn = await read("../src/features/chat/transcript/AssistantTurn.tsx");
+  assert.match(turn, /cacheReadIncomplete=\{summary\.cacheReadIncomplete\}/);
+  assert.match(shared, /cacheReadIncomplete=\{cacheReadIncomplete\}/);
+  assert.match(capsule, /formatTurnCacheRead\(breakdown\.cacheReadTokens, cacheReadIncomplete, numberFormat\)/);
+  const format = new Intl.NumberFormat("en");
+  assert.equal(formatTurnCacheRead(0, true, format), "—");
+  assert.equal(formatTurnCacheRead(0, false, format), "0");
+  assert.equal(formatTurnCacheRead(1234, true, format), "≥ 1,234");
+  assert.equal(formatTurnCacheRead(1234, false, format), "1,234");
 });
 
 test("the composition omits empty segments and keeps cache write conditional", () => {

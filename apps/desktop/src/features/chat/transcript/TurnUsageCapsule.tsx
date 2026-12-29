@@ -14,6 +14,7 @@ import {
   type ContextInspectorPlacement,
 } from "../../../lib/context-inspector-position";
 import {
+  formatTurnCacheRead,
   turnUsageBreakdown,
   type TurnUsageBreakdown,
 } from "../../../lib/context-usage";
@@ -70,10 +71,12 @@ function CompositionBar({ breakdown }: { breakdown: TurnUsageBreakdown }) {
  */
 export function TurnUsageCapsule({
   usage,
+  cacheReadIncomplete,
   throughput,
   estimated = false,
 }: {
   usage: MessageUsage;
+  cacheReadIncomplete: boolean;
   throughput?: number;
   /** Output tokens came from the interrupted-response estimate, not provider usage. */
   estimated?: boolean;
@@ -272,7 +275,7 @@ export function TurnUsageCapsule({
       <dl className="turn-usage-rows">
         <div className="turn-usage-row">
           <dt>{t("chat.usageCacheRead")}</dt>
-          <dd>{numberFormat.format(breakdown.cacheReadTokens)}</dd>
+          <dd>{formatTurnCacheRead(breakdown.cacheReadTokens, cacheReadIncomplete, numberFormat)}</dd>
         </div>
         <div className="turn-usage-row">
           <dt>{t("chat.usageInput")}</dt>

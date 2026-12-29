@@ -1,28 +1,16 @@
 import assert from "node:assert/strict";
+import { register } from "node:module";
 import test from "node:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
 import { OmpSubagentArchive } from "../electron/main/omp/subagent-archive.mjs";
 import { archiveOmpTaskProgress } from "../electron/main/omp/subagent-progress-archive.mjs";
 import { ompSubagentsFromTaskFrame } from "../electron/shared/omp-subagent-progress.mjs";
 import { buildOmpSubagentTurnGroup } from "../src/components/omp-subagent-turn-group.mjs";
 
-async function loadOmpEventAdapter() {
-  const source = await readFile(new URL("../electron/main/omp/rpc-event-adapter.ts", import.meta.url), "utf8");
-  const recoverySource = await readFile(new URL("../electron/main/omp/session-model-recovery.ts", import.meta.url), "utf8");
-  const recoveryUrl = new URL(`data:text/javascript;base64,${Buffer.from(ts.transpileModule(recoverySource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText.replace(
-    '"../../../src/lib/omp-transcript-sync.mjs"',
-    JSON.stringify(new URL("../src/lib/omp-transcript-sync.mjs", import.meta.url).href),
-  )).toString("base64")}`);
-  const javascript = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText.replace('"./session-model-recovery"', JSON.stringify(recoveryUrl.href));
-  return import(`data:text/javascript;base64,${Buffer.from(javascript).toString("base64")}`);
-}
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { ompFrameToAgentEvent } = await import("../electron/main/omp/rpc-event-adapter.ts");
 
 test("OMP Task result progress is explicit child evidence with exact parent call and status", () => {
   const agents = ompSubagentsFromTaskFrame({
@@ -108,8 +96,7 @@ test("Task-result children are durably archived before the running-only roster c
   }
 });
 
-test("native OMP Task completion frame flows through the event adapter into visible child cards", async () => {
-  const { ompFrameToAgentEvent } = await loadOmpEventAdapter();
+test("native OMP Task completion frame flows through the event adapter into visible child cards", () => {
   const callId = "call-native-task-batch";
   const frame = {
     type: "tool_execution_end",

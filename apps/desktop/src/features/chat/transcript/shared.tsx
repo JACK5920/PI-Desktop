@@ -168,6 +168,7 @@ export function MessageMeta({
   modelId,
   responseModelId,
   usage,
+  cacheReadIncomplete,
   responseDurationMs,
   thinkingDurationMs,
   responseOutputTokens,
@@ -177,6 +178,7 @@ export function MessageMeta({
   modelId?: string;
   responseModelId?: string;
   usage?: MessageUsage;
+  cacheReadIncomplete: boolean;
   responseDurationMs?: number;
   thinkingDurationMs?: number;
   responseOutputTokens?: number;
@@ -222,6 +224,7 @@ export function MessageMeta({
       {usage && showTurnUsage ? (
         <TurnUsageCapsule
           usage={usage}
+          cacheReadIncomplete={cacheReadIncomplete}
           throughput={throughput}
           estimated={responseOutputEstimated}
         />

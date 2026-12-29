@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
+import { register } from "node:module";
 import test from "node:test";
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import ts from "typescript";
+import { calculateCacheRate } from "../src/lib/context-usage.ts";
 import { normalizeOmpTranscriptSnapshot, persistOmpForkTranscriptSnapshots } from "../src/lib/omp-transcript-sync.mjs";
 import { hasOmpTodoSnapshot, mergeOmpTodoMetadata } from "../src/components/omp-todo-edit.mjs";
 import { writeOmpProfileSettings } from "../electron/main/omp/profile-settings.mjs";
 import { resolveOmpLocalSpillFile } from "../electron/main/omp/local-spill-ref.mjs";
+
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -222,18 +226,8 @@ test("OMP native user message mappings are one-to-one and cannot point two Host 
   }
 });
 
-async function loadOmpEventAdapter() {
-  let source = await read("../electron/main/omp/rpc-event-adapter.ts");
-  const modelRecoveryImport = /import \{ classifyOmpFailure \} from "\.\/session-model-recovery";/;
-  assert.match(source, modelRecoveryImport, "expected the native RPC event adapter model-recovery import");
-  const transcriptMapper = await read("../src/lib/omp-transcript-sync.mjs");
-  const transcriptMapperUrl = `data:text/javascript;base64,${Buffer.from(transcriptMapper).toString("base64")}`;
-  const modelRecoveryUrl = await loadOmpModelRecoveryModule(transcriptMapperUrl);
-  source = source.replace(modelRecoveryImport, `const { classifyOmpFailure } = await import("${modelRecoveryUrl}");`);
-  assert.doesNotMatch(source, /from "\.\/session-model-recovery";/, "the event adapter model-recovery dependency must be replaced before data-URL import");
-  const javascript = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-  assert.doesNotMatch(javascript, /session-model-recovery/, "the transpiled event adapter must not retain a relative module reference");
-  return import(`data:text/javascript;base64,${Buffer.from(javascript).toString("base64")}`);
+function loadOmpEventAdapter() {
+  return import("../electron/main/omp/rpc-event-adapter.ts");
 }
 
 test("OMP fork transcript synchronization is a durable, idempotent recovery journal", async () => {
@@ -406,6 +400,61 @@ test("OMP usage that cannot be trusted is dropped instead of rendered as zero", 
 
   const user = ompMessageToUiMessage({ role: "user", content: "hey" }, "omp:run:user-1", "complete");
   assert.equal(user.engineOrigin, undefined);
+});
+
+test("OMP 19.8.16 live and restored usage distinguish unreported cache reads from observed misses", async () => {
+  const { ompFrameToAgentEvent } = await loadOmpEventAdapter();
+  const { latestTurnContextInspector } = await import("../src/lib/latest-turn-context.ts");
+  const cost = { input: 0.2, output: 0.1, cacheRead: 0, cacheWrite: 0.1, total: 0.4 };
+  for (const [fields, reads, rate] of [
+    [{ cacheRead: 0, cacheReadMissing: true }, undefined, undefined],
+    [{ cacheReadTokens: 0, cacheReadMissing: true }, undefined, undefined],
+    [{ cacheRead: 0, cacheReadTokens: 80, cacheReadMissing: true }, undefined, undefined],
+    [{}, undefined, undefined],
+    [{ cacheRead: -1, cacheReadTokens: "0" }, undefined, undefined],
+    [{ cacheRead: 0, cacheReadMissing: false }, 0, 0],
+    [{ cacheReadTokens: 0 }, 0, 0],
+    [{ cacheRead: 80 }, 80, 80],
+    [{ cacheReadTokens: 80, cacheReadMissing: false }, 80, 80],
+  ]) {
+    const message = {
+      role: "assistant", content: "reply",
+      usage: { input: 20, output: 10, cacheWrite: 4, totalTokens: 120, cost, ...fields },
+    };
+    const expected = {
+      inputTokens: 20, outputTokens: 10, cacheWriteTokens: 4, totalTokens: 120,
+      ...(reads !== undefined ? { cacheReadTokens: reads } : {}), cost, costStatus: "reported",
+    };
+    const check = (row, path) => {
+      assert.deepEqual(row.usage, expected, path + ": " + JSON.stringify(fields));
+      const { usage } = latestTurnContextInspector([row], {}, []);
+      assert.equal(calculateCacheRate(usage.inputTokens, usage.cacheReadTokens), rate);
+    };
+    for (const type of ["message_update", "message_end"]) {
+      const event = ompFrameToAgentEvent({
+        sessionId: "session", runId: "run", messageIds: new Set(),
+        frame: { type, messageId: "m", message },
+      });
+      check(event.event.message, type);
+    }
+    check(normalizeOmpTranscriptSnapshot([message]).messages[0], "history");
+  }
+});
+
+test("OMP history accepts only valid assistant usage and keeps missing reads out of derived totals", () => {
+  const usage = {
+    inputTokens: 20, outputTokens: 10, cacheWriteTokens: 4, cacheReadMissing: true,
+    cacheReadTokens: 80, cost: { total: 0.4 },
+  };
+  const snapshot = normalizeOmpTranscriptSnapshot([
+    { role: "user", content: "question", usage },
+    { role: "assistant", content: "invalid", usage: { input: "20", output: 10 } },
+    { role: "assistant", content: "answer", usage },
+  ]);
+  assert.equal(snapshot.ok, true);
+  assert.deepEqual(snapshot.messages.map((message) => message.usage), [
+    undefined, undefined, { inputTokens: 20, outputTokens: 10, cacheWriteTokens: 4, totalTokens: 34 },
+  ]);
 });
 
 test("OMP branch snapshots map complete user, assistant, image and tool history or fail closed", async () => {
@@ -882,16 +931,16 @@ test("native OMP exposes command catalog, BTW history and subagent snapshots in 
   } finally { await runtime.stopAll(); await rm(rootDir, { recursive: true, force: true }); }
 });
 
-test("native OMP 19.8.15 exposes capability, loop, todo, Bash artifact, plan and handoff parity without a model call", async (t) => {
+test("native OMP 19.8.16 exposes capability, loop, todo, Bash artifact, plan and handoff parity without a model call", async (t) => {
   const binary = process.env.PI_OMP_BINARY;
-  if (!binary) { t.skip("Set PI_OMP_BINARY to validate OMP 19.8.15 desktop capability parity."); return; }
+  if (!binary) { t.skip("Set PI_OMP_BINARY to validate OMP 19.8.16 desktop capability parity."); return; }
   const { stdout } = await new Promise((resolve, reject) => {
     import("node:child_process").then(({ execFile }) => execFile(binary, ["--version"], { windowsHide: true }, (error, out) => error ? reject(error) : resolve({ stdout: out })));
   });
-  assert.match(stdout, /\bomp\/19\.8\.15\b/, "this parity case is pinned to the isolated OMP 19.8.15 binary");
+  assert.match(stdout, /\bomp\/19\.8\.16\b/, "this parity case is pinned to the isolated OMP 19.8.16 binary");
 
   const OmpRpcRuntime = await loadOmpRpcRuntime();
-  const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-19815-desktop-parity-"));
+  const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-19816-desktop-parity-"));
   const profileDir = join(rootDir, "runtime", "profile");
   const providerRequests = [];
   const apiServer = createServer((request, response) => {
@@ -915,7 +964,7 @@ test("native OMP 19.8.15 exposes capability, loop, todo, Bash artifact, plan and
   await writeFile(join(profileDir, "pi-selected-model.json"), JSON.stringify({ provider: "pi_parity_test", modelId: "parity-model" }));
 
   const events = [];
-  const sessionId = "native-19-8-15-desktop-parity";
+  const sessionId = "native-19-8-16-desktop-parity";
   const runtime = new OmpRpcRuntime({ rootDir, manager: { getExecutablePath: async () => binary }, emit: (event) => events.push(event) });
   try {
     await runtime.attach({ sessionId, cwd: rootDir }, { includeMessages: false });
@@ -983,19 +1032,19 @@ test("native OMP 19.8.15 exposes capability, loop, todo, Bash artifact, plan and
   }
 });
 
-test("native OMP 19.8.15 reloads extension sources and refreshes commands without restarting RPC", async (t) => {
+test("native OMP 19.8.16 reloads extension sources and refreshes commands without restarting RPC", async (t) => {
   const binary = process.env.PI_OMP_BINARY;
-  if (!binary) { t.skip("Set PI_OMP_BINARY to verify OMP 19.8.15 in-session extension reload."); return; }
+  if (!binary) { t.skip("Set PI_OMP_BINARY to verify OMP 19.8.16 in-session extension reload."); return; }
   const { stdout } = await new Promise((resolve, reject) => {
     import("node:child_process").then(({ execFile }) => execFile(binary, ["--version"], { windowsHide: true }, (error, out) => error ? reject(error) : resolve({ stdout: out })));
   });
-  assert.match(stdout, /\bomp\/19\.8\.15\b/, "this regression is pinned to the isolated OMP 19.8.15 binary");
+  assert.match(stdout, /\bomp\/19\.8\.16\b/, "this regression is pinned to the isolated OMP 19.8.16 binary");
 
   const OmpRpcRuntime = await loadOmpRpcRuntime();
-  const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-19815-reload-"));
+  const rootDir = await mkdtemp(join(tmpdir(), "pi-omp-19816-reload-"));
   const profileDir = join(rootDir, "runtime", "profile");
   const extensionDir = join(profileDir, "extensions");
-  const sessionId = "native-19-8-15-extension-reload";
+  const sessionId = "native-19-8-16-extension-reload";
   const collector = createEventCollector();
   await mkdir(profileDir, { recursive: true });
   await writeFile(join(profileDir, "models.json"), JSON.stringify({ providers: {
@@ -1011,7 +1060,7 @@ test("native OMP 19.8.15 reloads extension sources and refreshes commands withou
     const beforeState = await runtime.command(sessionId, "get_state");
     const beforeCommands = await runtime.command(sessionId, "get_available_commands");
     const commandNames = (beforeCommands.data?.commands ?? []).map((command) => command.name);
-    assert.ok(commandNames.includes("reload"), `OMP 19.8.15 must expose /reload through its native command catalog; got ${commandNames.join(", ")}`);
+    assert.ok(commandNames.includes("reload"), `OMP 19.8.16 must expose /reload through its native command catalog; got ${commandNames.join(", ")}`);
     assert.ok(!commandNames.includes("reload_probe"), "the isolated extension must not be visible before the in-session reload");
 
     const rpcSession = runtime.sessions.get(sessionId);

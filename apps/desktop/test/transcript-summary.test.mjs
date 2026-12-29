@@ -83,6 +83,22 @@ test("signed Responses blocks move only commentary into progress and do not dupl
   assert.equal(row.content, raw);
 });
 
+test("OMP turn cache reads are incomplete if any measured request lacks a count", () => {
+  const usage = { inputTokens: 20, outputTokens: 10, totalTokens: 30 };
+  const missing = message("missing", "a", { engineOrigin: "omp", usage });
+  const zero = message("zero", "b", { engineOrigin: "omp", usage: { ...usage, cacheReadTokens: 0 } });
+  const hit = message("hit", "c", { engineOrigin: "omp", usage: { ...usage, cacheReadTokens: 80, totalTokens: 110 } });
+  for (const rows of [[missing], [zero, missing], [missing, zero], [hit, missing], [missing, hit]]) {
+    const summary = getAssistantTurnSummary(entry(rows));
+    assert.equal(summary.cacheReadIncomplete, true);
+    assert.equal(summary.latestUsageMessage, rows.at(-1));
+    assert.deepEqual(summary.usage, assistantTurnUsage(entry(rows)));
+  }
+  for (const rows of [[zero], [zero, hit], [message("pi", "a", { usage })]]) {
+    assert.equal(getAssistantTurnSummary(entry(rows)).cacheReadIncomplete, false);
+  }
+});
+
 test("assistant turn summaries aggregate native thinking duration independently from response duration", () => {
   const first = message("first", "", { thinking: "Check", thinkingDurationMs: 1250, responseDurationMs: 4100 });
   const final = message("final", "Answer", { thinking: "Verify", thinkingDurationMs: 750, responseDurationMs: 1900 });

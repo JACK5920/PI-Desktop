@@ -2204,8 +2204,10 @@ Single message render — either user (plaintext) or assistant (markdown streami
   capsule always shows the turn's average generation speed and compact total
   tokens; hovering or keyboard-focusing it opens a fixed-position popover with
   the compact total, the cache-read/input/output composition bar, exact
-  cache-read/input/output counts (cache write only when non-zero), and an
-  exact total. The total is `input + output + cacheRead + cacheWrite` summed
+  reported cache-read/input/output counts (cache write only when non-zero),
+  and their total. When any measured OMP request lacks a cache-read count,
+  that row shows `—` or `≥ N` for a positive known subtotal, never a guessed
+  zero. The total is `input + output + cacheRead + cacheWrite` summed
   across the visual turn's assistant messages; `output` already carries the
   reasoning tokens, so `reasoningTokens` is never added again, and subagent
   spend is not included (D103). Speed is summed output tokens over summed

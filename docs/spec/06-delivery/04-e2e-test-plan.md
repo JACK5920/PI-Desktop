@@ -6495,7 +6495,11 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   assistant message, not the summed tool-loop, so cache read stays on the
   same scale as the context window; this last-request value remains distinct
   from the capsule's visual-turn aggregate. The cache hit rate is omitted
-  when cache-read metadata is absent rather than inferred. A published 1m-class
+  when cache-read metadata is absent rather than inferred. In OMP 19.8.16,
+  check both live replies and restored history: with positive prompt input,
+  `cacheRead: 0` plus `cacheReadMissing: true` hides the rate, while an
+  observed zero shows 0%. Check that the turn popover shows `—` for unknown
+  reads and `≥ N` for a positive but incomplete count. A published 1m-class
   limit (for example `gpt-5.6-luna` at 1,050,000 tokens) is shown instead of
   128k, the same effective window is used by the agent runtime, and a non-default
   Advanced override remains honored. Generation rate remains a completed-turn

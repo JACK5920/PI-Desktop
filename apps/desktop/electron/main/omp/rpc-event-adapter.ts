@@ -1,5 +1,6 @@
 import type { AgentEventEnvelope, AppError, UiMessage } from "@pi-desktop/shared";
 import type { OmpRpcFrame } from "./rpc-runtime";
+import { normalizeOmpUsage } from "../../../src/lib/omp-transcript-sync.mjs";
 import { classifyOmpFailure } from "./session-model-recovery";
 
 /**
@@ -107,50 +108,6 @@ function finiteAmount(value: unknown): number | undefined {
     : undefined;
 }
 
-/** OMP reports pi-style usage on assistant snapshots. Accept both the short
- * (`input`/`output`) and verbose (`inputTokens`) spellings, but never invent a
- * number for a frame that only carried partial data: the footer would then
- * show a confidently wrong cost. */
-function ompUsage(value: unknown): UiMessage["usage"] | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const raw = value as Record<string, unknown>;
-  const pick = (...keys: string[]) => {
-    for (const key of keys) {
-      const parsed = finiteCount(raw[key]);
-      if (parsed !== undefined) return parsed;
-    }
-    return undefined;
-  };
-  const inputTokens = pick("input", "inputTokens");
-  const outputTokens = pick("output", "outputTokens");
-  if (inputTokens === undefined || outputTokens === undefined) return undefined;
-  const cacheReadTokens = pick("cacheRead", "cacheReadTokens");
-  const cacheWriteTokens = pick("cacheWrite", "cacheWriteTokens");
-  const totalTokens =
-    pick("totalTokens") ??
-    inputTokens + outputTokens + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
-  const rawCost = raw.cost;
-  const cost =
-    rawCost && typeof rawCost === "object"
-      ? (() => {
-          const source = rawCost as Record<string, unknown>;
-          const fields = ["input", "output", "cacheRead", "cacheWrite", "total"] as const;
-          const resolved = fields.map((field) => finiteAmount(source[field]));
-          if (resolved.some((amount) => amount === undefined)) return undefined;
-          const [input, output, cacheRead, cacheWrite, total] = resolved as number[];
-          return { input, output, cacheRead, cacheWrite, total };
-        })()
-      : undefined;
-  return {
-    inputTokens,
-    outputTokens,
-    ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
-    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
-    totalTokens,
-    ...(cost ? { cost, costStatus: "reported" as const } : {}),
-  };
-}
-
 export function ompMessageToUiMessage(value: unknown, messageId: string, status: UiMessage["status"]): UiMessage | null {
   if (!value || typeof value !== "object") return null;
   const message = value as Record<string, any>;
@@ -160,7 +117,7 @@ export function ompMessageToUiMessage(value: unknown, messageId: string, status:
     : typeof message.createdAt === "string" ? message.createdAt : new Date().toISOString();
   const isAssistant = message.role === "assistant";
   const agentLoopError = isAssistant && message.errorFromAgentLoop === true;
-  const usage = isAssistant ? ompUsage(message.usage) : undefined;
+  const usage = isAssistant ? normalizeOmpUsage(message.usage) : undefined;
   const orderedContent = orderedInlineContent(message.content);
   const inlineImages = orderedContent.flatMap((block) => block.type === "image"
     ? [{ dataUrl: block.dataUrl, mimeType: block.mimeType }]

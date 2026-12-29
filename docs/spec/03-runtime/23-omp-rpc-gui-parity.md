@@ -6,15 +6,15 @@
 
 ## Version and authority
 
-- The current parity baseline is OMP **19.8.15**, verified with the isolated
-  executable used by `omp-rpc-native-integration.test.mjs`.
+- The current parity baseline is OMP **19.8.16**, verified with
+  `omp-rpc-native-integration.test.mjs` using temporary profiles.
 - The runtime negotiates the public RPC v2 protocol when offered. The pinned
   command and outbound-frame manifests in the desktop tests are the executable
   compatibility gate; update them only after checking the release source and an
   isolated native binary.
 - A compatibility test does not activate or replace the user's managed engine.
-  The 19.8.15 binary is an isolated test executable, independent of the active
-  managed engine and user profile.
+  The test can run the verified installed executable with separate temporary
+  data roots; it never attaches to an existing session.
 - No real account, credentials, provider request, model generation, or user
   session is part of the acceptance tests.
 
@@ -46,7 +46,7 @@
 | xAI prompt-cache session header | A custom OMP model gets `compat.promptCacheSessionHeader: x-grok-conv-id` only when its supported OpenAI API style targets the exact `api.x.ai` host. Existing app-managed xAI custom models receive the same idempotent upgrade before an OMP process reads their catalog. Other providers and API styles are unchanged. | `omp-custom-model.test.mjs`; model profile serialization and migration regression. |
 | `clear_context` | Dedicated OMP session action with explicit destructive confirmation. It is disabled while the native session is busy, sends the native command through a narrow main-process route, verifies the newly appended reset boundary is on the active branch, then replaces the PI transcript from OMP's post-clear `get_messages` snapshot. A durable intent journal replays the Host mirror replacement after interruption; the native session ID, title, model, settings, and older native tree remain intact. Queued inputs are reported as dropped. The command remains excluded from the generic renderer RPC allowlist. | `omp-session-controls.test.mjs`, command-parity checks, and isolated OMP 19.4.1 native clear/recovery tests. |
 
-## OMP 19.8.14 RPC-UI additions retained in the 19.8.15 baseline
+## OMP 19.8.14 RPC-UI additions retained in the 19.8.16 baseline
 
 | Native capability | Desktop surface | Contract and regression coverage |
 | --- | --- | --- |
@@ -54,14 +54,14 @@
 | Dictation microphone meter (`dictation_levels`) | The composer meter accepts only finite 0–1 levels for the active `captureId`; stale capture frames are ignored and level state clears at capture end or process exit. OMP still owns audio capture and transcription. | Dictation-level normalization regression and the 19.8.14 frame manifest; physical-device acceptance remains separate. |
 | Direct RPC Bash `artifactId` | When OMP returns a numeric saved-output ID, the session inspector opens `local://<id>.log` through the existing session-owned resolver. If OMP reports `artifactElidedBytes`, the UI labels the file as a bounded sample instead of claiming it is lossless. Invalid IDs, cross-session files, and unsafe paths remain rejected. | `omp-session-controls.test.mjs`, `omp-local-spill-ref.test.mjs`, and isolated large-output RPC Bash smoke. |
 
-`todo_updated` is not part of OMP 19.8.14 or 19.8.15's public RPC contract. Native todo
+`todo_updated` is not part of the OMP 19.8.14–19.8.16 public RPC contract. Native todo
 changes are reflected by the `set_todos` command's `data.todoPhases` response,
 the existing todo tool result, and a subsequent `get_state.todoPhases` snapshot;
 the desktop does not claim an unsolicited todo-update event.
 
 The `omp-rpc-command-parity.test.mjs` manifest contains the 78 public commands
-verified for 19.8.15. Upstream `rpc-types.ts` is byte-identical between 19.8.14
-and 19.8.15, so the command and outbound-frame contracts are unchanged. The
+verified for 19.8.16. Upstream `rpc-types.ts` is byte-identical across
+19.8.14–19.8.16: command and outbound-frame **kinds** are unchanged. The
 manifest checks that each command is accounted for by the explicit IPC
 allowlist, internal routing, or an explicitly documented unsupported boundary;
 it also verifies `clear_context` is only available through its dedicated
@@ -79,8 +79,20 @@ add a silent fallback to PI Agent Runtime or PI Host tools.
 | BTW Tern actions (`btw.ternActions`) | Not exposed in PI-Desktop. OMP enables these only when `sideTernExe()` detects the Tern host and the setting is enabled; PI-Desktop is not a Tern host and has no equivalent action target. | Source audit of `rpc-btw.ts`; recorded as Tern-host-only rather than adding an ineffective desktop setting. |
 
 No new public RPC command, frame, or desktop adapter is required for 19.8.15.
-The OMP 19.8.15 command/frame parity tests and isolated native integration test
-are the version gate; no real provider request is used.
+
+## OMP 19.8.16 cache reporting
+
+The optional `usage.cacheReadMissing` field changes the meaning of a counter,
+not the RPC command set. When true, ignore both `cacheRead` and
+`cacheReadTokens` even if the wire value is zero. Live assistant messages and
+restored snapshots use the same mapping. The latest-request inspector omits
+unreported reads and hit rate; a reported zero with positive prompt input
+still gives 0%. A turn with incomplete counts shows `—` or, if its known
+subtotal is positive, `≥ N`. Preserve reported totals, writes and valid costs.
+Never infer missing reads from an unmarked zero in old history.
+
+Command/frame parity and isolated native integration tests are pinned to
+19.8.16. Cache cases use controlled RPC fixtures, not a real provider.
 
 ## Invariants
 

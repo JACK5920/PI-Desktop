@@ -64,6 +64,12 @@ export function turnUsageBreakdown(usage?: MessageUsage): TurnUsageBreakdown {
   };
 }
 
+/** A partial positive subtotal is a lower bound, not an exact hit count. */
+export function formatTurnCacheRead(tokens: number, incomplete: boolean, format: Intl.NumberFormat): string {
+  if (!incomplete) return format.format(tokens);
+  return tokens > 0 ? "≥ " + format.format(tokens) : "—";
+}
+
 export function latestMessageUsage(messages: UiMessage[]): MessageUsage | undefined {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     if (messages[index].usage) return messages[index].usage;

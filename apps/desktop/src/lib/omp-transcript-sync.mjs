@@ -48,6 +48,39 @@ function imageData(block, budget) {
   return { dataUrl: `data:${resolvedMime};base64,${data}`, mimeType: resolvedMime };
 }
 
+const validAmount = (value) => Number.isFinite(value) && value >= 0;
+
+/** Live frames and restored messages must agree on which counters were observed. */
+export function normalizeOmpUsage(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const pick = (...keys) => {
+    for (const key of keys) {
+      if (validAmount(raw[key])) return Math.floor(raw[key]);
+    }
+    return undefined;
+  };
+  const inputTokens = pick("input", "inputTokens");
+  const outputTokens = pick("output", "outputTokens");
+  if (inputTokens === undefined || outputTokens === undefined) return undefined;
+  // OMP 19.8.16 can send a placeholder zero for an unreported cache count.
+  const cacheReadTokens = raw.cacheReadMissing === true ? undefined : pick("cacheRead", "cacheReadTokens");
+  const cacheWriteTokens = pick("cacheWrite", "cacheWriteTokens");
+  const totalTokens = pick("totalTokens") ?? inputTokens + outputTokens + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
+  if (!Number.isFinite(totalTokens)) return undefined;
+  const { input, output, cacheRead, cacheWrite, total } = raw.cost ?? {};
+  const cost = [input, output, cacheRead, cacheWrite, total].every(validAmount)
+    ? { input, output, cacheRead, cacheWrite, total }
+    : undefined;
+  return {
+    inputTokens,
+    outputTokens,
+    ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
+    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
+    totalTokens,
+    ...(cost ? { cost, costStatus: "reported" } : {}),
+  };
+}
+
 /**
  * Build a PI display transcript only when every OMP snapshot entry is
  * representable. This is intentionally a strict gate for destructive branch
@@ -141,10 +174,12 @@ export function normalizeOmpTranscriptSnapshot(value) {
       return { ok: false, reason: "empty_unrepresentable_message", messages: [] };
     }
     const assistant = message.role === "assistant";
+    const usage = assistant ? normalizeOmpUsage(message.usage) : undefined;
     messages.push({
       id,
       role: message.role,
       content,
+      ...(usage ? { usage } : {}),
       ...(thinking ? { thinking } : {}),
       ...(hasThinkingDuration ? { thinkingDurationMs: Math.floor(thinkingDurationTotal) } : {}),
       ...(inlineImages.length ? { inlineImages } : {}),

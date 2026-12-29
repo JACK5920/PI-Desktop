@@ -25,6 +25,8 @@ export type AssistantTurnSummary = {
   metaMessage?: UiMessage;
   latestUsageMessage?: UiMessage;
   usage?: MessageUsage;
+  /** The known cache-read subtotal is not an exact count for this turn. */
+  cacheReadIncomplete: boolean;
   responseDurationMs?: number;
   thinkingDurationMs?: number;
   responseOutputTokens?: number;
@@ -49,7 +51,7 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
   if (cached) return cached;
   const result: AssistantTurnSummary = {
     messages: [], tools: [], activityItems: [], toolItems: [], generatedImages: [],
-    responseOutputEstimated: false, hasError: false, streaming: false,
+    cacheReadIncomplete: false, responseOutputEstimated: false, hasError: false, streaming: false,
     hasContent: false, process: [], responses: [],
   };
   const last = entry.parts.at(-1);
@@ -105,6 +107,7 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
       typeof message.responseOutputTokens === "number" && message.responseOutputTokens > 0;
     if (message.usage) {
       result.latestUsageMessage = message;
+      result.cacheReadIncomplete ||= message.engineOrigin === "omp" && message.usage.cacheReadTokens === undefined;
       const usage = result.usage ??= { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
       usage.inputTokens += message.usage.inputTokens ?? 0;
       usage.outputTokens += message.usage.outputTokens ?? 0;
