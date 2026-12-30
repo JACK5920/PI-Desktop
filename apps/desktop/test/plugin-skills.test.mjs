@@ -1,4 +1,5 @@
 import { readMainSourceSync } from "./helpers/source-contracts.mjs";
+import { methodIndex, methodSlice } from "./helpers/plugin-source-slice.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -48,17 +49,14 @@ test("the plugin runtime indexes contributed skills under caps", () => {
 test("skills only reach the agent with agent.prompt.inject", () => {
   const gate = /permissions\.has\("agent\.prompt\.inject"\)/;
   assert.match(runtimeSrc, gate);
-  const registerSkills = runtimeSrc.slice(runtimeSrc.indexOf("private registerSkills"));
+  const registerSkills = methodSlice(runtimeSrc, "registerSkills");
   assert.match(registerSkills, gate);
   assert.match(registerSkills, /plugin\.skills\.skipped/);
 });
 
 test("unloading a plugin withdraws its skills", () => {
-  const clear = runtimeSrc.slice(
-    runtimeSrc.indexOf("private clearContributions"),
-    runtimeSrc.indexOf("private registerSkills"),
-  );
-  assert.match(clear, /this\.skills/);
+  const clear = methodSlice(runtimeSrc, "clearContributions");
+  assert.match(clear, /(?:this|rtHost)\.skills/);
 });
 
 test("loading a skill body strips front matter and re-checks the cap", () => {
@@ -75,7 +73,7 @@ test("loading a skill body strips front matter and re-checks the cap", () => {
 test("a reloaded plugin re-indexes its skills, so an edit needs no restart", () => {
   // Hot reload runs unload/load; the catalog must be rebuilt from disk there,
   // and the body is read on every Skill call regardless.
-  assert.match(runtimeSrc, /this\.registerSkills\(loaded\)/);
+  assert.match(runtimeSrc, /(?:this|rtHost)\.registerSkills\(loaded\)/);
   assert.match(runtimeSrc.slice(runtimeSrc.indexOf("loadSkillBody(")), /readFileSync\(skill\.path/);
 });
 

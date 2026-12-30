@@ -1,4 +1,5 @@
 import { readAppSourceSync, readSettingsSourceSync, readStoreSourceSync, readMainSourceSync } from "./helpers/source-contracts.mjs";
+import { methodIndex, methodSlice } from "./helpers/plugin-source-slice.mjs";
 import { sanitizeThemeCss } from "@pi-desktop/plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -27,7 +28,7 @@ const storeSrc = readStoreSourceSync();
 const protocolSrc = readFileSync(join(repoRoot, "packages/shared/src/protocol.ts"), "utf8");
 
 test("contributed css is sanitized in the main process, not the renderer", () => {
-  const register = runtimeSrc.slice(runtimeSrc.indexOf("private registerThemes"));
+  const register = methodSlice(runtimeSrc, "registerThemes");
   assert.match(register, /sanitizeThemeCss\(raw,\s*THEME_CSS_MAX_BYTES,/);
   assert.match(register, /resolveInsidePlugin/);
   assert.match(register, /INVALID_CSS/);
@@ -151,14 +152,11 @@ test("host-rendered scenic Settings destinations leave native controls outside e
 
 
 test("themes only load with ui.theme and are withdrawn on unload", () => {
-  const register = runtimeSrc.slice(runtimeSrc.indexOf("private registerThemes"));
+  const register = methodSlice(runtimeSrc, "registerThemes");
   assert.match(register, /permissions\.has\("ui\.theme"\)/);
   assert.match(register, /plugin\.themes\.skipped/);
-  const clear = runtimeSrc.slice(
-    runtimeSrc.indexOf("private clearContributions"),
-    runtimeSrc.indexOf("private registerSkills"),
-  );
-  assert.match(clear, /this\.themes/);
+  const clear = methodSlice(runtimeSrc, "clearContributions");
+  assert.match(clear, /(?:this|rtHost)\.themes/);
 });
 
 test("the theme list has its own channel and is refreshed on plugin changes", () => {
@@ -224,21 +222,18 @@ test("declared theme assets are served over a host-owned scheme", () => {
 });
 
 test("theme css only reaches package bytes through the declared list", () => {
-  const register = runtimeSrc.slice(runtimeSrc.indexOf("private registerThemes"));
+  const register = methodSlice(runtimeSrc, "registerThemes");
   assert.match(register, /resolveThemeAssets\(/);
   assert.match(register, /themeAssetUrl\(pluginId, normalized\)/);
   assert.match(register, /assets\.files\.has\(normalized\)/);
   assert.match(runtimeSrc, /sanitizeThemeCss\(raw, THEME_CSS_MAX_BYTES/);
   // A disabled plugin stops serving its assets.
-  const clear = runtimeSrc.slice(
-    runtimeSrc.indexOf("private clearContributions"),
-    runtimeSrc.indexOf("private registerSkills"),
-  );
-  assert.match(clear, /this\.themeAssets\.delete\(pluginId\)/);
+  const clear = methodSlice(runtimeSrc, "clearContributions");
+  assert.match(clear, /(?:this|rtHost)\.themeAssets\.delete\(pluginId\)/);
 });
 
 test("a contributed window background needs its own grant", () => {
-  const register = runtimeSrc.slice(runtimeSrc.indexOf("private registerThemes"));
+  const register = methodSlice(runtimeSrc, "registerThemes");
   assert.match(register, /permissions\.has\("ui\.window\.appearance"\)/);
   assert.match(register, /resolveWindowBackground\(/);
   assert.match(register, /resolveWindowCornerRadius\(/);

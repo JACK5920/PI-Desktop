@@ -4,6 +4,7 @@ import {
   readPluginsSourceSync,
   readSharedTypesSourceSync,
 } from "./helpers/source-contracts.mjs";
+import { methodIndex, methodSlice } from "./helpers/plugin-source-slice.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -135,14 +136,14 @@ test("the approval record is what a reload is measured against", () => {
 });
 
 test("the refusal names an action that exists", () => {
-  const reload = slice(runtimeSrc, "async reloadDevPlugin(", "\n  async invokePanelBridge");
+  const reload = methodSlice(runtimeSrc, "reloadDevPlugin");
   assert.match(reload, /PERMISSION_DENIED: manifest now requests/);
   // The old text pointed at a folder picker that reviewed nothing.
   assert.doesNotMatch(reload, /load the plugin again to review/);
   assert.match(reload, /reload it from the Plugins page to review/);
   // The hard refusal itself is unchanged: hot reload still cannot widen.
   assert.ok(
-    reload.indexOf("PERMISSION_DENIED") < reload.indexOf("this.loadFromPath"),
+    reload.indexOf("PERMISSION_DENIED") < reload.search(/(?:this|rtHost)\.loadFromPath/),
     "the permission check must precede the load",
   );
 });

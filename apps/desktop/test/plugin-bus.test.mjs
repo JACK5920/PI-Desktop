@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { methodIndex, methodSlice } from "./helpers/plugin-source-slice.mjs";
 import test from "node:test";
 import { fork } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -418,8 +419,8 @@ test("the bus is brokered, capped and audited in one place", () => {
   // Routing lives in the broker: plugins never learn each other's handles.
   assert.match(publish, /subscription\.pluginId === pluginId\) continue/);
   assert.match(publish, /t: "event"/);
-  const clear = runtimeSrc.slice(runtimeSrc.indexOf("private clearContributions"));
-  assert.match(clear, /this\.busSubscriptions\.delete\(id\)/);
+  const clear = runtimeSrc.slice(methodIndex(runtimeSrc, "clearContributions"));
+  assert.match(clear, /(?:this|rtHost)\.busSubscriptions\.delete\(id\)/);
   // The child keeps handlers only; every topic decision is the broker's.
   assert.match(hostSrc, /busHandlers\.set\(id, handler\)/);
   assert.doesNotMatch(hostSrc, /isValidBusTopic|matchesBusTopic/);

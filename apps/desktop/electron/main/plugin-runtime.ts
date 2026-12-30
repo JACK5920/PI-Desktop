@@ -34,6 +34,7 @@ import { migrateLegacyPromptEnhancementSettings, PROMPT_ENHANCEMENT_PLUGIN_ID } 
 
 import { AUDIO_PLAYBACK_APIS, BUS_RATE_WINDOW_MS, COMPLETE_RATE_WINDOW_MS, DELETE_RATE_WINDOW_MS, GLOB_SKIP_DIRS, HOST_API_ALLOWLIST, MAX_BUS_PAYLOAD_BYTES, MAX_BUS_PUBLISH_PER_WINDOW, MAX_BUS_SUBSCRIPTIONS_PER_PLUGIN, MAX_COMPLETES_PER_WINDOW, MAX_COMPLETE_MESSAGE_CHARS, MAX_COMPLETE_SYSTEM_CHARS, MAX_COMPOSER_TRANSFORM_TEXT_LENGTH, MAX_DELETES_PER_WINDOW, MAX_FS_READ_RANGE_BYTES, MAX_GLOB_MATCHES, MAX_MCP_SERVERS_PER_PLUGIN, MAX_SERVICES_PER_PLUGIN, MAX_SERVICE_RESTARTS, MAX_SESSION_ID_CHARS, MAX_SKILLS_PER_PLUGIN, MAX_SKILL_BYTES, MAX_SKILL_DESCRIPTION_CHARS, MAX_VIEW_LOCATION_CHARS, MAX_WRITE_LEDGER_ENTRIES, PANEL_SKILL_CHANNELS, PLUGIN_COMMAND_TIMEOUT_MS, PLUGIN_COMPLETE_TIMEOUT_MS, PLUGIN_COMPOSER_TRANSFORM_TIMEOUT_MS, PLUGIN_DISPOSE_ALL_TIMEOUT_MS, PLUGIN_HOOK_TIMEOUT_MS, PLUGIN_LOAD_TIMEOUT_MS, PLUGIN_PANEL_TIMEOUT_MS, PLUGIN_PROVIDER_OAUTH_TIMEOUT_MS, PLUGIN_SHUTDOWN_HOOK_TIMEOUT_MS, PLUGIN_TOOL_TIMEOUT_MS, PLUGIN_UNLOAD_HOOK_TIMEOUT_MS, SERVICE_HEALTHY_MS, SERVICE_RESTART_BASE_MS, SERVICE_RESTART_MAX_DELAY_MS, SERVICE_START_TIMEOUT_MS, THEME_LOCAL_ID_PATTERN, THEME_VARIABLES_SETTINGS_KEY, WRITE_LEDGER_FILE, apiError, busSubscribeAllowed, childExitHex, childExitLabel, childExitUnsigned, composerSuggestionText, composerSuggestionTtl, netFetchAuditEntry, normalizeManagedAttachments, normalizePlanSafeActions, normalizePluginMessageWriteInput, normalizePluginSessionInput, normalizePluginUsageListTurnsInput, parseSpeechAdapterReply, pluginCallErrorCode, readDeclaredAccess, realpathOrSelf, resolveInsidePlugin, resolveThemeAssets, resolveWindowBackground, resolveWindowCornerRadius, serviceStateKey, spawnUtilityProcess, widenedFsScope } from "./plugin-runtime-support";
 import type { BusSubscription, LoadedPlugin, PluginApiError, PluginHostServices, PluginOAuthProvider, PluginPanelBridgeContext, RegisteredAgentExtension, RegisteredCommand, RegisteredPluginSkill, RegisteredPluginTheme, RegisteredPluginTool, RestartRecord } from "./plugin-runtime-support";
+import { startServicesImpl, stopServicesImpl, markServicesImpl, superviseCrashImpl, restartAfterCrashImpl, handleChildExitImpl, handleChildMessageImpl, sendToChildImpl, disposeAllImpl, disposePluginImpl, unloadImpl, reloadDevPluginImpl, watchDevPluginImpl, loadFromPathImpl } from "./plugin-runtime-lifecycle.js";
 
 export { PLUGIN_COMPLETE_TIMEOUT_MS, MAX_DELETES_PER_WINDOW, MAX_COMPLETES_PER_WINDOW, MAX_COMPLETE_SYSTEM_CHARS, MAX_COMPLETE_MESSAGE_CHARS, widenedFsScope, readDevPluginDeclaration, resolveInsidePlugin } from "./plugin-runtime-support";
 export type { RegisteredCommand, RegisteredPluginTool, RegisteredAgentExtension, RegisteredPluginSkill, RegisteredPluginTheme, PluginPanelRequest, PluginPanelBridgeContext, PluginProcessHandle, PluginProcessSpawner, PluginFsConsentRequest, PluginFsConsentAnswer, PluginDesktopConsentRequest, PluginHostServices, PluginOAuthProvider } from "./plugin-runtime-support";
@@ -58,12 +59,12 @@ export class PluginRuntime {
   private themeAssets = new Map<string, Map<string, string>>();
   private themeAssetGroups = new Map<string, Map<string, ReadonlyMap<string, string>>>();
   private mcpClients = new Map<string, McpServerClient[]>();
-  private readonly mcpCalls = new McpCallRegistry();
-  private serviceStates = new Map<string, PluginServiceStatus>();
-  private restarts = new Map<string, RestartRecord>();
+  readonly mcpCalls = new McpCallRegistry();
+  serviceStates = new Map<string, PluginServiceStatus>();
+  restarts = new Map<string, RestartRecord>();
   private busSubscriptions = new Map<string, BusSubscription>();
   private busRate = new Map<string, { windowStart: number; count: number }>();
-  private readonly toolInvocations = new PluginToolInvocations();
+  readonly toolInvocations = new PluginToolInvocations();
   private readonly rendererCalls = new RendererCallRelay();
   private completeRate = new Map<string, { windowStart: number; count: number }>();
   /**
@@ -76,22 +77,22 @@ export class PluginRuntime {
   private writeLedgers = new Map<string, Record<string, number>>();
   private nextBusSubscription = 1;
   /** Plugins being reloaded by the supervisor; their backoff must survive. */
-  private restarting = new Set<string>();
-  private loaded = new Map<string, LoadedPlugin>();
+  restarting = new Set<string>();
+  loaded = new Map<string, LoadedPlugin>();
   private toasts: Array<{ message: string; level?: string }> = [];
-  private services: PluginHostServices;
+  services: PluginHostServices;
   /**
    * Development plugins under watch, with the permission ceiling the user
    * approved when they picked the folder. Survives a failed reload so the fix
    * that follows a syntax error still gets picked up.
    */
-  private devPlugins = new Map<
+  devPlugins = new Map<
     string,
     { path: string; permissions: string[]; fs: PluginFsPolicy }
   >();
   /** Plugin ids inside `reloadDevPlugin`, whose watch must outlive the unload. */
-  private reloading = new Set<string>();
-  private watcher: DevPluginWatcher;
+  reloading = new Set<string>();
+  watcher: DevPluginWatcher;
 
   constructor(
     services?: Partial<PluginHostServices>,
@@ -770,222 +771,27 @@ export class PluginRuntime {
       }
     }
   }
-
-  /**
+/**
    * Validate the manifest, start a dedicated host process and run `onLoad`
    * inside it. Contribution points arrive over RPC while `onLoad` runs; a
    * failure anywhere rolls the whole load back (spec 05 §7).
    */
-  async loadFromPath(
-    pluginPath: string,
-    grantedPermissions?: string[],
-    options: { development?: boolean } = {},
-  ): Promise<PluginManifest> {
-    const manifestPath = join(pluginPath, "manifest.json");
-    if (!existsSync(manifestPath)) {
-      throw new Error("PLUGIN_INVALID: manifest.json missing");
-    }
-    // Generated no-op `main.js` wrappers fail under package `"type":"module"`.
-    repairImportedExtensionWrapper(pluginPath);
-    const raw = JSON.parse(readFileSync(manifestPath, "utf8"));
-    const validated = validateManifest(raw);
-    if (!validated.ok || !validated.manifest) {
-      throw new Error(`PLUGIN_INVALID: ${validated.error}`);
-    }
-    const manifest = validated.manifest;
-    await this.unload(manifest.id);
-
-    const mainPath = resolveInsidePlugin(pluginPath, manifest.main);
-    if (!mainPath) {
-      throw new Error("PLUGIN_INVALID: main entry must stay inside the plugin directory");
-    }
-    if (!existsSync(mainPath)) {
-      throw new Error("PLUGIN_LOAD_FAILED: main entry missing");
-    }
-
-    // Legacy `fs.*.workspace` names resolve to the scoped form, so an install
-    // recorded before scopes existed keeps working -- with the reduced reach
-    // `resolveFsAccess` assigns it, not the whole workspace it used to get.
-    const access = resolveFsAccess(manifest);
-    const declared = new Set(access.permissions);
-    // A grant list is the user's answer and it is final: re-adding everything
-    // the manifest declares would quietly undo `plugins.revokePermissions` on
-    // the next load. Only a load with no recorded answer falls back to the
-    // declaration.
-    const granted =
-      grantedPermissions === undefined
-        ? declared
-        : new Set(
-            resolveFsAccess({ permissions: grantedPermissions }).permissions.filter(
-              (perm) => declared.has(perm),
-            ),
-          );
-
-    if (
-      manifest.id === PROMPT_ENHANCEMENT_PLUGIN_ID &&
-      granted.has("composer.transform") &&
-      (manifest.contributes?.composerTransforms?.length ?? 0) > 0 &&
-      this.services.getLegacyPromptEnhancementSettings
-    ) {
-      try {
-        const legacy = await this.services.getLegacyPromptEnhancementSettings();
-        const migration = migrateLegacyPromptEnhancementSettings(
-          this.pluginDataDir(manifest.id),
-          legacy,
-        );
-        if (migration.migrated.length > 0) {
-          this.services.audit?.({
-            pluginId: manifest.id,
-            api: "plugin.settings.migrate",
-            ok: true,
-            keys: migration.migrated,
-            ts: Date.now(),
-          });
-        }
-      } catch (error) {
-        this.services.audit?.({
-          pluginId: manifest.id,
-          api: "plugin.settings.migrate",
-          ok: false,
-          errorCode: (error as PluginApiError)?.code ?? "MIGRATION_FAILED",
-          ts: Date.now(),
-        });
-      }
-    }
-
-    const entry =
-      this.services.hostEntry ??
-      join(getModuleDirectory(import.meta.url), "plugin-host-process.js");
-    const spawn = this.services.spawnProcess ?? spawnUtilityProcess;
-    const child = await spawn({ pluginId: manifest.id, entry, pluginPath });
-
-    const loaded: LoadedPlugin = {
-      manifest,
-      runtimeId: randomUUID(),
-      path: pluginPath,
-      development: options.development ?? this.devPlugins.has(manifest.id),
-      permissions: granted,
-      fsPolicy: access.policy,
-      legacyFs: access.legacy,
-      deletes: [],
-      dropGrants: new Map(),
-      agentSubscriptions: new Map(),
-      child,
-      pending: new Map(),
-      nextCallId: 1,
-      disposing: false,
-    };
-    this.loaded.set(manifest.id, loaded);
-
-    child.onMessage((message) => this.handleChildMessage(loaded, message));
-    child.onExit((code) => this.handleChildExit(loaded, code));
-    child.onLog?.((level, message) => {
-      if (!message) return;
-      this.services.audit?.({
-        pluginId: manifest.id,
-        api: "plugin.stdio",
-        level,
-        message,
-        ts: Date.now(),
-      });
-    });
-
-    try {
-      await this.sendToChild(
-        loaded,
-        {
-          t: "init",
-          pluginId: manifest.id,
-          pluginPath,
-          main: manifest.main,
-          manifest,
-        },
-        PLUGIN_LOAD_TIMEOUT_MS,
-      );
-    } catch (error) {
-      await this.unload(manifest.id);
-      this.services.audit?.({
-        pluginId: manifest.id,
-        api: "plugin.load.error",
-        ok: false,
-        errorCode: (error as PluginApiError).code ?? "PLUGIN_LOAD_FAILED",
-        ts: Date.now(),
-      });
-      throw error;
-    }
-
-    this.registerSkills(loaded);
-    this.registerAgentExtensions(loaded);
-    this.registerThemes(loaded);
-    await this.registerMcpServers(loaded);
-    await this.startServices(loaded);
-    // After the child's `onLoad`, so the plugin's commands already exist: a
-    // declared shortcut whose command was never registered is reported and
-    // skipped rather than held against a command that cannot run.
-    this.registerDeclaredShortcuts(loaded);
-    this.services.audit?.({
-      pluginId: manifest.id,
-      api: "plugin.load.success",
-      ok: true,
-      ts: Date.now(),
-    });
-    return manifest;
+  async loadFromPath(pluginPath: string, grantedPermissions?: string[], options: { development?: boolean } = {}): Promise<PluginManifest> {
+    return loadFromPathImpl(this, pluginPath, grantedPermissions, options);
   }
+
 
   /** Abort this session's invocations without affecting sibling sessions. */
   cancelSessionTools(sessionId: string, reason = "Session tool execution aborted"): void {
     this.toolInvocations.cancelSession(sessionId, reason);
     this.mcpCalls.cancelSession(sessionId);
   }
-
-  /** Deregister contributions, run `onUnload` in the child, then stop it. */
+/** Deregister contributions, run `onUnload` in the child, then stop it. */
   async unload(pluginId: string): Promise<void> {
-    const loaded = this.loaded.get(pluginId);
-    if (loaded) {
-      loaded.disposing = true;
-      this.toolInvocations.cancelOwner(loaded, "Plugin unloaded");
-      // An explicit stop ends supervision; a supervisor-driven reload keeps it.
-      if (!this.restarting.has(pluginId)) this.cancelRestarts(pluginId);
-      await this.stopServices(loaded);
-    }
-    if (loaded?.child) {
-      loaded.disposing = true;
-      loaded.cleanupActive = true;
-      try {
-        await this.sendToChild(
-          loaded,
-          { t: "call", method: "lifecycle.unload", payload: {} },
-          PLUGIN_UNLOAD_HOOK_TIMEOUT_MS,
-        );
-      } catch {
-        // A stuck or already-dead child must never block teardown.
-      } finally {
-        loaded.cleanupActive = false;
-      }
-      loaded.agentSubscriptions.clear();
-      this.rejectPending(loaded, apiError("PLUGIN_UNLOADED", `plugin unloaded: ${pluginId}`));
-      try {
-        loaded.child.kill();
-      } catch {
-        // Already gone.
-      }
-    }
-    this.clearContributions(pluginId);
-    this.loaded.delete(pluginId);
-    // A reload unloads before it loads; its watch has to outlive that, and so
-    // does the permission ceiling it reloads against.
-    if (!this.reloading.has(pluginId)) {
-      this.watcher.remove(pluginId);
-      this.devPlugins.delete(pluginId);
-    }
-    await this.services.closePanel(pluginId);
-    this.services.onPluginUnload?.(pluginId);
-    if (loaded) {
-      this.services.audit?.({ pluginId, api: "plugin.unload", ok: true, ts: Date.now() });
-    }
+    return unloadImpl(this, pluginId);
   }
 
-  /**
+/**
    * Watch a loaded development plugin so source edits reload it in place.
    *
    * The permission set recorded here is the ceiling for every later reload:
@@ -993,15 +799,9 @@ export class PluginRuntime {
    * the folder, and no file edit may widen them.
    */
   watchDevPlugin(pluginId: string): void {
-    const loaded = this.loaded.get(pluginId);
-    if (!loaded) return;
-    this.devPlugins.set(pluginId, {
-      path: loaded.path,
-      permissions: [...loaded.permissions],
-      fs: loaded.fsPolicy,
-    });
-    this.watcher.add(pluginId, loaded.path);
+    watchDevPluginImpl(this, pluginId);
   }
+
 
   isWatchingDevPlugin(pluginId: string): boolean {
     return this.watcher.isWatching(pluginId);
@@ -1024,8 +824,7 @@ export class PluginRuntime {
     this.watcher.disposeAll();
     this.devPlugins.clear();
   }
-
-  /**
+/**
    * Tear every plugin host down for app quit.
    *
    * Quitting kills the children either way; what this adds is that they go down
@@ -1038,57 +837,15 @@ export class PluginRuntime {
    * `onUnload` must never be the reason the app appears to hang on quit.
    */
   async disposeAll(): Promise<void> {
-    this.mcpCalls.cancelAll();
-    const loadedPlugins = [...this.loaded.values()];
-    // Mark first, in one pass: a child that dies while a sibling is still
-    // stopping must already be covered by the guard in `handleChildExit`.
-    for (const loaded of loadedPlugins) {
-      loaded.disposing = true;
-      this.toolInvocations.cancelOwner(loaded, "Application shutting down");
-      this.cancelRestarts(loaded.manifest.id);
-    }
-    this.disposeWatchers();
-    await Promise.race([
-      Promise.allSettled(loadedPlugins.map((loaded) => this.disposePlugin(loaded))),
-      new Promise((resolve) => setTimeout(resolve, PLUGIN_DISPOSE_ALL_TIMEOUT_MS).unref?.()),
-    ]);
-    // Whatever survived the budget is killed outright; the app is going away.
-    for (const loaded of loadedPlugins) {
-      loaded.cleanupActive = false;
-      loaded.agentSubscriptions.clear();
-      try {
-        loaded.child?.kill();
-      } catch {
-        // Already gone.
-      }
-    }
-    this.loaded.clear();
-    this.serviceStates.clear();
+    return disposeAllImpl(this);
   }
 
-  /** Stop one plugin's services and run its unload hook, for `disposeAll`. */
-  private async disposePlugin(loaded: LoadedPlugin): Promise<void> {
-    const pluginId = loaded.manifest.id;
-    await this.stopServices(loaded);
-    if (!loaded.child) return;
-    loaded.cleanupActive = true;
-    try {
-      await this.sendToChild(
-        loaded,
-        { t: "call", method: "lifecycle.unload", payload: {} },
-        PLUGIN_SHUTDOWN_HOOK_TIMEOUT_MS,
-      );
-    } catch {
-      // A stuck or already-dead child must never block quit.
-    } finally {
-      loaded.cleanupActive = false;
-    }
-    loaded.agentSubscriptions.clear();
-    this.rejectPending(loaded, apiError("PLUGIN_UNLOADED", `plugin unloaded: ${pluginId}`));
-    this.clearContributions(pluginId);
+/** Stop one plugin's services and run its unload hook, for `disposeAll`. */
+  async disposePlugin(loaded: LoadedPlugin): Promise<void> {
+    return disposePluginImpl(this, loaded);
   }
 
-  /**
+/**
    * Re-run a watched development plugin from disk.
    *
    * A manifest that now declares permissions outside the recorded ceiling stops
@@ -1097,50 +854,9 @@ export class PluginRuntime {
    * picked up like any other.
    */
   async reloadDevPlugin(pluginId: string): Promise<void> {
-    const dev = this.devPlugins.get(pluginId);
-    if (!dev) return;
-    const name = this.loaded.get(pluginId)?.manifest.name ?? pluginId;
-    this.reloading.add(pluginId);
-    try {
-      const declaredAccess = readDeclaredAccess(dev.path);
-      const declared = declaredAccess.permissions;
-      const ceiling = new Set(dev.permissions);
-      const added = declared.filter((permission) => !ceiling.has(permission));
-      const widened = widenedFsScope(dev.fs, declaredAccess.fs);
-      if (added.length || widened.length) {
-        throw new Error(
-          `PERMISSION_DENIED: manifest now requests ${[...added, ...widened].join(", ")}; reload it from the Plugins page to review`,
-        );
-      }
-      // Grants follow the manifest downwards, never upwards: a permission the
-      // author removed stops being available on the next reload.
-      const manifest = await this.loadFromPath(dev.path, declared, { development: true });
-      this.devPlugins.set(pluginId, {
-        path: dev.path,
-        permissions: dev.permissions,
-        fs: dev.fs,
-      });
-      this.services.audit?.({
-        pluginId,
-        api: "plugin.reload.success",
-        ok: true,
-        ts: Date.now(),
-      });
-      await this.services.onPluginReloaded?.({ pluginId, name: manifest.name, ok: true });
-    } catch (error) {
-      const message = (error as Error).message;
-      this.services.audit?.({
-        pluginId,
-        api: "plugin.reload.error",
-        ok: false,
-        message,
-        ts: Date.now(),
-      });
-      await this.services.onPluginReloaded?.({ pluginId, name, ok: false, message });
-    } finally {
-      this.reloading.delete(pluginId);
-    }
+    return reloadDevPluginImpl(this, pluginId);
   }
+
 
   async invokePanelBridge(
     pluginId: string,
@@ -1338,113 +1054,21 @@ export class PluginRuntime {
         );
     }
   }
-
-  // --- plugin host process plumbing -------------------------------------
-
-  private sendToChild(
-    loaded: LoadedPlugin,
-    message: Record<string, unknown>,
-    timeoutMs: number,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
-    const child = loaded.child;
-    if (!child) {
-      return Promise.reject(apiError("NOT_FOUND", `plugin host process gone: ${loaded.manifest.id}`));
-    }
-    if (signal?.aborted) return Promise.reject(signal.reason);
-    const id = `h${loaded.nextCallId++}`;
-    return new Promise((resolvePromise, rejectPromise) => {
-      const cancelChild = (error: Error) => {
-        const cancellation = typeof message.invocationId === "string"
-          ? { invocationId: message.invocationId }
-          : { callId: id };
-        try {
-          child.postMessage({ t: "cancel", ...cancellation, reason: error.message });
-        } catch {
-          // The process may already be gone; the host still revokes the call.
-        }
-      };
-      const abort = () => {
-        const error = signal?.reason instanceof Error
-          ? signal.reason
-          : apiError("PLUGIN_TOOL_ABORTED", "Plugin tool execution aborted");
-        loaded.pending.get(id)?.reject(error);
-        cancelChild(error);
-      };
-      const cleanup = () => {
-        clearTimeout(timer);
-        loaded.pending.delete(id);
-        signal?.removeEventListener("abort", abort);
-      };
-      const timer = setTimeout(() => {
-        const error = apiError("TIMEOUT", `plugin ${loaded.manifest.id} did not answer ${String(message.t)}`);
-        loaded.pending.get(id)?.reject(error);
-        cancelChild(error);
-      }, timeoutMs);
-      loaded.pending.set(id, {
-        resolve: (value) => { cleanup(); resolvePromise(value); },
-        reject: (error) => { cleanup(); rejectPromise(error); },
-        timer,
-      });
-      signal?.addEventListener("abort", abort, { once: true });
-      try {
-        child.postMessage({ ...message, id });
-      } catch (error) {
-        loaded.pending.get(id)?.reject(error instanceof Error ? error : new Error(String(error)));
-      }
-    });
+// --- plugin host process plumbing -------------------------------------
+  sendToChild(loaded: LoadedPlugin, message: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
+    return sendToChildImpl(this, loaded, message, timeoutMs, signal);
   }
 
-  private handleChildMessage(loaded: LoadedPlugin, message: any): void {
-    if (!message || typeof message !== "object") return;
-    if (message.t === "res") {
-      const entry = loaded.pending.get(message.id);
-      if (!entry) return;
-      loaded.pending.delete(message.id);
-      clearTimeout(entry.timer);
-      if (message.ok) entry.resolve(message.value);
-      else entry.reject(apiError(message.error?.code ?? "UNKNOWN", message.error?.message ?? "plugin call failed"));
-      return;
-    }
-    if (message.t === "log") {
-      this.services.audit?.({
-        pluginId: loaded.manifest.id,
-        api: "plugin.log",
-        level: message.level,
-        message: String(message.message ?? ""),
-        ts: Date.now(),
-      });
-      return;
-    }
-    if (message.t === "call") {
-      void this.toolInvocations.run(loaded, message.invocationId, async () => {
-        if (this.loaded.get(loaded.manifest.id) !== loaded) {
-          throw apiError("PLUGIN_UNLOADED", "Plugin host process is no longer active");
-        }
-        return this.dispatchHostCall(loaded, String(message.api ?? ""), message.args ?? []);
-      })
-        .then((value) =>
-          loaded.child?.postMessage({ t: "res", id: message.id, ok: true, value: value ?? null }),
-        )
-        .catch((error: PluginApiError) =>
-          loaded.child?.postMessage({
-            t: "res",
-            id: message.id,
-            ok: false,
-            error: {
-              code: pluginCallErrorCode(error),
-              message: error?.message ?? String(error),
-            },
-          }),
-        );
-    }
+  handleChildMessage(loaded: LoadedPlugin, message: any): void {
+    handleChildMessageImpl(this, loaded, message);
   }
+
 
   /**
    * The broker: every plugin API call crosses here, so the permission gateway
    * and the allowlist run in the host, never in plugin-controlled code.
    */
-  private async dispatchHostCall(
+  async dispatchHostCall(
     loaded: LoadedPlugin,
     api: string,
     args: unknown[],
@@ -2139,131 +1763,25 @@ export class PluginRuntime {
       }
     }
   }
-
-  private handleChildExit(loaded: LoadedPlugin, code: number): void {
-    loaded.agentSubscriptions.clear();
-    this.toolInvocations.cancelOwner(loaded, "Plugin host process exited");
-    if (loaded.disposing) return;
-    if (this.loaded.get(loaded.manifest.id) !== loaded) return;
-    const pluginId = loaded.manifest.id;
-    // The exit code is the diagnosis for a crash report: a Windows hard fault
-    // (0xC0000005 and friends) and a plugin's own process.exit(1) are different
-    // bugs. Do not copy plugin stdout/stderr into user-visible errors or crash
-    // audit records because plugin output may contain workspace data or secrets.
-    const detail = childExitLabel(code);
-    const exitCode = childExitUnsigned(code);
-    const exitCodeHex = childExitHex(code);
-    this.rejectPending(
-      loaded,
-      apiError(
-        "PLUGIN_CRASHED",
-        `plugin host process exited: ${pluginId} (${detail})`,
-      ),
-    );
-    this.clearContributions(pluginId);
-    this.loaded.delete(pluginId);
-    void this.services.closePanel(pluginId);
-    this.services.audit?.({
-      pluginId,
-      api: "plugin.crash",
-      ok: false,
-      errorCode: "PLUGIN_CRASHED",
-      exitCode,
-      ...(exitCodeHex ? { exitCodeHex } : {}),
-      ts: Date.now(),
-    });
-    this.services.showToast(`Plugin stopped unexpectedly: ${loaded.manifest.name}`, "error");
-    this.services.onPluginCrash?.({
-      pluginId,
-      name: loaded.manifest.name,
-      exitCode,
-      ...(exitCodeHex ? { exitCodeHex } : {}),
-    });
-    this.superviseCrash(loaded, code);
+  handleChildExit(loaded: LoadedPlugin, code: number): void {
+    handleChildExitImpl(this, loaded, code);
   }
 
-  /**
+/**
    * A crashed host process takes its resident services down with it. Restart it
    * with exponential backoff, and after `MAX_SERVICE_RESTARTS` leave the plugin
    * down rather than spin forever — the failed state is what the user sees.
    */
-  private superviseCrash(loaded: LoadedPlugin, code: number): void {
-    const pluginId = loaded.manifest.id;
-    const declared = this.declaredServices(loaded);
-    if (!declared.length) return;
-    const record = this.restarts.get(pluginId) ?? { attempts: 0 };
-    if (record.healthy) clearTimeout(record.healthy);
-    record.healthy = undefined;
-    this.markServices(loaded, "failed", record.attempts, `plugin host process exited (${childExitLabel(code)})`);
-
-    const restartable =
-      loaded.permissions.has("background.service") &&
-      declared.some((service) => service.autoRestart !== false);
-    if (!restartable) return;
-
-    record.attempts += 1;
-    this.restarts.set(pluginId, record);
-    if (record.attempts > MAX_SERVICE_RESTARTS) {
-      this.markServices(loaded, "failed", record.attempts - 1, "restart limit reached");
-      this.services.audit?.({
-        pluginId,
-        api: "plugin.service.restart",
-        ok: false,
-        errorCode: "LIMIT_EXCEEDED",
-        attempts: record.attempts - 1,
-        ts: Date.now(),
-      });
-      return;
-    }
-    const delayMs = Math.min(
-      SERVICE_RESTART_BASE_MS * 2 ** (record.attempts - 1),
-      SERVICE_RESTART_MAX_DELAY_MS,
-    );
-    this.services.audit?.({
-      pluginId,
-      api: "plugin.service.restart.scheduled",
-      ok: true,
-      attempt: record.attempts,
-      delayMs,
-      ts: Date.now(),
-    });
-    record.timer = setTimeout(() => {
-      record.timer = undefined;
-      void this.restartAfterCrash(loaded, record.attempts);
-    }, delayMs);
+  superviseCrash(loaded: LoadedPlugin, code: number): void {
+    superviseCrashImpl(this, loaded, code);
   }
 
-  private async restartAfterCrash(loaded: LoadedPlugin, attempt: number): Promise<void> {
-    const pluginId = loaded.manifest.id;
-    // The user may have re-enabled or removed the plugin while we waited.
-    if (this.loaded.has(pluginId) || !existsSync(loaded.path)) return;
-    this.restarting.add(pluginId);
-    try {
-      await this.loadFromPath(loaded.path, [...loaded.permissions]);
-      this.services.audit?.({
-        pluginId,
-        api: "plugin.service.restart",
-        ok: true,
-        attempt,
-        ts: Date.now(),
-      });
-    } catch (error) {
-      this.markServices(loaded, "failed", attempt, (error as Error).message);
-      this.services.audit?.({
-        pluginId,
-        api: "plugin.service.restart",
-        ok: false,
-        attempt,
-        errorCode: (error as PluginApiError).code ?? "PLUGIN_LOAD_FAILED",
-        message: (error as Error).message,
-        ts: Date.now(),
-      });
-    } finally {
-      this.restarting.delete(pluginId);
-    }
+  async restartAfterCrash(loaded: LoadedPlugin, attempt: number): Promise<void> {
+    return restartAfterCrashImpl(this, loaded, attempt);
   }
 
-  private rejectPending(loaded: LoadedPlugin, error: Error): void {
+
+  rejectPending(loaded: LoadedPlugin, error: Error): void {
     for (const entry of loaded.pending.values()) {
       clearTimeout(entry.timer);
       entry.reject(error);
@@ -2278,7 +1796,7 @@ export class PluginRuntime {
    * weight in the registry, and refusing it keeps `listGlobalShortcuts` from
    * reporting a binding that does nothing. A refusal never fails the load.
    */
-  private registerDeclaredShortcuts(loaded: LoadedPlugin): void {
+  registerDeclaredShortcuts(loaded: LoadedPlugin): void {
     const registry = this.services.pluginShortcuts;
     const declared = loaded.manifest.contributes?.globalShortcuts ?? [];
     if (!registry || declared.length === 0) return;
@@ -2426,7 +1944,7 @@ export class PluginRuntime {
     }
   }
 
-  private clearContributions(pluginId: string): void {
+  clearContributions(pluginId: string): void {
     for (const [id, cmd] of this.commands) {
       if (cmd.pluginId === pluginId) this.commands.delete(id);
     }
@@ -2492,7 +2010,7 @@ export class PluginRuntime {
    * ownership. Without `agent.extension` the plugin loads but contributes no
    * module, mirroring how skills behave without `agent.prompt.inject`.
    */
-  private registerAgentExtensions(loaded: LoadedPlugin): void {
+  registerAgentExtensions(loaded: LoadedPlugin): void {
     const declared = loaded.manifest.contributes?.agentExtensions ?? [];
     if (!declared.length) return;
     const pluginId = loaded.manifest.id;
@@ -2538,7 +2056,7 @@ export class PluginRuntime {
     if (changed) this.services.agentExtensionsChanged?.();
   }
 
-  private registerSkills(loaded: LoadedPlugin): void {
+  registerSkills(loaded: LoadedPlugin): void {
     const declared = loaded.manifest.contributes?.skills ?? [];
     if (!declared.length) return;
     const pluginId = loaded.manifest.id;
@@ -2641,7 +2159,7 @@ export class PluginRuntime {
    * read and sanitized here so a bad sheet never reaches the renderer: the
    * shell injects the stored text with no further filtering.
    */
-  private registerThemes(loaded: LoadedPlugin): void {
+  registerThemes(loaded: LoadedPlugin): void {
     const declared = loaded.manifest.contributes?.themes ?? [];
     if (!declared.length) return;
     const pluginId = loaded.manifest.id;
@@ -2827,7 +2345,7 @@ export class PluginRuntime {
    * A server that fails to answer is audited and contributes no tools; the
    * plugin still loads, and the next tool call retries the handshake.
    */
-  private async registerMcpServers(loaded: LoadedPlugin): Promise<void> {
+  async registerMcpServers(loaded: LoadedPlugin): Promise<void> {
     const declared = loaded.manifest.contributes?.mcpServers ?? [];
     if (!declared.length) return;
     const pluginId = loaded.manifest.id;
@@ -2947,152 +2465,38 @@ export class PluginRuntime {
   }
 
   /** Declared resident services, capped so one plugin cannot hold many workers. */
-  private declaredServices(loaded: LoadedPlugin): PluginServiceContrib[] {
+  declaredServices(loaded: LoadedPlugin): PluginServiceContrib[] {
     const declared = loaded.manifest.contributes?.services ?? [];
     return declared.slice(0, MAX_SERVICES_PER_PLUGIN);
   }
-
-  /**
+/**
    * Start the plugin's resident services once `onLoad` returned, so the plugin
    * has had its chance to call `pi.services.register` (spec 07 §5).
    *
    * A service that refuses to start is marked failed and left alone: the plugin
    * itself stays loaded, because its commands and tools may still work.
    */
-  private async startServices(loaded: LoadedPlugin): Promise<void> {
-    const all = loaded.manifest.contributes?.services ?? [];
-    if (!all.length) return;
-    const pluginId = loaded.manifest.id;
-    if (!loaded.permissions.has("background.service")) {
-      this.services.audit?.({
-        pluginId,
-        api: "plugin.services.skipped",
-        ok: false,
-        errorCode: "PERMISSION_DENIED",
-        count: all.length,
-        ts: Date.now(),
-      });
-      return;
-    }
-    if (all.length > MAX_SERVICES_PER_PLUGIN) {
-      this.services.audit?.({
-        pluginId,
-        api: "plugin.services.skipped",
-        ok: false,
-        errorCode: "LIMIT_EXCEEDED",
-        count: all.length - MAX_SERVICES_PER_PLUGIN,
-        ts: Date.now(),
-      });
-    }
-    const restarts = this.restarts.get(pluginId)?.attempts ?? 0;
-    for (const service of this.declaredServices(loaded)) {
-      const label = service.label || service.id;
-      this.setServiceState({
-        pluginId,
-        serviceId: service.id,
-        label,
-        state: "starting",
-        restarts,
-      });
-      try {
-        await this.sendToChild(
-          loaded,
-          { t: "call", method: "service.start", payload: { id: service.id } },
-          SERVICE_START_TIMEOUT_MS,
-        );
-        this.setServiceState({
-          pluginId,
-          serviceId: service.id,
-          label,
-          state: "running",
-          restarts,
-        });
-        this.services.audit?.({
-          pluginId,
-          api: "plugin.service.start",
-          ok: true,
-          serviceId: service.id,
-          ts: Date.now(),
-        });
-      } catch (error) {
-        this.setServiceState({
-          pluginId,
-          serviceId: service.id,
-          label,
-          state: "failed",
-          restarts,
-          message: (error as Error).message,
-        });
-        this.services.audit?.({
-          pluginId,
-          api: "plugin.service.start",
-          ok: false,
-          serviceId: service.id,
-          errorCode: (error as PluginApiError).code ?? "SERVICE_START_FAILED",
-          message: (error as Error).message,
-          ts: Date.now(),
-        });
-      }
-    }
-    // Surviving the grace window means the backoff can start from zero again.
-    if (restarts > 0) this.scheduleHealthyReset(pluginId);
+  async startServices(loaded: LoadedPlugin): Promise<void> {
+    return startServicesImpl(this, loaded);
   }
 
-  /** Ask the child to stop its services, then forget them: the plugin is going. */
-  private async stopServices(loaded: LoadedPlugin): Promise<void> {
-    const pluginId = loaded.manifest.id;
-    for (const service of this.declaredServices(loaded)) {
-      const key = serviceStateKey(pluginId, service.id);
-      const current = this.serviceStates.get(key);
-      if (!current) continue;
-      if (current.state === "running" || current.state === "starting") {
-        try {
-          await this.sendToChild(
-            loaded,
-            { t: "call", method: "service.stop", payload: { id: service.id } },
-            PLUGIN_HOOK_TIMEOUT_MS,
-          );
-        } catch {
-          // The child is killed right after this; a stuck stop must not block.
-        }
-      }
-      this.serviceStates.delete(key);
-      this.services.onServiceChange?.({ ...current, state: "stopped", updatedAt: Date.now() });
-      this.services.audit?.({
-        pluginId,
-        api: "plugin.service.stop",
-        ok: true,
-        serviceId: service.id,
-        ts: Date.now(),
-      });
-    }
+/** Ask the child to stop its services, then forget them: the plugin is going. */
+  async stopServices(loaded: LoadedPlugin): Promise<void> {
+    return stopServicesImpl(this, loaded);
   }
 
-  private markServices(
-    loaded: LoadedPlugin,
-    state: PluginServiceStatus["state"],
-    restarts: number,
-    message?: string,
-  ): void {
-    for (const service of this.declaredServices(loaded)) {
-      this.setServiceState({
-        pluginId: loaded.manifest.id,
-        serviceId: service.id,
-        label: service.label || service.id,
-        state,
-        restarts,
-        ...(message ? { message } : {}),
-      });
-    }
+  markServices(loaded: LoadedPlugin, state: PluginServiceStatus["state"], restarts: number, message?: string): void {
+    markServicesImpl(this, loaded, state, restarts, message);
   }
 
-  private setServiceState(status: Omit<PluginServiceStatus, "updatedAt">): void {
+
+  setServiceState(status: Omit<PluginServiceStatus, "updatedAt">): void {
     const next: PluginServiceStatus = { ...status, updatedAt: Date.now() };
     this.serviceStates.set(serviceStateKey(status.pluginId, status.serviceId), next);
     this.services.onServiceChange?.(next);
   }
 
-  private scheduleHealthyReset(pluginId: string): void {
+  scheduleHealthyReset(pluginId: string): void {
     const record = this.restarts.get(pluginId);
     if (!record) return;
     if (record.healthy) clearTimeout(record.healthy);
@@ -3103,7 +2507,7 @@ export class PluginRuntime {
     record.healthy.unref?.();
   }
 
-  private cancelRestarts(pluginId: string): void {
+  cancelRestarts(pluginId: string): void {
     const record = this.restarts.get(pluginId);
     if (!record) return;
     if (record.timer) clearTimeout(record.timer);
@@ -3668,7 +3072,7 @@ export class PluginRuntime {
    * and a development host never writes plugin data into the packaged
    * profile's tree (D236).
    */
-  private pluginDataDir(pluginId: string): string {
+  pluginDataDir(pluginId: string): string {
     const root = desktopDataDir();
     return join(root, "plugins", "data", pluginId.replace(/[^a-zA-Z0-9._-]/g, "_"));
   }

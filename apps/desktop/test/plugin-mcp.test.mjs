@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { methodIndex, methodSlice } from "./helpers/plugin-source-slice.mjs";
 import test from "node:test";
 import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -963,10 +964,7 @@ test("a command may not escape the plugin directory", () => {
 });
 
 test("the runtime gates mcp servers on their transport permission", () => {
-  const register = runtimeSrc.slice(
-    runtimeSrc.indexOf("private async registerMcpServers"),
-    runtimeSrc.indexOf("private skipMcpServer"),
-  );
+  const register = methodSlice(runtimeSrc, "registerMcpServers");
   assert.match(register, /validateMcpServer\(raw\)/);
   assert.match(register, /"mcp\.server\.local"/);
   assert.match(register, /"mcp\.server\.remote"/);
@@ -981,29 +979,23 @@ test("the runtime gates mcp servers on their transport permission", () => {
 });
 
 test("discovered mcp tools ride the existing plugin tool path", () => {
-  const register = runtimeSrc.slice(
-    runtimeSrc.indexOf("private async registerMcpServers"),
-    runtimeSrc.indexOf("private skipMcpServer"),
-  );
+  const register = methodSlice(runtimeSrc, "registerMcpServers");
   assert.match(register, /pluginMcpToolKey\(server\.id, tool\.name\)/);
   assert.match(register, /pluginToolName\(pluginId, name\)/);
-  assert.match(register, /this\.tools\.set\(fullName/);
+  assert.match(register, /(?:this|rtHost)\.tools\.set\(fullName/);
   // Remote code the desktop cannot inspect never auto-approves.
   assert.match(register, /risk: "medium"/);
-  assert.match(register, /this\.mcpCalls\.run\(/);
+  assert.match(register, /(?:this|rtHost)\.mcpCalls\.run\(/);
   assert.match(register, /client\.callTool\(tool\.name, toolArgs, signal\)/);
   // A server that fails to answer must not fail the plugin load.
   assert.match(register, /await client\.connect\(\);\s*\n\s*\} catch \{/);
 });
 
 test("mcp clients are closed when the plugin goes away", () => {
-  const clear = runtimeSrc.slice(
-    runtimeSrc.indexOf("private clearContributions"),
-    runtimeSrc.indexOf("private registerSkills"),
-  );
-  assert.match(clear, /this\.mcpClients\.get\(pluginId\)/);
+  const clear = methodSlice(runtimeSrc, "clearContributions");
+  assert.match(clear, /(?:this|rtHost)\.mcpClients\.get\(pluginId\)/);
   assert.match(clear, /client\.close\(\)/);
-  assert.match(clear, /this\.mcpClients\.delete\(pluginId\)/);
+  assert.match(clear, /(?:this|rtHost)\.mcpClients\.delete\(pluginId\)/);
 });
 
 /**

@@ -1,4 +1,5 @@
 import { readMainSourceSync } from "./helpers/source-contracts.mjs";
+import { methodIndex, methodSlice } from "./helpers/plugin-source-slice.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -118,7 +119,7 @@ test("browser.reveal is admitted by the plugin host API allowlist", () => {
 });
 
 test("in-flight tool.execute session survives the child host-api round trip", () => {
-  assert.match(runtimeSource, /private readonly toolInvocations = new PluginToolInvocations/);
+  assert.match(runtimeSource, /(?:private )?readonly toolInvocations = new PluginToolInvocations/);
   assert.match(runtimeSource, /reveal: async \(\) => \{[\s\S]*browserSessionId\(pluginId\)/);
   assert.match(runtimeSource, /toolInvocations\.begin\(target/);
   assert.match(runtimeSource, /invocationId: invocation\.id/);

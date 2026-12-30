@@ -2,6 +2,7 @@ import {
   readMainModuleSync,
   readMainSourceSync,
 } from "./helpers/source-contracts.mjs";
+import { methodIndex, methodSlice } from "./helpers/plugin-source-slice.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -58,17 +59,17 @@ test("watching degrades instead of failing where recursion is unavailable", () =
 });
 
 test("hot reload can never widen the permissions the user approved", () => {
-  const reload = slice(runtimeSrc, "async reloadDevPlugin(", "\n  async invokePanelBridge");
+  const reload = methodSlice(runtimeSrc, "reloadDevPlugin");
   assert.match(reload, /readDeclaredAccess\(dev\.path\)/);
   assert.match(reload, /new Set\(dev\.permissions\)/);
   assert.match(reload, /PERMISSION_DENIED: manifest now requests/);
   // The refusal comes before anything is loaded.
   assert.ok(
-    reload.indexOf("PERMISSION_DENIED") < reload.indexOf("this.loadFromPath"),
+    reload.indexOf("PERMISSION_DENIED") < reload.search(/(?:this|rtHost)\.loadFromPath/),
     "the permission check must precede the load",
   );
   // Grants track the manifest downwards, so a removed permission goes away.
-  assert.match(reload, /this\.loadFromPath\(dev\.path, declared, \{ development: true \}\)/);
+  assert.match(reload, /(?:this|rtHost)\.loadFromPath\(dev\.path, declared, \{ development: true \}\)/);
   // The ceiling stays what the user approved, not what the last reload used.
   assert.match(reload, /permissions: dev\.permissions/);
   // The ceiling covers file scope too, not just permission names: a reload that
@@ -80,16 +81,16 @@ test("hot reload can never widen the permissions the user approved", () => {
 });
 
 test("a broken plugin stays watched so the next save can fix it", () => {
-  const unload = slice(runtimeSrc, "async unload(pluginId: string)", "\n  /**");
-  assert.match(unload, /if \(!this\.reloading\.has\(pluginId\)\)/);
-  assert.match(unload, /this\.watcher\.remove\(pluginId\)/);
-  assert.match(unload, /this\.devPlugins\.delete\(pluginId\)/);
+  const unload = methodSlice(runtimeSrc, "unload");
+  assert.match(unload, /if \(!(?:this|rtHost)\.reloading\.has\(pluginId\)\)/);
+  assert.match(unload, /(?:this|rtHost)\.watcher\.remove\(pluginId\)/);
+  assert.match(unload, /(?:this|rtHost)\.devPlugins\.delete\(pluginId\)/);
   // reloadDevPlugin works from its own record, not from the loaded map, which a
   // failed reload has already emptied.
-  const reload = slice(runtimeSrc, "async reloadDevPlugin(", "\n  async invokePanelBridge");
-  assert.match(reload, /const dev = this\.devPlugins\.get\(pluginId\)/);
-  assert.match(reload, /this\.reloading\.add\(pluginId\)/);
-  assert.match(reload, /finally \{\s*this\.reloading\.delete\(pluginId\)/);
+  const reload = methodSlice(runtimeSrc, "reloadDevPlugin");
+  assert.match(reload, /const dev = (?:this|rtHost)\.devPlugins\.get\(pluginId\)/);
+  assert.match(reload, /(?:this|rtHost)\.reloading\.add\(pluginId\)/);
+  assert.match(reload, /finally \{\s*(?:this|rtHost)\.reloading\.delete\(pluginId\)/);
   // Both outcomes are reported; neither throws at the watcher.
   assert.match(reload, /plugin\.reload\.success/);
   assert.match(reload, /plugin\.reload\.error/);
@@ -130,8 +131,8 @@ test("watchers are released on teardown and reloads reach the renderer", () => {
   // Quit tears the whole plugin subsystem down; watch disposal rides along
   // inside it rather than being called on its own.
   assert.match(shutdownSrc, /plugins\.disposeAll\(\)/);
-  const disposeAll = slice(runtimeSrc, "async disposeAll(", "\n  }");
-  assert.match(disposeAll, /this\.disposeWatchers\(\)/);
+  const disposeAll = methodSlice(runtimeSrc, "disposeAll");
+  assert.match(disposeAll, /(?:this|rtHost)\.disposeWatchers\(\)/);
   const reported = pluginServicesSrc.slice(
     pluginServicesSrc.indexOf("onPluginReloaded:"),
   );
