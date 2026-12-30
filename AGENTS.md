@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-12-30.27
+Policy-Sync: 2026-12-31.28
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -359,71 +359,78 @@ New work must not continuously increase architectural entropy.
 Known hotspots — treat as **SHRINK OR STAY STABLE**:
 
 ```text
+apps/desktop/electron/main/bootstrap/window.ts
 apps/desktop/electron/main/index.ts
-apps/desktop/src/stores/app-store.ts
+apps/desktop/electron/main/omp/rpc-runtime.ts
+apps/desktop/electron/main/plugin-host-files.ts
+apps/desktop/electron/main/plugin-host-interface.ts
+apps/desktop/electron/main/plugin-host-system.ts
+apps/desktop/electron/main/plugin-runtime-dispatch.ts
+apps/desktop/electron/main/plugin-runtime-internal.ts
+apps/desktop/electron/main/plugin-runtime-lifecycle.ts
+apps/desktop/electron/main/plugin-runtime-support.ts
+apps/desktop/electron/main/plugin-runtime.ts
 apps/desktop/src/components/Composer.tsx
 apps/desktop/src/components/Sidebar.tsx
 apps/desktop/src/components/sidebar-helpers.ts
+apps/desktop/src/components/use-sidebar-resize.ts
 apps/desktop/src/lib/api.ts
-apps/desktop/src/lib/api/shared.ts
 apps/desktop/src/lib/api/app-session.ts
-apps/desktop/src/lib/api/settings-engine.ts
-apps/desktop/src/lib/api/providers-projects.ts
-apps/desktop/src/lib/api/plugins-market.ts
 apps/desktop/src/lib/api/browser-window-events.ts
-apps/desktop/electron/main/plugin-runtime.ts
-apps/desktop/electron/main/plugin-runtime-support.ts
-apps/desktop/electron/main/plugin-runtime-lifecycle.ts
-apps/desktop/electron/main/bootstrap/window.ts
-apps/desktop/electron/main/omp/rpc-runtime.ts
-packages/agent-runtime/src/runtime.ts
-packages/agent-runtime/src/runtime-support.ts
-packages/agent-runtime/src/runtime-extensions.ts
-packages/agent-runtime/src/runtime-compaction.ts
-packages/agent-runtime/src/runtime-compaction-checkpoint.ts
-packages/agent-runtime/src/runtime-subagent-tools.ts
-packages/agent-runtime/src/runtime-tool-definitions.ts
-packages/agent-runtime/src/runtime-delegations.ts
-packages/agent-runtime/src/runtime-delegation-resume.ts
-packages/agent-runtime/src/runtime-events.ts
-packages/agent-runtime/src/runtime-recovery.ts
-packages/agent-runtime/src/runtime-tool-catalog.ts
-packages/agent-runtime/src/runtime-tool-parameters.ts
-packages/agent-runtime/src/runtime.projection-transcript.test.ts
-packages/agent-runtime/src/runtime.configuration.test.ts
-packages/agent-runtime/src/runtime.plan-thinking.test.ts
-packages/agent-runtime/src/runtime.history-events.test.ts
-packages/agent-runtime/src/runtime.compaction.test.ts
-packages/agent-runtime/src/runtime.subagents.test.ts
-packages/agent-runtime/src/runtime.compaction-tail.test.ts
-packages/agent-runtime/src/runtime.ui-transport.test.ts
-packages/agent-runtime/src/native-pi-session.ts
-crates/host-core/src/rpc/mod.rs
+apps/desktop/src/lib/api/plugins-market.ts
+apps/desktop/src/lib/api/providers-projects.ts
+apps/desktop/src/lib/api/settings-engine.ts
+apps/desktop/src/lib/api/shared.ts
+apps/desktop/src/stores/app-store.ts
 crates/host-core/src/rpc/dispatch.rs
 crates/host-core/src/rpc/handshake_rpc.rs
-crates/host-core/src/rpc/tools_execute_rpc.rs
+crates/host-core/src/rpc/mod.rs
+crates/host-core/src/rpc/operations_rpc.rs
 crates/host-core/src/rpc/plans_rpc.rs
 crates/host-core/src/rpc/plugin_session_rpc.rs
-crates/host-core/src/rpc/session_rpc.rs
-crates/host-core/src/rpc/session_read_params.rs
 crates/host-core/src/rpc/plugins_rpc.rs
+crates/host-core/src/rpc/session_read_params.rs
+crates/host-core/src/rpc/session_read_timing.rs
+crates/host-core/src/rpc/session_rpc.rs
 crates/host-core/src/rpc/settings_projects_rpc.rs
-crates/host-core/src/rpc/operations_rpc.rs
 crates/host-core/src/rpc/tests.rs
+crates/host-core/src/rpc/tools_execute_rpc.rs
 crates/host-core/src/sessions.rs
 crates/host-core/src/sessions/tests.rs
 crates/host-core/src/tools/mod.rs
 crates/host-core/src/tools/tests.rs
 crates/host-core/src/transcripts.rs
+packages/agent-runtime/src/native-pi-session.ts
+packages/agent-runtime/src/runtime-compaction-checkpoint.ts
+packages/agent-runtime/src/runtime-compaction.ts
+packages/agent-runtime/src/runtime-delegation-resume.ts
+packages/agent-runtime/src/runtime-delegations.ts
+packages/agent-runtime/src/runtime-events.ts
+packages/agent-runtime/src/runtime-extensions.ts
+packages/agent-runtime/src/runtime-internal.ts
+packages/agent-runtime/src/runtime-recovery.ts
+packages/agent-runtime/src/runtime-subagent-tools.ts
+packages/agent-runtime/src/runtime-support.ts
+packages/agent-runtime/src/runtime-tool-catalog.ts
+packages/agent-runtime/src/runtime-tool-definitions.ts
+packages/agent-runtime/src/runtime-tool-parameters.ts
+packages/agent-runtime/src/runtime.compaction-tail.test.ts
+packages/agent-runtime/src/runtime.compaction.test.ts
+packages/agent-runtime/src/runtime.configuration.test.ts
+packages/agent-runtime/src/runtime.history-events.test.ts
+packages/agent-runtime/src/runtime.plan-thinking.test.ts
+packages/agent-runtime/src/runtime.projection-transcript.test.ts
+packages/agent-runtime/src/runtime.subagents.test.ts
+packages/agent-runtime/src/runtime.ts
+packages/agent-runtime/src/runtime.ui-transport.test.ts
 ```
 
 `scripts/check-architecture.mjs` enforces a frozen ceiling on every listed
 hotspot except the two entry files above, which have their own hard limits:
 a hotspot may shrink, never grow, and splitting or renaming one requires
-updating the ceiling list in the same change. The list was last refreshed on
-2026-12-30 after the review-verification pass (the old list still named
-`ChatTranscript.tsx`, which is now a one-line forwarder, and modules that
-were already split).
+updating the ceiling list in the same change. The explicit Git base must exist.
+New or changed exemptions require a documented reason and a frozen ceiling.
+The main process must not import renderer modules.
 
 Do not use a historical God Module as the default place for new
 functionality, and do not solve one God Module by creating another.

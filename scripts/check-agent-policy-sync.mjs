@@ -192,6 +192,17 @@ function requireContains(label, haystack, needle, message) {
 }
 
 if (agentsRaw && claudeRaw) {
+  const architecture = read("scripts/check-architecture.mjs") ?? "";
+  const frozen = architecture.match(/const hotspotCeilings = \{([\s\S]*?)\n\};/)?.[1] ?? "";
+  const paths = [...frozen.matchAll(/^\s*"([^"]+)":\s*[\d_]+,/gm)].map(match => match[1]);
+  if (!paths.length) failures.push("Unable to read frozen architecture paths");
+  for (const [file, text] of [["AGENTS.md", agentsRaw], ["CLAUDE.md", claudeRaw]]) {
+    const lines = new Set(text.split(/\r?\n/));
+    for (const path of paths) {
+      if (!lines.has(path)) failures.push(file + ": missing frozen hotspot " + path);
+    }
+  }
+
   const syncToken = /policy-sync:\s*`?([^\s`]+)`?/i;
 
   const agentsToken = agentsRaw.match(syncToken)?.[1];

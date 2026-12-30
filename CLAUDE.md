@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-12-30.27
+Policy-Sync: 2026-12-31.28
 
 Instructions for Claude Code CLI and Claude Cowork on PI-Desktop.
 
@@ -123,15 +123,75 @@ Database / schema changes need migration, schema version bump, upgrade compatibi
 Do not pile new logic into God Modules. Prefer shrink-or-stay-stable for:
 
 ```text
+apps/desktop/electron/main/bootstrap/window.ts
 apps/desktop/electron/main/index.ts
-apps/desktop/src/stores/app-store.ts
-apps/desktop/src/components/ChatTranscript.tsx
+apps/desktop/electron/main/omp/rpc-runtime.ts
+apps/desktop/electron/main/plugin-host-files.ts
+apps/desktop/electron/main/plugin-host-interface.ts
+apps/desktop/electron/main/plugin-host-system.ts
+apps/desktop/electron/main/plugin-runtime-dispatch.ts
+apps/desktop/electron/main/plugin-runtime-internal.ts
+apps/desktop/electron/main/plugin-runtime-lifecycle.ts
+apps/desktop/electron/main/plugin-runtime-support.ts
+apps/desktop/electron/main/plugin-runtime.ts
 apps/desktop/src/components/Composer.tsx
-crates/host-core/src/plugins.rs
-crates/host-core/src/db.rs
-crates/host-core/src/providers.rs
-crates/host-core/src/plans.rs
+apps/desktop/src/components/Sidebar.tsx
+apps/desktop/src/components/sidebar-helpers.ts
+apps/desktop/src/components/use-sidebar-resize.ts
+apps/desktop/src/lib/api.ts
+apps/desktop/src/lib/api/app-session.ts
+apps/desktop/src/lib/api/browser-window-events.ts
+apps/desktop/src/lib/api/plugins-market.ts
+apps/desktop/src/lib/api/providers-projects.ts
+apps/desktop/src/lib/api/settings-engine.ts
+apps/desktop/src/lib/api/shared.ts
+apps/desktop/src/stores/app-store.ts
+crates/host-core/src/rpc/dispatch.rs
+crates/host-core/src/rpc/handshake_rpc.rs
+crates/host-core/src/rpc/mod.rs
+crates/host-core/src/rpc/operations_rpc.rs
+crates/host-core/src/rpc/plans_rpc.rs
+crates/host-core/src/rpc/plugin_session_rpc.rs
+crates/host-core/src/rpc/plugins_rpc.rs
+crates/host-core/src/rpc/session_read_params.rs
+crates/host-core/src/rpc/session_read_timing.rs
+crates/host-core/src/rpc/session_rpc.rs
+crates/host-core/src/rpc/settings_projects_rpc.rs
+crates/host-core/src/rpc/tests.rs
+crates/host-core/src/rpc/tools_execute_rpc.rs
+crates/host-core/src/sessions.rs
+crates/host-core/src/sessions/tests.rs
+crates/host-core/src/tools/mod.rs
+crates/host-core/src/tools/tests.rs
+crates/host-core/src/transcripts.rs
+packages/agent-runtime/src/native-pi-session.ts
+packages/agent-runtime/src/runtime-compaction-checkpoint.ts
+packages/agent-runtime/src/runtime-compaction.ts
+packages/agent-runtime/src/runtime-delegation-resume.ts
+packages/agent-runtime/src/runtime-delegations.ts
+packages/agent-runtime/src/runtime-events.ts
+packages/agent-runtime/src/runtime-extensions.ts
+packages/agent-runtime/src/runtime-internal.ts
+packages/agent-runtime/src/runtime-recovery.ts
+packages/agent-runtime/src/runtime-subagent-tools.ts
+packages/agent-runtime/src/runtime-support.ts
+packages/agent-runtime/src/runtime-tool-catalog.ts
+packages/agent-runtime/src/runtime-tool-definitions.ts
+packages/agent-runtime/src/runtime-tool-parameters.ts
+packages/agent-runtime/src/runtime.compaction-tail.test.ts
+packages/agent-runtime/src/runtime.compaction.test.ts
+packages/agent-runtime/src/runtime.configuration.test.ts
+packages/agent-runtime/src/runtime.history-events.test.ts
+packages/agent-runtime/src/runtime.plan-thinking.test.ts
+packages/agent-runtime/src/runtime.projection-transcript.test.ts
+packages/agent-runtime/src/runtime.subagents.test.ts
+packages/agent-runtime/src/runtime.ts
+packages/agent-runtime/src/runtime.ui-transport.test.ts
 ```
+
+The architecture check ratchets these paths against the explicit Git base and fixed ceilings. New or changed exemptions require a documented reason and a frozen ceiling. The main process must not import renderer modules.
+
+For older forwarders and remaining service boundaries (ChatTranscript.tsx, plugins.rs, db.rs, providers.rs and plans.rs), keep the same shrink-or-stay-stable preference even where a hard ceiling is not defined.
 
 New logic belongs in the domain module that owns the state or process boundary. Facades stay for compatibility only.
 
