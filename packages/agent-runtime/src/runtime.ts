@@ -103,58 +103,65 @@ import { afterToolCallImpl, extensionToolCallImpl, extensionToolResultImpl, exte
 export { sessionReferenceBlock, TOOL_SEARCH_NAME, ASK_TOOL_NAME, COMPACTION_FALLBACK_MARKER, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS, looksLikePseudoToolCall, isProgressOnlyAssistantTurn, formatScratchDirForShell, commandShellGuidance, toolResultFromUi, delegateWorktreeNote, isolatedWorkspaceGuidance } from "./runtime-support.js";
 export type { RuntimePromptAttachment, RuntimePrompt, DelegationStatus, DelegationRecord, CompactionStrategy, PluginToolDef, AgentRuntimeOptions, AgentRuntimeDiagnostic, RuntimeMatchConfig, DelegateWorktreeSettlement } from "./runtime-support.js";
 
+import type { RuntimeInternals } from "./runtime-internal.js";
+
 export class DesktopAgentRuntime {
-  agent: Agent;
-  models: Models;
-  model: Model<Api>;
-  turnId?: string;
-  disposed = false;
+  // Only the owner can pass its live state to the extracted modules. Never copy fields or rebind callbacks.
+  private get internals(): RuntimeInternals {
+    return this as unknown as RuntimeInternals;
+  }
+
+  private agent: Agent;
+  private models: Models;
+  private model: Model<Api>;
+  private turnId?: string;
+  private disposed = false;
   private aborting?: Promise<void>;
   readonly sessionId: string;
-  mode: Mode;
-  provider: RuntimeProviderConfig;
-  thinkingLevel: SessionThinkingLevel;
-  host: RuntimeHost;
-  onEvent: (envelope: AgentEventEnvelope) => void;
-  onDiagnostic: (diagnostic: AgentRuntimeDiagnostic) => void;
+  private mode: Mode;
+  private provider: RuntimeProviderConfig;
+  private thinkingLevel: SessionThinkingLevel;
+  private host: RuntimeHost;
+  private onEvent: (envelope: AgentEventEnvelope) => void;
+  private onDiagnostic: (diagnostic: AgentRuntimeDiagnostic) => void;
   private streamSink: StreamCoalescer;
   private baseSystemPrompt: string;
   private customSystemPrompt?: CustomSystemPrompt;
   private planningState: PlanningState;
   private pendingPlanId?: string;
-  currentAssistant?: UiMessage;
-  liveCommentary?: CommentaryTranscript;
-  pluginTools: PluginToolDef[];
-  pluginSkills: PluginSkillDef[];
-  trustedExtensionSpecs: TrustedExtensionSpec[];
-  extensionRunner?: TrustedExtensionRunner;
-  trustedExtensionLoad?: Promise<void>;
-  extensionSessionName?: string;
-  extensionTurnIndex = 0;
+  private currentAssistant?: UiMessage;
+  private liveCommentary?: CommentaryTranscript;
+  private pluginTools: PluginToolDef[];
+  private pluginSkills: PluginSkillDef[];
+  private trustedExtensionSpecs: TrustedExtensionSpec[];
+  private extensionRunner?: TrustedExtensionRunner;
+  private trustedExtensionLoad?: Promise<void>;
+  private extensionSessionName?: string;
+  private extensionTurnIndex = 0;
   /** Headers an extension edited in `before_provider_headers` for the current turn. */
-  extensionProviderHeaders?: Record<string, string>;
+  private extensionProviderHeaders?: Record<string, string>;
   /** Subagent definitions offered through the `Task` tool (ADR 0062). */
-  subagents: SubagentDefinition[];
-  subagentProviders: Record<string, RuntimeProviderConfig>;
-  subagentModelKeys: Set<string>;
+  private subagents: SubagentDefinition[];
+  private subagentProviders: Record<string, RuntimeProviderConfig>;
+  private subagentModelKeys: Set<string>;
   /** On-demand Task.model grants; never mixed into launch opt-in matching. */
-  subagentOverrideProviders: Record<string, RuntimeProviderConfig>;
+  private subagentOverrideProviders: Record<string, RuntimeProviderConfig>;
   /**
    * Background delegations of this session (ADR 0089). `Task` starts one and
    * returns; `TaskWait`/`TaskList`/`TaskStop` drive it afterwards.
    */
-  delegations = new Map<string, DelegationRecord>();
+  private delegations = new Map<string, DelegationRecord>();
   /** Resumable chains rebuilt from the transcript and updated as Task settles. */
-  readonly delegationChains = new DelegationChainRegistry();
+  private readonly delegationChains = new DelegationChainRegistry();
   /** Transcript rows used to rebuild a resumed delegate's context (ADR 0279):
    * the seed history at launch plus every row this session's delegates emit. */
-  readonly transcriptHistory: UiMessage[];
+  private readonly transcriptHistory: UiMessage[];
   /** Row ids already in `transcriptHistory` from live delegate events, so a
    * retried stream appends once. */
-  readonly appendedDelegationRowIds = new Set<string>();
+  private readonly appendedDelegationRowIds = new Set<string>();
   /** Name and arguments of a delegate's in-flight call: `tool_end` carries the
    * result only, and the row a resume replays needs both. */
-  readonly delegateToolCalls = new Map<
+  private readonly delegateToolCalls = new Map<
     string,
     { name: string; args: unknown }
   >();
@@ -162,43 +169,43 @@ export class DesktopAgentRuntime {
    * own prompt from a transient variant it must not clobber. */
   private composedSystemPrompt?: string;
   /** Set by `abort` / `dispose` so a finishing delegate cannot restart the parent. */
-  runCancelled = false;
+  private runCancelled = false;
   /**
    * Permission scope of the delegate currently executing one tool call,
    * keyed by tool call id (ADR 0089). The host reads it on `tools.execute` and
    * resolves the delegate's permission under it instead of the session mode.
    */
-  delegatePermissionScopes = new Map<string, SubagentPermission>();
+  private delegatePermissionScopes = new Map<string, SubagentPermission>();
   /** Tool calls currently executing inside one of this runtime's delegates. */
-  readonly delegatedToolCallIds = new Set<string>();
+  private readonly delegatedToolCallIds = new Set<string>();
   /** Worktree key of the delegate executing one tool call (ADR 0329). */
-  delegateWorktrees = new Map<string, string>();
+  private delegateWorktrees = new Map<string, string>();
   /** Serializes same-path mutations across the parent and its delegates. */
-  writeLocks = new PathMutex();
+  private writeLocks = new PathMutex();
   /** Orders one parallel batch's calls by the resources they claim. */
-  batchPlanner: BatchPlanner;
+  private batchPlanner: BatchPlanner;
   /** Complete tool registry; only the active subset is sent to the provider. */
-  toolCatalog = new Map<string, AgentTool>();
+  private toolCatalog = new Map<string, AgentTool>();
   /** Tools intentionally omitted from the initial provider request. */
-  deferredToolNames = new Set<string>();
+  private deferredToolNames = new Set<string>();
   /** Deferred tools activated for this runtime and declaration epoch. */
-  activeDeferredToolNames = new Set<string>();
+  private activeDeferredToolNames = new Set<string>();
   private declarationPolicy?: ToolDeclarationPolicy;
   private trackToolActivation = false;
   private activationHydrated = false;
-  scratchDir?: string;
-  visualizationsDir?: string;
-  projectPath?: string;
-  remoteWorkspace?: { hostKey: string; path: string };
+  private scratchDir?: string;
+  private visualizationsDir?: string;
+  private projectPath?: string;
+  private remoteWorkspace?: { hostKey: string; path: string };
   /** Set only for an isolated session; see `RuntimeConfig.workspaceRoot`. */
-  workspaceRoot?: string;
-  commandShell: CommandShellOption;
+  private workspaceRoot?: string;
+  private commandShell: CommandShellOption;
   private baseProjectInstructions?: ProjectInstructions;
-  projectInstructions?: ProjectInstructions;
+  private projectInstructions?: ProjectInstructions;
   /** Weak argument identity binds preparation to the exact validated call, without retained IDs. */
-  preparedPathToolArgs = new WeakMap<object, unknown>();
-  builtinTools = new WeakSet<AgentTool>();
-  instructionExecution = new AsyncLocalStorage<(instructions: ProjectInstructions | undefined) => void>();
+  private preparedPathToolArgs = new WeakMap<object, unknown>();
+  private builtinTools = new WeakSet<AgentTool>();
+  private instructionExecution = new AsyncLocalStorage<(instructions: ProjectInstructions | undefined) => void>();
   private projectMemory?: string;
   /** Per-prompt claims prevent repeated path-resolution RPCs for one directory. */
   private pathInstructionClaims = new Map<
@@ -210,20 +217,20 @@ export class DesktopAgentRuntime {
    * result coming back — so `providerWaitMs` below is the model's own latency
    * rather than the whole turn. With parallel tool calls the last one wins,
    * which is the correct anchor: the request goes out once all have resolved. */
-  requestStartedAt?: number;
-  streamStartedAt?: number;
-  agentActivity?: AgentActivity;
+  private requestStartedAt?: number;
+  private streamStartedAt?: number;
+  private agentActivity?: AgentActivity;
   /** Targets of the in-flight parent wait; live snapshots refresh this set. */
-  delegationWaitTargets?: DelegationRecord[];
-  providerResponseStatus?: number;
-  providerRetryHeaders?: Record<string, string>;
+  private delegationWaitTargets?: DelegationRecord[];
+  private providerResponseStatus?: number;
+  private providerRetryHeaders?: Record<string, string>;
   /**
    * Size and message count of the provider attempt in flight. A failed request
    * has to be correlatable with how much context it carried, and on a network
    * failure the request never returns a response to read it from (issue #234).
    */
-  providerRequestBytes?: number;
-  providerRequestMessages?: number;
+  private providerRequestBytes?: number;
+  private providerRequestMessages?: number;
   /**
    * The estimate that describes the provider attempt in flight, parked by
    * `streamFn` and consumed when that attempt settles with a usage report.
@@ -238,55 +245,55 @@ export class DesktopAgentRuntime {
    * gone before classification and `fetch failed` reaches the log as
    * `networkCategory: "unknown"` (issue #234).
    */
-  providerFetchFailure?: ProviderFetchFailure;
+  private providerFetchFailure?: ProviderFetchFailure;
   /**
    * Consecutive-failure policy for the shared undici pool. Rebuilding the pool
    * is a process-wide action, so the evidence stays per session and the pool is
    * rebuilt only when the same origin keeps failing unanswered (issue #234).
    */
-  readonly providerTransportHealth: ProviderTransportHealth =
+  private readonly providerTransportHealth: ProviderTransportHealth =
     createProviderTransportHealth();
-  pendingProviderRetry?: ReturnType<typeof classifyAgentError>;
+  private pendingProviderRetry?: ReturnType<typeof classifyAgentError>;
   /** Non-429 setup + stream failures since the last successful response. */
-  providerTransientRetryAttempt = 0;
+  private providerTransientRetryAttempt = 0;
   /** Shared OpenCode-style 429 retry count across setup and stream phases. */
-  providerRateLimitRetryAttempt = 0;
+  private providerRateLimitRetryAttempt = 0;
   /** Opt-in mode removes only the retry-count ceiling; abort and backoff stay intact. */
-  infiniteProviderRetry = false;
-  fastMode = false;
-  jevApiKey?: string;
-  activeProviderRetryAttempt = 0;
-  providerRetryInProgress = false;
-  suppressProviderRetryRunEnd = false;
-  providerRetryAbort?: AbortController;
+  private infiniteProviderRetry = false;
+  private fastMode = false;
+  private jevApiKey?: string;
+  private activeProviderRetryAttempt = 0;
+  private providerRetryInProgress = false;
+  private suppressProviderRetryRunEnd = false;
+  private providerRetryAbort?: AbortController;
   /* Silent-turn recovery: a turn that ends with no tool call and no visible
    * text is invisible to the user. 15 of 255 recorded sessions ended a turn
    * that way, and every one of them was followed by the user typing "继续".
    * One automatic re-run per prompt, then the failure becomes visible. */
-  pendingSilentTurnRerun = false;
-  silentTurnRerunAttempted = false;
+  private pendingSilentTurnRerun = false;
+  private silentTurnRerunAttempted = false;
   /**
    * The first settled reply to a current Host-ledger completion notice may
    * need no acknowledgement (D446). Spent by that reply, and revoked as soon
    * as accepted user steering enters the model context.
    */
-  allowSilentCompletion = false;
-  silentTurnRerunInProgress = false;
-  suppressSilentTurnRunEnd = false;
+  private allowSilentCompletion = false;
+  private silentTurnRerunInProgress = false;
+  private suppressSilentTurnRunEnd = false;
   /** Autonomous plan/goal execution: one progress-only continue (#43). */
-  autonomousExecution = false;
+  private autonomousExecution = false;
   /** Set only during one host-approved Goal execution round. */
-  activeGoalExecution?: PlanExecution;
-  activeApprovedExecution?: PlanExecution;
-  pendingProgressTurnRerun = false;
-  progressTurnRerunAttempted = false;
-  progressTurnRerunInProgress = false;
-  suppressProgressTurnRunEnd = false;
-  activeToolCalls = new Map<
+  private activeGoalExecution?: PlanExecution;
+  private activeApprovedExecution?: PlanExecution;
+  private pendingProgressTurnRerun = false;
+  private progressTurnRerunAttempted = false;
+  private progressTurnRerunInProgress = false;
+  private suppressProgressTurnRunEnd = false;
+  private activeToolCalls = new Map<
     string,
     { toolName: string; args: unknown; startedAt: number }
   >();
-  pendingAskTools = new Map<
+  private pendingAskTools = new Map<
     string,
     {
       request: AskToolRequest;
@@ -295,70 +302,70 @@ export class DesktopAgentRuntime {
   >();
   /** Host failures need to reach pi-agent-core's tool error channel without
    * discarding the structured diagnostics returned in `details`. */
-  failedHostToolCalls = new Set<string>();
+  private failedHostToolCalls = new Set<string>();
   /** Per-prompt mutation failures provide one recovery attempt, then stop. */
-  mutationFailureCounts = new Map<string, number>();
+  private mutationFailureCounts = new Map<string, number>();
   /** `<failure key> <error code>` pairs that already spent their free retry. */
-  mutationRecoveryGraces = new Set<string>();
+  private mutationRecoveryGraces = new Set<string>();
   /** Tool-call ownership keeps concurrent delegates' mutation budgets apart. */
-  mutationOwners = new Map<string, string>();
+  private mutationOwners = new Map<string, string>();
   /** Why the recovery guard ended the turn, pending its visible error row. */
-  pendingMutationTermination?: {
+  private pendingMutationTermination?: {
     kind: "edit" | "patch-command";
     target: string;
     lastErrorCode?: string;
   };
-  terminatingToolCalls = new Set<string>();
-  delegateMutationTerminations = new Map<string, { code: string; message: string }>();
-  fullEntries: MessageEntry[];
+  private terminatingToolCalls = new Set<string>();
+  private delegateMutationTerminations = new Map<string, { code: string; message: string }>();
+  private fullEntries: MessageEntry[];
   private readonly uniqueToolCalls: ReturnType<typeof createToolCallIdentity>;
-  readonly systemJournal = new SystemTranscriptJournal();
+  private readonly systemJournal = new SystemTranscriptJournal();
   private composedSections: Record<string, string> = {};
-  activeCompaction?: ContextCompactionRecord;
-  compactionEnabled: boolean;
-  computerUseEnabled: boolean;
+  private activeCompaction?: ContextCompactionRecord;
+  private compactionEnabled: boolean;
+  private computerUseEnabled: boolean;
   private pluginModelContextEnabled: boolean;
-  readonly compactionStrategy: CompactionStrategy;
-  pendingUserMessageId?: string;
-  acceptingSteering = false;
-  steeringContinuation = false;
-  steeringWaitAbort?: AbortController;
-  pendingSteering = new Map<AgentMessage, { id: string; toolNames: string[] }>();
-  pendingOverflow = false;
-  overflowRecoveryAttempted = false;
-  overflowRecoveryInProgress = false;
-  suppressOverflowRunEnd = false;
-  turnHadError = false;
+  private readonly compactionStrategy: CompactionStrategy;
+  private pendingUserMessageId?: string;
+  private acceptingSteering = false;
+  private steeringContinuation = false;
+  private steeringWaitAbort?: AbortController;
+  private pendingSteering = new Map<AgentMessage, { id: string; toolNames: string[] }>();
+  private pendingOverflow = false;
+  private overflowRecoveryAttempted = false;
+  private overflowRecoveryInProgress = false;
+  private suppressOverflowRunEnd = false;
+  private turnHadError = false;
   /** Bumped at the start of each parent `prompt()` / `executeApprovedPlan()`. */
-  turnEpoch = 0;
-  compactionAbort?: AbortController;
-  compactionInProgress = false;
+  private turnEpoch = 0;
+  private compactionAbort?: AbortController;
+  private compactionInProgress = false;
   /** Why the latest automatic checkpoint failed, for the blocked turn error. */
-  lastCompactionFailure?: string;
+  private lastCompactionFailure?: string;
   /** Runtime operations that own a durable turn until their async cleanup ends. */
   private readonly activeTurnSettlements = new Map<string, Promise<void>>();
   /** The in-flight checkpoint was cut short by Stop/dispose, not by a failure. */
-  compactionAborted = false;
+  private compactionAborted = false;
   /** Set by the `new_context` tool, consumed at the next turn boundary. */
-  pendingModelCompaction = false;
+  private pendingModelCompaction = false;
   /** One-shot request to finish the current turn at the next boundary. */
   private gracefulStopRequested = false;
   /** Codex's `claim_*` flags: one of each reminder per context window. */
-  contextReminderClaimed = false;
-  contextFallbackReminderClaimed = false;
-  activeToolProgressCleanups = new Set<(flush: boolean) => void>();
+  private contextReminderClaimed = false;
+  private contextFallbackReminderClaimed = false;
+  private activeToolProgressCleanups = new Set<(flush: boolean) => void>();
   /**
    * Abort handlers for the tool calls currently awaiting `tools.execute`.
    * `abort()` drives these directly: a tool must be released even when the
    * signal it was handed never fires, or the stop RPC stays pending forever.
    */
-  activeToolAborts = new Set<() => void>();
-  readonly steeringAdmission = new SteeringAdmission();
+  private activeToolAborts = new Set<() => void>();
+  private readonly steeringAdmission = new SteeringAdmission();
   private hostCloseUnsubscribe?: () => void;
-  turnSubagentUsage?: MessageUsage;
-  compactionRequestShape?: CompactionRequestShape;
-  compactionShapeLogged = false;
-  compactionDiagnosticBudget?: {
+  private turnSubagentUsage?: MessageUsage;
+  private compactionRequestShape?: CompactionRequestShape;
+  private compactionShapeLogged = false;
+  private compactionDiagnosticBudget?: {
     hardLimit: number;
     outputBudget: number;
     plannedChunks: number;
@@ -766,7 +773,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return false;
   }
 
-  setAgentSystemPrompt(prompt: string): void {
+  private setAgentSystemPrompt(prompt: string): void {
     if (!this.agentUsesTranscriptSystemMessages()) {
       (this.agent.state as unknown as { systemPrompt: string }).systemPrompt = prompt;
       return;
@@ -776,7 +783,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       : replaceSystemPrompt(this.agent.state.messages, prompt);
   }
 
-  setAgentMessages(messages: AgentMessage[]): void {
+  private setAgentMessages(messages: AgentMessage[]): void {
     if (!this.agentUsesTranscriptSystemMessages()) {
       this.agent.state.messages = messages;
       return;
@@ -807,7 +814,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return { context: { ...context, messages, tools } };
   }
 
-  setAgentTools(tools: AgentTool[]): void {
+  private setAgentTools(tools: AgentTool[]): void {
     this.agent.state.tools = this.declarationPolicy?.tools ?? tools;
     if (this.trackToolActivation && this.declarationPolicy) {
       const section = toolActivationSection(this.declarationPolicy.key, this.activeDeferredToolNames);
@@ -817,13 +824,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
   }
 
-  agentSystemPromptContent(): string {
+  private agentSystemPromptContent(): string {
     return this.agentUsesTranscriptSystemMessages()
       ? systemPromptContent(this.agent.state.messages)
       : this.agent.state.systemPrompt;
   }
 
-  composeSystemPrompt(): string {
+  private composeSystemPrompt(): string {
     const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
     const optionalToolsPrompt = this.optionalToolsPrompt();
@@ -853,7 +860,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * id while the call runs; this is where they reach pi's tool-error channel.
    * Subagents reuse it so a delegate's host failure behaves like the parent's.
    */
-  resolveOwnToolOutcome({
+  private resolveOwnToolOutcome({
     toolCall,
   }: AfterToolCallContext): SubagentToolOutcome | undefined {
     const terminate = this.terminatingToolCalls.delete(toolCall.id);
@@ -868,17 +875,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     };
   }
   private async afterToolCall(context: AfterToolCallContext): Promise<AfterToolCallResult | undefined> {
-    return afterToolCallImpl(this, context);
+    return afterToolCallImpl(this.internals, context);
   }
 
 /** `tool_call` hook: an extension may block a call with a reason (spec 16 §6). */
   private async extensionToolCall(context: BeforeToolCallContext): Promise<BeforeToolCallResult | undefined> {
-    return extensionToolCallImpl(this, context);
+    return extensionToolCallImpl(this.internals, context);
   }
 
 /** `tool_result` hook: an extension may replace content, details, or the error flag. */
-  async extensionToolResult(context: AfterToolCallContext, own: AfterToolCallResult | undefined): Promise<AfterToolCallResult | undefined> {
-    return extensionToolResultImpl(this, context, own);
+  private async extensionToolResult(context: AfterToolCallContext, own: AfterToolCallResult | undefined): Promise<AfterToolCallResult | undefined> {
+    return extensionToolResultImpl(this.internals, context, own);
   }
 
 /**
@@ -887,14 +894,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * context and the transcript keep the original messages.
    */
   private async extensionContext(messages: AgentMessage[]): Promise<AgentMessage[]> {
-    return extensionContextImpl(this, messages);
+    return extensionContextImpl(this.internals, messages);
   }
 
 /** Mirror pi-agent-core events to extension handlers (spec 16 §6). */
-  forwardAgentEventToExtensions(event: AgentEvent): void {
-    forwardAgentEventToExtensionsImpl(this, event);
+  private forwardAgentEventToExtensions(event: AgentEvent): void {
+    forwardAgentEventToExtensionsImpl(this.internals, event);
   }
-
 
   private async beforeToolCall(
     context: BeforeToolCallContext,
@@ -954,7 +960,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return undefined;
   }
 
-  setPlanningState(
+  private setPlanningState(
     state: PlanningState,
     details: {
       kind?: ProposalKind;
@@ -1063,44 +1069,43 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * never fails the session.
    */
   async loadTrustedExtensions(): Promise<void> {
-    return loadTrustedExtensionsImpl(this);
+    return loadTrustedExtensionsImpl(this.internals);
   }
 
-  async loadTrustedExtensionsForSession(): Promise<void> {
-    return loadTrustedExtensionsForSessionImpl(this);
+  private async loadTrustedExtensionsForSession(): Promise<void> {
+    return loadTrustedExtensionsForSessionImpl(this.internals);
   }
 
 /** Run a registered extension slash command in this session (spec 16 §8). */
   async runTrustedExtensionCommand(name: string, args: string): Promise<{ handled: boolean }> {
-    return runTrustedExtensionCommandImpl(this, name, args);
+    return runTrustedExtensionCommandImpl(this.internals, name, args);
   }
 
-  extensionProviderFor(agent: RegisteredTrustedExtensionAgent, model: Model<Api>): RuntimeProviderConfig {
-    return extensionProviderForImpl(this, agent, model);
+  private extensionProviderFor(agent: RegisteredTrustedExtensionAgent, model: Model<Api>): RuntimeProviderConfig {
+    return extensionProviderForImpl(this.internals, agent, model);
   }
 
-  applyExtensionAgent(agent: RegisteredTrustedExtensionAgent, model: Model<Api>): void {
-    applyExtensionAgentImpl(this, agent, model);
+  private applyExtensionAgent(agent: RegisteredTrustedExtensionAgent, model: Model<Api>): void {
+    applyExtensionAgentImpl(this.internals, agent, model);
   }
 
   async activateTrustedExtensionAgent(agentKey: string, modelId: string): Promise<boolean> {
-    return activateTrustedExtensionAgentImpl(this, agentKey, modelId);
+    return activateTrustedExtensionAgentImpl(this.internals, agentKey, modelId);
   }
 
-  async setExtensionModel(model: unknown, signal?: AbortSignal): Promise<boolean> {
-    return setExtensionModelImpl(this, model, signal);
+  private async setExtensionModel(model: unknown, signal?: AbortSignal): Promise<boolean> {
+    return setExtensionModelImpl(this.internals, model, signal);
   }
 
-
-  isIdle(): boolean {
+  private isIdle(): boolean {
     return !this.agent.state.isStreaming;
   }
-  extensionModelRegistry(): Record<string, unknown> {
-    return extensionModelRegistryImpl(this);
+  private extensionModelRegistry(): Record<string, unknown> {
+    return extensionModelRegistryImpl(this.internals);
   }
 
   getTrustedExtensionReports() {
-    return getTrustedExtensionReportsImpl(this);
+    return getTrustedExtensionReportsImpl(this.internals);
   }
 
 /**
@@ -1109,14 +1114,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * first host tool call (D114), so it is created here; a failure leaves the
    * path in place, because loading extensions must not fail the session.
    */
-  extensionCwd(): string {
-    return extensionCwdImpl(this);
+  private extensionCwd(): string {
+    return extensionCwdImpl(this.internals);
   }
 
-  createExtensionBridge(): TrustedExtensionBridge {
-    return createExtensionBridgeImpl(this);
+  private createExtensionBridge(): TrustedExtensionBridge {
+    return createExtensionBridgeImpl(this.internals);
   }
-
 
   /* Rebuild pi-ai messages from the persisted transcript, including tool
    * call/result pairs and hosted-search replay blocks. Tool rows persist
@@ -1302,23 +1306,22 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     reportDuplicateToolCallDrop(this.sessionId, drop);
     return drop.messages;
   }
-  entriesWithCompaction(checkpoint: ContextCompactionRecord | undefined = this.activeCompaction): Entry[] {
-    return entriesWithCompactionImpl(this, checkpoint);
+  private entriesWithCompaction(checkpoint: ContextCompactionRecord | undefined = this.activeCompaction): Entry[] {
+    return entriesWithCompactionImpl(this.internals, checkpoint);
   }
-  appendLiveEntry(id: string, message: AgentMessage): void {
-    appendLiveEntryImpl(this, id, message);
+  private appendLiveEntry(id: string, message: AgentMessage): void {
+    appendLiveEntryImpl(this.internals, id, message);
   }
   private buildToolDefinitions(): AgentTool[] {
-    return buildToolDefinitionsImpl(this);
+    return buildToolDefinitionsImpl(this.internals);
   }
-
 
   /**
    * Build the complete registry before selecting fixed or on-demand
    * declarations. Execution activation and Host permissions remain separate
    * from the provider-visible schemas.
    */
-  rebuildToolCatalog(): void {
+  private rebuildToolCatalog(): void {
     const catalog = new Map<string, AgentTool>();
     for (const tool of this.buildToolDefinitions()) {
       if (!this.isToolAllowedInMode(tool.name) && !retainModeToolDeclaration(tool.name)) continue;
@@ -1455,7 +1458,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     );
   }
 
-  activeTools(): AgentTool[] {
+  private activeTools(): AgentTool[] {
     return [...this.toolCatalog.entries()]
       .filter(
         ([name]) =>
@@ -1512,16 +1515,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
   }
   private buildToolSearchTool(): AgentTool {
-    return buildToolSearchToolImpl(this);
+    return buildToolSearchToolImpl(this.internals);
   }
 
-  buildEnterModeTool(kind: ProposalKind): AgentTool {
-    return buildEnterModeToolImpl(this, kind);
+  private buildEnterModeTool(kind: ProposalKind): AgentTool {
+    return buildEnterModeToolImpl(this.internals, kind);
   }
 /** Provider a delegate runs on: the definition's pin resolved by Electron
    * main, or the session's own provider when it pins nothing. */
-  subagentProvider(definition: SubagentDefinition): RuntimeProviderConfig | undefined {
-    return subagentProviderImpl(this, definition);
+  private subagentProvider(definition: SubagentDefinition): RuntimeProviderConfig | undefined {
+    return subagentProviderImpl(this.internals, definition);
   }
 
 /**
@@ -1531,16 +1534,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * exact inheritance case avoids turning that harmless echo into a false
    * "model is not available" tool error while keeping other overrides gated.
    */
-  isSessionModelOverride(key: string): boolean {
-    return isSessionModelOverrideImpl(this, key);
+  private isSessionModelOverride(key: string): boolean {
+    return isSessionModelOverrideImpl(this.internals, key);
   }
 
 /**
    * Repeating the target definition's own pin is omit, not an override. The
    * Task catalog prints that key, and models copy it back into `model`.
    */
-  isDefinitionPinOverride(definition: SubagentDefinition, key: string): boolean {
-    return isDefinitionPinOverrideImpl(this, definition, key);
+  private isDefinitionPinOverride(definition: SubagentDefinition, key: string): boolean {
+    return isDefinitionPinOverrideImpl(this.internals, definition, key);
   }
 
 /**
@@ -1550,16 +1553,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * rewrite definition pins or change launch-time reuse matching. Each new
    * parent turn replaces the cache so revoked grants must be authorized again.
    */
-  async resolveSubagentModel(key: string, signal?: AbortSignal): Promise<RuntimeProviderConfig | undefined> {
-    return resolveSubagentModelImpl(this, key, signal);
+  private async resolveSubagentModel(key: string, signal?: AbortSignal): Promise<RuntimeProviderConfig | undefined> {
+    return resolveSubagentModelImpl(this.internals, key, signal);
   }
 
 /**
    * Keys explicitly enabled for Task.model at launch or authorized by main
    * on demand. A binding resolved only for a definition pin is not an opt-in.
    */
-  availableSubagentModelKeys(): string[] {
-    return availableSubagentModelKeysImpl(this);
+  private availableSubagentModelKeys(): string[] {
+    return availableSubagentModelKeysImpl(this.internals);
   }
 
 /**
@@ -1567,7 +1570,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * agent can make informed model choices for Task.model overrides.
    */
   private subagentModelSummary(): string | undefined {
-    return subagentModelSummaryImpl(this);
+    return subagentModelSummaryImpl(this.internals);
   }
 
 /**
@@ -1576,8 +1579,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * collaboration rules are deliberately left out — a delegate has no user to
    * talk to, and its report format is set by `composeSubagentSystemPrompt`.
    */
-  subagentGuidance(definition: SubagentDefinition, instructions: ProjectInstructions | null | undefined = this.projectInstructions): string[] {
-    return subagentGuidanceImpl(this, definition, instructions);
+  private subagentGuidance(definition: SubagentDefinition, instructions: ProjectInstructions | null | undefined = this.projectInstructions): string[] {
+    return subagentGuidanceImpl(this.internals, definition, instructions);
   }
 
 /**
@@ -1586,34 +1589,34 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * the failure is registered the same way host tool failures are, and throwing
    * is avoided to keep the explanation in the result the model reads.
    */
-  subagentToolError(toolCallId: string, text: string): AgentToolResult<unknown> {
-    return subagentToolErrorImpl(this, toolCallId, text);
+  private subagentToolError(toolCallId: string, text: string): AgentToolResult<unknown> {
+    return subagentToolErrorImpl(this.internals, toolCallId, text);
   }
 
 /** Every delegation still working; a resume of one is a queueing attempt. */
-  runningDelegationIds(): Set<string> {
-    return runningDelegationIdsImpl(this);
+  private runningDelegationIds(): Set<string> {
+    return runningDelegationIdsImpl(this.internals);
   }
 /**
    * Resolve a `Task.resume` id to its chain, or fail with a message that tells
    * the model how to proceed (ADR 0276). The parent only ever sees
    * `delegationId`; the chain identity behind it stays internal.
    */
-  resolveResumeChain(resume: string, agentName: string): | { ok: true; chain: DelegationChain }
+  private resolveResumeChain(resume: string, agentName: string): | { ok: true; chain: DelegationChain }
     | { ok: false; message: string } {
-    return resolveResumeChainImpl(this, resume, agentName);
+    return resolveResumeChainImpl(this.internals, resume, agentName);
   }
 
-  unknownResumeMessage(resume: string): string {
-    return unknownResumeMessageImpl(this, resume);
+  private unknownResumeMessage(resume: string): string {
+    return unknownResumeMessageImpl(this.internals, resume);
   }
 
 /**
    * A chain resolved but has nothing to replay. The caller drops it first, so
    * the id can never be advertised as reusable in its own error (ADR 0279 §4).
    */
-  noHistoryResumeMessage(resume: string): string {
-    return noHistoryResumeMessageImpl(this, resume);
+  private noHistoryResumeMessage(resume: string): string {
+    return noHistoryResumeMessageImpl(this.internals, resume);
   }
 
 /**
@@ -1622,13 +1625,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * rebuilt from the transcript only knows the model id. Both paths are limited
    * to this definition's pins, session inheritance, and current override grants.
    */
-  async resumedChainProvider(chain: DelegationChain, definition: SubagentDefinition): Promise<RuntimeProviderConfig | undefined> {
-    return resumedChainProviderImpl(this, chain, definition);
+  private async resumedChainProvider(chain: DelegationChain, definition: SubagentDefinition): Promise<RuntimeProviderConfig | undefined> {
+    return resumedChainProviderImpl(this.internals, chain, definition);
   }
 
 /** The delegation-model key a resolved binding is registered under, if any. */
-  delegationModelKeyFor(provider: RuntimeProviderConfig): string | undefined {
-    return delegationModelKeyForImpl(this, provider);
+  private delegationModelKeyFor(provider: RuntimeProviderConfig): string | undefined {
+    return delegationModelKeyForImpl(this.internals, provider);
   }
 
 /**
@@ -1636,8 +1639,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * rows carry `parentToolCallId` for exactly the chain's `Task` calls, so the
    * replay never picks up the parent's own rows or a sibling delegate's.
    */
-  seedResumedDelegate(chain: DelegationChain, provider: RuntimeProviderConfig): AgentMessage[] | undefined {
-    return seedResumedDelegateImpl(this, chain, provider);
+  private seedResumedDelegate(chain: DelegationChain, provider: RuntimeProviderConfig): AgentMessage[] | undefined {
+    return seedResumedDelegateImpl(this.internals, chain, provider);
   }
 
 /**
@@ -1647,12 +1650,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * the system prompt, because the two change together: a project adding an
    * agent file changes the tool, and nothing else about the prompt.
    */
-  buildSubagentTool(): AgentTool {
-    return buildSubagentToolImpl(this);
+  private buildSubagentTool(): AgentTool {
+    return buildSubagentToolImpl(this.internals);
   }
 /** Wrap a delegate's tools with its permission and mutation-recovery scope. */
-  scopeDelegateTools(tools: AgentTool[], definition: SubagentDefinition, mutationOwner: string, worktreeKeyOrApply?: string | ((instructions: ProjectInstructions | undefined) => void), applyInstructions?: (instructions: ProjectInstructions | undefined) => void): AgentTool[] {
-    return scopeDelegateToolsImpl(this, tools, definition, mutationOwner, worktreeKeyOrApply, applyInstructions);
+  private scopeDelegateTools(tools: AgentTool[], definition: SubagentDefinition, mutationOwner: string, worktreeKeyOrApply?: string | ((instructions: ProjectInstructions | undefined) => void), applyInstructions?: (instructions: ProjectInstructions | undefined) => void): AgentTool[] {
+    return scopeDelegateToolsImpl(this.internals, tools, definition, mutationOwner, worktreeKeyOrApply, applyInstructions);
   }
 
 /**
@@ -1660,8 +1663,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * files (Write/Edit); Bash-only and read-only delegates share the session
    * worktree (ADR 0329, Q11).
    */
-  delegateNeedsWorktree(toolNames: readonly string[]): boolean {
-    return delegateNeedsWorktreeImpl(this, toolNames);
+  private delegateNeedsWorktree(toolNames: readonly string[]): boolean {
+    return delegateNeedsWorktreeImpl(this.internals, toolNames);
   }
 
 /**
@@ -1669,41 +1672,41 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * run is merged back into the session worktree, anything else is kept for a
    * resume. The outcome is appended to the report the parent reads.
    */
-  async finishDelegation(record: DelegationRecord, result: SubagentRunResult): Promise<void> {
-    return finishDelegationImpl(this, record, result);
+  private async finishDelegation(record: DelegationRecord, result: SubagentRunResult): Promise<void> {
+    return finishDelegationImpl(this.internals, record, result);
   }
 
 /** Ask host-core to settle a delegate worktree; returns a report note. */
-  async settleDelegateWorktree(worktreeKey: string, merge: boolean, delegationId: string): Promise<string> {
-    return settleDelegateWorktreeImpl(this, worktreeKey, merge, delegationId);
+  private async settleDelegateWorktree(worktreeKey: string, merge: boolean, delegationId: string): Promise<string> {
+    return settleDelegateWorktreeImpl(this.internals, worktreeKey, merge, delegationId);
   }
 
 /** Records a settled run and wakes every TaskWait waiting on it. */
-  settleDelegation(record: DelegationRecord, result: SubagentRunResult): void {
-    settleDelegationImpl(this, record, result);
+  private settleDelegation(record: DelegationRecord, result: SubagentRunResult): void {
+    settleDelegationImpl(this.internals, record, result);
   }
 
-  publishDelegationSettlement(record: DelegationRecord): void {
-    publishDelegationSettlementImpl(this, record);
+  private publishDelegationSettlement(record: DelegationRecord): void {
+    publishDelegationSettlementImpl(this.internals, record);
   }
 
 /** Cap retained history so a long session cannot grow the registry forever.
    * Finished records are dropped oldest-first; running ones never are. */
-  pruneFinishedDelegations(): void {
-    pruneFinishedDelegationsImpl(this);
+  private pruneFinishedDelegations(): void {
+    pruneFinishedDelegationsImpl(this.internals);
   }
 
-  runningDelegations(): DelegationRecord[] {
-    return runningDelegationsImpl(this);
+  private runningDelegations(): DelegationRecord[] {
+    return runningDelegationsImpl(this.internals);
   }
 
 /** Abort every running delegation (user Stop, dispose, parent fatal error). */
-  abortRunningDelegations(parentErrorInterrupted = false): void {
-    abortRunningDelegationsImpl(this, parentErrorInterrupted);
+  private abortRunningDelegations(parentErrorInterrupted = false): void {
+    abortRunningDelegationsImpl(this.internals, parentErrorInterrupted);
   }
 
   private currentTurnDelegations(): DelegationRecord[] {
-    return currentTurnDelegationsImpl(this);
+    return currentTurnDelegationsImpl(this.internals);
   }
 
 /**
@@ -1714,29 +1717,29 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * running delegates alone dropped such reports (#226). Stopped and
    * aborted runs are not auto-delivered.
    */
-  pendingCurrentTurnDelegations(): DelegationRecord[] {
-    return pendingCurrentTurnDelegationsImpl(this);
+  private pendingCurrentTurnDelegations(): DelegationRecord[] {
+    return pendingCurrentTurnDelegationsImpl(this.internals);
   }
 
   private abortDelegationsFromPreviousTurns(): void {
-    abortDelegationsFromPreviousTurnsImpl(this);
+    abortDelegationsFromPreviousTurnsImpl(this.internals);
   }
 
 /**
    * Parent fatal error: abort leftover delegates so the session can go idle
    * and Continue is not rejected as `AGENT_BUSY` (D352).
    */
-  terminateParentTurn(): void {
-    terminateParentTurnImpl(this);
+  private terminateParentTurn(): void {
+    terminateParentTurnImpl(this.internals);
   }
 
 /** D328 keeps the turn open on parent idle, not on a fatal parent error. */
-  keepTurnOpenForDelegates(): boolean {
-    return keepTurnOpenForDelegatesImpl(this);
+  private keepTurnOpenForDelegates(): boolean {
+    return keepTurnOpenForDelegatesImpl(this.internals);
   }
 
-  noteDelegationActivity(record: DelegationRecord, envelope: AgentEventEnvelope): void {
-    noteDelegationActivityImpl(this, record, envelope);
+  private noteDelegationActivity(record: DelegationRecord, envelope: AgentEventEnvelope): void {
+    noteDelegationActivityImpl(this.internals, record, envelope);
   }
 
 /**
@@ -1744,12 +1747,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * `Task.resume` in the same session replays the chain without waiting on
    * persistence (ADR 0276). A retried stream reuses the row id and appends once.
    */
-  appendDelegationRow(record: DelegationRecord, envelope: AgentEventEnvelope, row: UiMessage): void {
-    appendDelegationRowImpl(this, record, envelope, row);
+  private appendDelegationRow(record: DelegationRecord, envelope: AgentEventEnvelope, row: UiMessage): void {
+    appendDelegationRowImpl(this.internals, record, envelope, row);
   }
 
-
-  toolRowFromEnvelope(envelope: AgentEventEnvelope): UiMessage {
+  private toolRowFromEnvelope(envelope: AgentEventEnvelope): UiMessage {
     const event = envelope.event as ToolEndEvent;
     const call = this.delegateToolCalls.get(event.toolCallId);
     const ts = new Date(envelope.ts ?? Date.now()).toISOString();
@@ -1770,22 +1772,21 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       agentName: envelope.agentName,
     };
   }
-  touchDelegationPhase(record: DelegationRecord, phase: AgentActivityAgentPhase, toolName?: string): void {
-    touchDelegationPhaseImpl(this, record, phase, toolName);
+  private touchDelegationPhase(record: DelegationRecord, phase: AgentActivityAgentPhase, toolName?: string): void {
+    touchDelegationPhaseImpl(this.internals, record, phase, toolName);
   }
 
-  beginDelegationWait(targets: DelegationRecord[]): void {
-    beginDelegationWaitImpl(this, targets);
+  private beginDelegationWait(targets: DelegationRecord[]): void {
+    beginDelegationWaitImpl(this.internals, targets);
   }
 
-  refreshDelegationWait(): void {
-    refreshDelegationWaitImpl(this);
+  private refreshDelegationWait(): void {
+    refreshDelegationWaitImpl(this.internals);
   }
 
-  endDelegationWait(): void {
-    endDelegationWaitImpl(this);
+  private endDelegationWait(): void {
+    endDelegationWaitImpl(this.internals);
   }
-
 
   /**
    * Keep the parent turn open until running delegates finish, then feed their
@@ -1872,32 +1873,31 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
   }
 /** `TaskWait`: converge on running delegations (ADR 0089). */
-  buildSubagentWaitTool(): AgentTool {
-    return buildSubagentWaitToolImpl(this);
+  private buildSubagentWaitTool(): AgentTool {
+    return buildSubagentWaitToolImpl(this.internals);
   }
 /**
    * Resolve once `targetCompleted` of the targets are settled, or the deadline
    * passes, or the calling run aborts. Returns true on timeout/abort.
    * `deadline` null waits until they settle (D328 auto-resume).
    */
-  waitForDelegations(targets: DelegationRecord[], targetCompleted: number, deadline: number | null, signal?: AbortSignal): Promise<boolean> {
-    return waitForDelegationsImpl(this, targets, targetCompleted, deadline, signal);
+  private waitForDelegations(targets: DelegationRecord[], targetCompleted: number, deadline: number | null, signal?: AbortSignal): Promise<boolean> {
+    return waitForDelegationsImpl(this.internals, targets, targetCompleted, deadline, signal);
   }
 
 /** `TaskList`: report on the session's delegations (ADR 0089). */
-  buildSubagentListTool(): AgentTool {
-    return buildSubagentListToolImpl(this);
+  private buildSubagentListTool(): AgentTool {
+    return buildSubagentListToolImpl(this.internals);
   }
 /** Shared cancellation path for TaskStop and explicit desktop controls. */
   async stopSubagents(ids: string[] = []) {
-    return stopSubagentsImpl(this, ids);
+    return stopSubagentsImpl(this.internals, ids);
   }
 
 /** `TaskStop`: stop running delegations (ADR 0089). */
-  buildSubagentStopTool(): AgentTool {
-    return buildSubagentStopToolImpl(this);
+  private buildSubagentStopTool(): AgentTool {
+    return buildSubagentStopToolImpl(this.internals);
   }
-
 
   private selectedMcpTools(input: string | RuntimePrompt): string[] {
     return resolveMcpToolSelection(
@@ -1908,14 +1908,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     );
   }
 
-  activateDeferredTools(names: readonly string[]): string[] {
+  private activateDeferredTools(names: readonly string[]): string[] {
     const activated = names.filter(name => this.deferredToolNames.has(name)
       && !this.activeDeferredToolNames.has(name));
     for (const name of activated) this.activeDeferredToolNames.add(name);
     return activated;
   }
 
-  findDeferredTools(query: string): string[] {
+  private findDeferredTools(query: string): string[] {
     const normalizedQuery = query.toLowerCase();
     if (!normalizedQuery) return [];
     const terms = normalizedQuery.split(/[\s,;|/]+/).filter(Boolean);
@@ -1999,22 +1999,21 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       }
     }
   }
-  buildGoalReportTool(): AgentTool {
-    return buildGoalReportToolImpl(this);
+  private buildGoalReportTool(): AgentTool {
+    return buildGoalReportToolImpl(this.internals);
   }
 
-  buildSubmitTool(kind: ProposalKind): AgentTool {
-    return buildSubmitToolImpl(this, kind);
+  private buildSubmitTool(kind: ProposalKind): AgentTool {
+    return buildSubmitToolImpl(this.internals, kind);
   }
 
-  normalizeAskQuestions(params: unknown): AskToolQuestion[] | undefined {
-    return normalizeAskQuestionsImpl(this, params);
+  private normalizeAskQuestions(params: unknown): AskToolQuestion[] | undefined {
+    return normalizeAskQuestionsImpl(this.internals, params);
   }
 
-  waitForAskTool(request: AskToolRequest, signal?: AbortSignal): Promise<Array<string[] | null>> {
-    return waitForAskToolImpl(this, request, signal);
+  private waitForAskTool(request: AskToolRequest, signal?: AbortSignal): Promise<Array<string[] | null>> {
+    return waitForAskToolImpl(this.internals, request, signal);
   }
-
 
   resolveAskTool(resolution: AskToolResolution): { ok: boolean } {
     if (resolution.sessionId !== this.sessionId) {
@@ -2055,11 +2054,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return { ok: true };
   }
   private resolvePendingAskTools(): void {
-    resolvePendingAskToolsImpl(this);
+    resolvePendingAskToolsImpl(this.internals);
   }
 
-
-  pathLockKey(toolCallId: string, params: unknown): string {
+  private pathLockKey(toolCallId: string, params: unknown): string {
     const rawPath = isRecord(params) ? String(params.path ?? "") : "";
     if (!rawPath) return "";
     const worktreeKey = this.delegateWorktrees.get(toolCallId);
@@ -2071,8 +2069,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * preceding writable delegation(s) from that message to settle before reading
    * the workspace, while `Task` itself still returns its ADR 0089 started state.
    */
-  async waitForBatchWritableDelegations(toolCallId: string, signal?: AbortSignal): Promise<void> {
-    return waitForBatchWritableDelegationsImpl(this, toolCallId, signal);
+  private async waitForBatchWritableDelegations(toolCallId: string, signal?: AbortSignal): Promise<void> {
+    return waitForBatchWritableDelegationsImpl(this.internals, toolCallId, signal);
   }
 
 /**
@@ -2081,16 +2079,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * without claims are sequential, or Task, whose mixed batches pi already
    * runs sequentially.
    */
-  async registerBatchCall(context: BeforeToolCallContext, builtinToolNames?: ReadonlySet<string>, delegationId?: string): Promise<void> {
-    return registerBatchCallImpl(this, context, builtinToolNames, delegationId);
+  private async registerBatchCall(context: BeforeToolCallContext, builtinToolNames?: ReadonlySet<string>, delegationId?: string): Promise<void> {
+    return registerBatchCallImpl(this.internals, context, builtinToolNames, delegationId);
   }
 
-  async preparePathToolCall(context: BeforeToolCallContext, apply?: (instructions: ProjectInstructions | undefined) => void, builtinToolNames?: ReadonlySet<string>): Promise<void> {
-    return preparePathToolCallImpl(this, context, apply, builtinToolNames);
+  private async preparePathToolCall(context: BeforeToolCallContext, apply?: (instructions: ProjectInstructions | undefined) => void, builtinToolNames?: ReadonlySet<string>): Promise<void> {
+    return preparePathToolCallImpl(this.internals, context, apply, builtinToolNames);
   }
 
-
-  async loadPathInstructions(
+  private async loadPathInstructions(
     toolName: string,
     params: unknown,
     apply?: (instructions: ProjectInstructions | undefined) => void,
@@ -2144,12 +2141,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * at the next turn boundary, where the host already owns it, so a model that
    * calls this mid-batch does not lose the results it is still holding.
    */
-  buildContextCompactionTool(): AgentTool {
-    return buildContextCompactionToolImpl(this);
+  private buildContextCompactionTool(): AgentTool {
+    return buildContextCompactionToolImpl(this.internals);
   }
 
-
-  emit(event: AgentEventEnvelope["event"], turnId?: string, ts = Date.now()) {
+  private emit(event: AgentEventEnvelope["event"], turnId?: string, ts = Date.now()) {
     // Runtime/business state keeps answer-only text. The transcript event
     // carries the signed original so reloads can project progress without
     // persisting any derived copy or changing model context.
@@ -2180,17 +2176,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     });
   }
 
-  setAgentActivity(activity: AgentActivity): void {
+  private setAgentActivity(activity: AgentActivity): void {
     if (agentActivityEqual(this.agentActivity, activity)) return;
     this.agentActivity = activity;
     this.emit({ type: "status", status: this.getStatus() });
   }
-  retryActivityError(error: ReturnType<typeof classifyAgentError>): AgentActivityError {
-    return retryActivityErrorImpl(this, error);
+  private retryActivityError(error: ReturnType<typeof classifyAgentError>): AgentActivityError {
+    return retryActivityErrorImpl(this.internals, error);
   }
 
-
-  clearAgentActivity(): void {
+  private clearAgentActivity(): void {
     if (!this.agentActivity) return;
     this.agentActivity = undefined;
     this.emit({ type: "status", status: this.getStatus() });
@@ -2203,12 +2198,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * phases, so a flapping gateway is retried instead of surfacing an error
    * after a single attempt.
    */
-  claimProviderRetry(error: ReturnType<typeof classifyAgentError>, phase: "request" | "stream"): number | undefined {
-    return claimProviderRetryImpl(this, error, phase);
+  private claimProviderRetry(error: ReturnType<typeof classifyAgentError>, phase: "request" | "stream"): number | undefined {
+    return claimProviderRetryImpl(this.internals, error, phase);
   }
 
-  providerErrorWithDiagnostics(error: ReturnType<typeof classifyAgentError>, phase: "request" | "stream", providerWaitMs?: number, streamMs?: number): ReturnType<typeof classifyAgentError> {
-    return providerErrorWithDiagnosticsImpl(this, error, phase, providerWaitMs, streamMs);
+  private providerErrorWithDiagnostics(error: ReturnType<typeof classifyAgentError>, phase: "request" | "stream", providerWaitMs?: number, streamMs?: number): ReturnType<typeof classifyAgentError> {
+    return providerErrorWithDiagnosticsImpl(this.internals, error, phase, providerWaitMs, streamMs);
   }
 
 /**
@@ -2227,11 +2222,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * still leaves an accurate record.
    */
   private recoverProviderTransport(failure: ProviderFetchFailure): void {
-    recoverProviderTransportImpl(this, failure);
+    recoverProviderTransportImpl(this.internals, failure);
   }
 
-  clearMutationRecovery(owner: string): void {
-    clearMutationRecoveryImpl(this, owner);
+  private clearMutationRecovery(owner: string): void {
+    clearMutationRecoveryImpl(this.internals, owner);
   }
 
 /**
@@ -2242,11 +2237,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * following turn ends invisibly even though nothing went wrong in it.
    */
   private resetRunRecoveryState(): void {
-    resetRunRecoveryStateImpl(this);
+    resetRunRecoveryStateImpl(this.internals);
   }
 
-  async retryPendingProviderFailure(): Promise<void> {
-    return retryPendingProviderFailureImpl(this);
+  private async retryPendingProviderFailure(): Promise<void> {
+    return retryPendingProviderFailureImpl(this.internals);
   }
 
 /**
@@ -2257,8 +2252,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * state. It is restored afterwards unless a path-scoped instruction reload
    * rewrote the prompt in the meantime — that rebuild is newer, so it wins.
    */
-  async rerunSilentTurn(): Promise<void> {
-    return rerunSilentTurnImpl(this);
+  private async rerunSilentTurn(): Promise<void> {
+    return rerunSilentTurnImpl(this.internals);
   }
 
 /**
@@ -2274,7 +2269,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * caller must stop; the error event is already emitted.
    */
   private async runPendingRecoveries(): Promise<boolean> {
-    return runPendingRecoveriesImpl(this);
+    return runPendingRecoveriesImpl(this.internals);
   }
 
 /**
@@ -2282,10 +2277,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * (text, no toolCall). Mirrors `rerunSilentTurn` but keeps the visible
    * text and only appends PROGRESS_TURN_NUDGE (#43).
    */
-  async rerunProgressOnlyTurn(): Promise<void> {
-    return rerunProgressOnlyTurnImpl(this);
+  private async rerunProgressOnlyTurn(): Promise<void> {
+    return rerunProgressOnlyTurnImpl(this.internals);
   }
-
 
   private cleanupActiveToolProgress(): void {
     for (const cleanup of [...this.activeToolProgressCleanups]) cleanup(false);
@@ -2299,7 +2293,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.setAgentTools(this.activeTools());
   }
 
-  contextBudget(messages: AgentMessage[]): ContextBudget {
+  private contextBudget(messages: AgentMessage[]): ContextBudget {
     const budget = contextBudgetFor(this.model, messages);
     // Calibration learns from message usage; the output-cap estimator adds the
     // active system prompt and tool schemas that the provider also receives.
@@ -2340,7 +2334,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * cacheWrite`): the response's own output is not in the projection the parked
    * estimate described, and it becomes part of the *next* request's anchor.
    */
-  recordContextCalibration(
+  private recordContextCalibration(
     usage: MessageUsage | undefined,
     unusable: boolean,
   ): void {
@@ -2368,15 +2362,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
   }
   private automaticCompactionNeeded(additionalMessages: AgentMessage[] = []): boolean {
-    return automaticCompactionNeededImpl(this, additionalMessages);
+    return automaticCompactionNeededImpl(this.internals, additionalMessages);
   }
 
   private automaticCompactionWouldExceedHardLimit(additionalMessages: AgentMessage[] = []): boolean {
-    return automaticCompactionWouldExceedHardLimitImpl(this, additionalMessages);
+    return automaticCompactionWouldExceedHardLimitImpl(this.internals, additionalMessages);
   }
 
-
-  retainedUserMessageBudget(budget: ContextBudget): number {
+  private retainedUserMessageBudget(budget: ContextBudget): number {
     return retainedUserMessageBudget(budget);
   }
 /**
@@ -2391,8 +2384,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * `budget.keepRecentTokens` no longer decides what survives. File operations
    * are collected from that whole folded range, including the retained tail.
    */
-  prepareCompactionInput(entries: Entry[], budget: ContextBudget, retainedUserTokens = this.retainedUserMessageBudget(budget), retentionMode: CompactionRetentionMode = "completed_turn") {
-    return prepareCompactionInputImpl(this, entries, budget, retainedUserTokens, retentionMode);
+  private prepareCompactionInput(entries: Entry[], budget: ContextBudget, retainedUserTokens = this.retainedUserMessageBudget(budget), retentionMode: CompactionRetentionMode = "completed_turn") {
+    return prepareCompactionInputImpl(this.internals, entries, budget, retainedUserTokens, retentionMode);
   }
 
 /**
@@ -2414,10 +2407,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    *   boundary from the compaction entry, so this only feeds the persisted
    *   record and the `compaction_end` event.
    */
-  codexShapedPreparation(preparation: CompactionPreparation, retainedUserTokens: number, retentionMode: CompactionRetentionMode): ShapedPreparation {
-    return codexShapedPreparationImpl(this, preparation, retainedUserTokens, retentionMode);
+  private codexShapedPreparation(preparation: CompactionPreparation, retainedUserTokens: number, retentionMode: CompactionRetentionMode): ShapedPreparation {
+    return codexShapedPreparationImpl(this.internals, preparation, retainedUserTokens, retentionMode);
   }
-
 
   private rebuiltAgentContext(): AgentContext {
     const messages = this.liveSessionContext().messages;
@@ -2554,27 +2546,27 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.contextReminderClaimed = true;
     return contextBudgetReminder(remaining);
   }
-  async runCompaction(reason: ContextCompactionReason, willRetry: boolean, retentionMode: CompactionRetentionMode = "completed_turn"): Promise<boolean> {
-    return runCompactionImpl(this, reason, willRetry, retentionMode);
+  private async runCompaction(reason: ContextCompactionReason, willRetry: boolean, retentionMode: CompactionRetentionMode = "completed_turn"): Promise<boolean> {
+    return runCompactionImpl(this.internals, reason, willRetry, retentionMode);
   }
 
-  emitCompactionFailure(reason: ContextCompactionReason, tokensBefore: number | undefined, message: string): void {
-    emitCompactionFailureImpl(this, reason, tokensBefore, message);
+  private emitCompactionFailure(reason: ContextCompactionReason, tokensBefore: number | undefined, message: string): void {
+    emitCompactionFailureImpl(this.internals, reason, tokensBefore, message);
   }
 
-  emitCompactionDiagnostic(kind: AgentRuntimeDiagnostic["kind"], requestId: string, data: Record<string, unknown>): void {
-    emitCompactionDiagnosticImpl(this, kind, requestId, data);
+  private emitCompactionDiagnostic(kind: AgentRuntimeDiagnostic["kind"], requestId: string, data: Record<string, unknown>): void {
+    emitCompactionDiagnosticImpl(this.internals, kind, requestId, data);
   }
 
-  emitCompactionFailureDiagnostic(requestId: string, reason: CompactionFailureReason, tokensBefore: number | undefined, error: unknown, extra: Record<string, unknown> = {}): void {
-    emitCompactionFailureDiagnosticImpl(this, requestId, reason, tokensBefore, error, extra);
+  private emitCompactionFailureDiagnostic(requestId: string, reason: CompactionFailureReason, tokensBefore: number | undefined, error: unknown, extra: Record<string, unknown> = {}): void {
+    emitCompactionFailureDiagnosticImpl(this.internals, requestId, reason, tokensBefore, error, extra);
   }
-  reasoningReplayIdentity(): ReasoningReplayIdentity {
-    return reasoningReplayIdentityImpl(this);
+  private reasoningReplayIdentity(): ReasoningReplayIdentity {
+    return reasoningReplayIdentityImpl(this.internals);
   }
 
-  liveSessionContext(checkpoint: ContextCompactionRecord | undefined = this.activeCompaction): { messages: AgentMessage[] } {
-    return liveSessionContextImpl(this, checkpoint);
+  private liveSessionContext(checkpoint: ContextCompactionRecord | undefined = this.activeCompaction): { messages: AgentMessage[] } {
+    return liveSessionContextImpl(this.internals, checkpoint);
   }
 
 /**
@@ -2582,18 +2574,18 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * last few thinking turns inside opaque checkpoint details so post-compaction
    * context can echo real reasoning without restoring tool-call pairs (#296).
    */
-  retainedReasoningForCheckpoint(preparation: ShapedPreparation): {
+  private retainedReasoningForCheckpoint(preparation: ShapedPreparation): {
     retainedReasoning?: ReturnType<typeof harvestRetainedReasoning>;
   } {
-    return retainedReasoningForCheckpointImpl(this, preparation);
+    return retainedReasoningForCheckpointImpl(this.internals, preparation);
   }
 
-  checkpointDetails(preparation: ShapedPreparation) {
-    return checkpointDetailsImpl(this, preparation);
+  private checkpointDetails(preparation: ShapedPreparation) {
+    return checkpointDetailsImpl(this.internals, preparation);
   }
 
-  createCheckpoint(preparation: ShapedPreparation, throughMessageId: string, summary: string, usage?: Usage, details?: unknown): ContextCompactionRecord {
-    return createCheckpointImpl(this, preparation, throughMessageId, summary, usage, details);
+  private createCheckpoint(preparation: ShapedPreparation, throughMessageId: string, summary: string, usage?: Usage, details?: unknown): ContextCompactionRecord {
+    return createCheckpointImpl(this.internals, preparation, throughMessageId, summary, usage, details);
   }
 
 /**
@@ -2601,8 +2593,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * how many times a session has been compacted. A non-object `details` value
    * is nested rather than dropped: it belongs to whoever produced it.
    */
-  checkpointDetailsWithGeneration(details: unknown): unknown {
-    return checkpointDetailsWithGenerationImpl(this, details);
+  private checkpointDetailsWithGeneration(details: unknown): unknown {
+    return checkpointDetailsWithGenerationImpl(this.internals, details);
   }
 
 /**
@@ -2615,8 +2607,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * continuation text names it as the tail of the turn instead of presenting one
    * leftover user line as the whole job.
    */
-  createFallbackCheckpoint(preparation: ShapedPreparation, throughMessageId: string, maxSummaryChars: number, retentionMode: CompactionRetentionMode, budget: ContextBudget, failureReason: CompactionFailureReason, tailScale = 1): ContextCompactionRecord {
-    return createFallbackCheckpointImpl(this, preparation, throughMessageId, maxSummaryChars, retentionMode, budget, failureReason, tailScale);
+  private createFallbackCheckpoint(preparation: ShapedPreparation, throughMessageId: string, maxSummaryChars: number, retentionMode: CompactionRetentionMode, budget: ContextBudget, failureReason: CompactionFailureReason, tailScale = 1): ContextCompactionRecord {
+    return createFallbackCheckpointImpl(this.internals, preparation, throughMessageId, maxSummaryChars, retentionMode, budget, failureReason, tailScale);
   }
 
 /**
@@ -2626,8 +2618,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * recovery notice are paid for — `persistCheckpoint` re-estimates the installed
    * context, and an oversized fallback would fail the run outright.
    */
-  fallbackRetainedTail(preparation: ShapedPreparation, budget: ContextBudget, maxSummaryChars: number, retentionMode: CompactionRetentionMode, tailScale = 1): AgentMessage[] {
-    return fallbackRetainedTailImpl(this, preparation, budget, maxSummaryChars, retentionMode, tailScale);
+  private fallbackRetainedTail(preparation: ShapedPreparation, budget: ContextBudget, maxSummaryChars: number, retentionMode: CompactionRetentionMode, tailScale = 1): AgentMessage[] {
+    return fallbackRetainedTailImpl(this.internals, preparation, budget, maxSummaryChars, retentionMode, tailScale);
   }
 
 /**
@@ -2635,8 +2627,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * carried-forward one rather than a fresh one, so the retained messages are
    * the only thing that has to fit.
    */
-  prepareFallbackCompactionInput(entries: Entry[], budget: ContextBudget, retentionMode: CompactionRetentionMode = "completed_turn") {
-    return prepareFallbackCompactionInputImpl(this, entries, budget, retentionMode);
+  private prepareFallbackCompactionInput(entries: Entry[], budget: ContextBudget, retentionMode: CompactionRetentionMode = "completed_turn") {
+    return prepareFallbackCompactionInputImpl(this.internals, entries, budget, retentionMode);
   }
 
 /**
@@ -2644,15 +2636,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * guard and the chunk planner have to agree on it, so it is computed once here
    * from the shared formula.
    */
-  summaryInputLimit(budget: {
+  private summaryInputLimit(budget: {
     hardLimit: number;
     requestHeadroom: number;
   }): number {
-    return summaryInputLimitImpl(this, budget);
+    return summaryInputLimitImpl(this.internals, budget);
   }
 
-  compactionSummaryWouldExceedBudget(preparation: ShapedPreparation, budget: { hardLimit: number; requestHeadroom: number }): boolean {
-    return compactionSummaryWouldExceedBudgetImpl(this, preparation, budget);
+  private compactionSummaryWouldExceedBudget(preparation: ShapedPreparation, budget: { hardLimit: number; requestHeadroom: number }): boolean {
+    return compactionSummaryWouldExceedBudgetImpl(this.internals, preparation, budget);
   }
 
 /**
@@ -2662,8 +2654,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * covers every message the checkpoint files behind its boundary, so nothing is
    * silently dropped from the summary's scope (ADR 0282).
    */
-  fitSummaryInputToBudget(preparation: ShapedPreparation, budget: { hardLimit: number; requestHeadroom: number }): ShapedPreparation | undefined {
-    return fitSummaryInputToBudgetImpl(this, preparation, budget);
+  private fitSummaryInputToBudget(preparation: ShapedPreparation, budget: { hardLimit: number; requestHeadroom: number }): ShapedPreparation | undefined {
+    return fitSummaryInputToBudgetImpl(this.internals, preparation, budget);
   }
 
 /**
@@ -2672,23 +2664,23 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * Returns undefined when the range cannot be planned, which is the only budget
    * failure that still routes a turn to retained-tail recovery (#827).
    */
-  planSummaryRequests(preparation: ShapedPreparation, budget: { hardLimit: number; requestHeadroom: number }): AgentMessage[][] | undefined {
-    return planSummaryRequestsImpl(this, preparation, budget);
+  private planSummaryRequests(preparation: ShapedPreparation, budget: { hardLimit: number; requestHeadroom: number }): AgentMessage[][] | undefined {
+    return planSummaryRequestsImpl(this.internals, preparation, budget);
   }
-  async persistCheckpoint(checkpoint: ContextCompactionRecord, reason: ContextCompactionReason, willRetry: boolean, fallback?: ContextCompactionFallback): Promise<CheckpointPersistResult> {
-    return persistCheckpointImpl(this, checkpoint, reason, willRetry, fallback);
-  }
-
-  fallbackPreparation(entries: Entry[], budget: ContextBudget, preparation?: ShapedPreparation, retentionMode: CompactionRetentionMode = "completed_turn"): ShapedPreparation | undefined {
-    return fallbackPreparationImpl(this, entries, budget, preparation, retentionMode);
+  private async persistCheckpoint(checkpoint: ContextCompactionRecord, reason: ContextCompactionReason, willRetry: boolean, fallback?: ContextCompactionFallback): Promise<CheckpointPersistResult> {
+    return persistCheckpointImpl(this.internals, checkpoint, reason, willRetry, fallback);
   }
 
-  async recoverCompactionFailure(entries: Entry[], budget: ContextBudget, reason: ContextCompactionReason, willRetry: boolean, preparation: ShapedPreparation | undefined, failureMessage: string, retentionMode: CompactionRetentionMode, failureReason: CompactionFailureReason = "summary_provider"): Promise<boolean> {
-    return recoverCompactionFailureImpl(this, entries, budget, reason, willRetry, preparation, failureMessage, retentionMode, failureReason);
+  private fallbackPreparation(entries: Entry[], budget: ContextBudget, preparation?: ShapedPreparation, retentionMode: CompactionRetentionMode = "completed_turn"): ShapedPreparation | undefined {
+    return fallbackPreparationImpl(this.internals, entries, budget, preparation, retentionMode);
   }
 
-  async generateCompaction(preparation: ShapedPreparation, signal: AbortSignal): Promise<Awaited<ReturnType<typeof compact>>> {
-    return generateCompactionImpl(this, preparation, signal);
+  private async recoverCompactionFailure(entries: Entry[], budget: ContextBudget, reason: ContextCompactionReason, willRetry: boolean, preparation: ShapedPreparation | undefined, failureMessage: string, retentionMode: CompactionRetentionMode, failureReason: CompactionFailureReason = "summary_provider"): Promise<boolean> {
+    return recoverCompactionFailureImpl(this.internals, entries, budget, reason, willRetry, preparation, failureMessage, retentionMode, failureReason);
+  }
+
+  private async generateCompaction(preparation: ShapedPreparation, signal: AbortSignal): Promise<Awaited<ReturnType<typeof compact>>> {
+    return generateCompactionImpl(this.internals, preparation, signal);
   }
 
 /**
@@ -2700,8 +2692,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * the range's file operations, so the file list is appended to the summary
    * exactly once.
    */
-  async generateChunkedCompaction(preparation: ShapedPreparation, chunks: AgentMessage[][], signal: AbortSignal): Promise<Awaited<ReturnType<typeof compact>>> {
-    return generateChunkedCompactionImpl(this, preparation, chunks, signal);
+  private async generateChunkedCompaction(preparation: ShapedPreparation, chunks: AgentMessage[][], signal: AbortSignal): Promise<Awaited<ReturnType<typeof compact>>> {
+    return generateChunkedCompactionImpl(this.internals, preparation, chunks, signal);
   }
 /**
    * Produce a checkpoint without touching the session: no persistence, no
@@ -2709,8 +2701,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * installation is what lets a failed build fall through to the retained-tail
    * recovery path without having already changed the session.
    */
-  async buildCheckpoint(signal: AbortSignal, retentionMode: CompactionRetentionMode): Promise<CheckpointBuild> {
-    return buildCheckpointImpl(this, signal, retentionMode);
+  private async buildCheckpoint(signal: AbortSignal, retentionMode: CompactionRetentionMode): Promise<CheckpointBuild> {
+    return buildCheckpointImpl(this.internals, signal, retentionMode);
   }
 
 /**
@@ -2720,8 +2712,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * lifecycle is shared with the summary family: this still produces a durable
    * checkpoint, a `compaction_end`, and everything the user sees.
    */
-  buildRolloverCheckpoint(entries: Entry[], budget: ContextBudget, preparation: ShapedPreparation): CheckpointBuild {
-    return buildRolloverCheckpointImpl(this, entries, budget, preparation);
+  private buildRolloverCheckpoint(entries: Entry[], budget: ContextBudget, preparation: ShapedPreparation): CheckpointBuild {
+    return buildRolloverCheckpointImpl(this.internals, entries, budget, preparation);
   }
 
 /**
@@ -2730,16 +2722,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * a checkpoint built earlier is still validated against what it would
    * actually produce now.
    */
-  async installCheckpoint(build: CheckpointBuildSuccess, reason: ContextCompactionReason, willRetry: boolean, retentionMode: CompactionRetentionMode): Promise<boolean> {
-    return installCheckpointImpl(this, build, reason, willRetry, retentionMode);
+  private async installCheckpoint(build: CheckpointBuildSuccess, reason: ContextCompactionReason, willRetry: boolean, retentionMode: CompactionRetentionMode): Promise<boolean> {
+    return installCheckpointImpl(this.internals, build, reason, willRetry, retentionMode);
   }
 
-  async performCompaction(reason: ContextCompactionReason, willRetry: boolean, retentionMode: CompactionRetentionMode): Promise<boolean> {
-    return performCompactionImpl(this, reason, willRetry, retentionMode);
+  private async performCompaction(reason: ContextCompactionReason, willRetry: boolean, retentionMode: CompactionRetentionMode): Promise<boolean> {
+    return performCompactionImpl(this.internals, reason, willRetry, retentionMode);
   }
 
   async compactManually(): Promise<void> {
-    return compactManuallyImpl(this);
+    return compactManuallyImpl(this.internals);
   }
 /**
    * Fold pi-ai hostedSearch content blocks and message citations into the
@@ -2748,14 +2740,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * Search state transitions are low frequency, so a full frame costs less
    * than teaching every delta path about the field.
    */
-  applyHostedSearch(message: AssistantMessage): void {
-    applyHostedSearchImpl(this, message);
+  private applyHostedSearch(message: AssistantMessage): void {
+    applyHostedSearchImpl(this.internals, message);
   }
 
   private async handleAgentEvent(event: AgentEvent) {
-    return handleAgentEventImpl(this, event);
+    return handleAgentEventImpl(this.internals, event);
   }
-
 
   /**
    * The recovery guard stops the agent loop by terminating the tool batch, so
@@ -2764,7 +2755,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * learns the agent stopped on purpose, and the UI keeps its continue
    * affordance (spec 18-line-anchored-edit-contract §9.3).
    */
-  reportMutationTermination(): void {
+  private reportMutationTermination(): void {
     const termination = this.pendingMutationTermination;
     if (!termination) return;
     this.pendingMutationTermination = undefined;
@@ -2795,10 +2786,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 /** Resolve a bubble left in "streaming" when the run dies without a
    * message_end (rejected prompt), so the transcript never sticks mid-stream. */
-  finalizeCurrentAssistant(status: "error" | "aborted", error?: ReturnType<typeof classifyAgentError>) {
-    return finalizeCurrentAssistantImpl(this, status, error);
+  private finalizeCurrentAssistant(status: "error" | "aborted", error?: ReturnType<typeof classifyAgentError>) {
+    return finalizeCurrentAssistantImpl(this.internals, status, error);
   }
-
 
   /** Keep a pre-flight user message in context so a reused runtime and the
    * next turn both see it, even though no provider request was made. */
@@ -3125,7 +3115,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return { turnId: this.turnId };
   }
   private async extensionBeforeAgentStart(input: string | RuntimePrompt): Promise<void> {
-    return extensionBeforeAgentStartImpl(this, input);
+    return extensionBeforeAgentStartImpl(this.internals, input);
   }
 
 /**
@@ -3134,9 +3124,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * into the request headers (spec 16 §6).
    */
   private withExtensionProviderHooks(options: SimpleStreamOptions, model: Model<any>): SimpleStreamOptions {
-    return withExtensionProviderHooksImpl(this, options, model);
+    return withExtensionProviderHooksImpl(this.internals, options, model);
   }
-
 
   /**
    * Same rejection the sidecar gives a second `agent.prompt` while a turn is
@@ -3186,7 +3175,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return { accepted: true, turnId: this.turnId! };
   }
 
-  retainPendingSteering(): void {
+  private retainPendingSteering(): void {
     this.agent.clearSteeringQueue();
     for (const [message, pending] of this.pendingSteering) {
       if (!this.agent.state.messages.includes(message)) this.setAgentMessages([...this.agent.state.messages, message]);
@@ -3195,7 +3184,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.pendingSteering.clear();
 
   }
-  async waitForIdleAndSteering(): Promise<void> {
+  private async waitForIdleAndSteering(): Promise<void> {
     await this.agent.waitForIdle();
     if (!this.acceptingSteering || this.runCancelled || this.turnHadError) {
       this.retainPendingSteering();

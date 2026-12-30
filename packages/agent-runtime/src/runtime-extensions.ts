@@ -2,7 +2,7 @@
 // The functions receive the runtime as their first argument so the class keeps
 // a single owner of state while this module owns the extension protocol.
 
-import type { DesktopAgentRuntime } from "./runtime.js";
+import type { RuntimeInternals } from "./runtime-internal.js";
 import { requestExtensionUi } from "./extensions/ui-request.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -19,7 +19,7 @@ import { genericModelConfig } from "./model-capabilities.js";
 import { mergeProviderHeaders } from "./provider-headers.js";
 import type { RuntimePrompt } from "./runtime-support.js";
 
-type RuntimeHost = Pick<DesktopAgentRuntime, "activeDeferredToolNames" | "agent" | "deferredToolNames" | "disposed" | "extensionProviderHeaders" | "extensionRunner" | "extensionSessionName" | "extensionTurnIndex" | "fastMode" | "host" | "mode" | "model" | "models" | "pendingModelCompaction" | "projectPath" | "provider" | "remoteWorkspace" | "runCancelled" | "scratchDir" | "sessionId" | "thinkingLevel" | "toolCatalog" | "trustedExtensionLoad" | "trustedExtensionSpecs" | "workspaceRoot" | "abort" | "activeTools" | "applyExtensionAgent" | "composeSystemPrompt" | "contextBudget" | "createExtensionBridge" | "extensionCwd" | "extensionModelRegistry" | "extensionProviderFor" | "extensionToolResult" | "isIdle" | "loadTrustedExtensionsForSession" | "rebuildToolCatalog" | "resolveOwnToolOutcome" | "setAgentSystemPrompt" | "setAgentTools" | "setExtensionModel">;
+type RuntimeHost = Pick<RuntimeInternals, "activeDeferredToolNames" | "agent" | "deferredToolNames" | "disposed" | "extensionProviderHeaders" | "extensionRunner" | "extensionSessionName" | "extensionTurnIndex" | "fastMode" | "host" | "mode" | "model" | "models" | "pendingModelCompaction" | "projectPath" | "provider" | "remoteWorkspace" | "runCancelled" | "scratchDir" | "sessionId" | "thinkingLevel" | "toolCatalog" | "trustedExtensionLoad" | "trustedExtensionSpecs" | "workspaceRoot" | "abort" | "activeTools" | "applyExtensionAgent" | "composeSystemPrompt" | "contextBudget" | "createExtensionBridge" | "extensionCwd" | "extensionModelRegistry" | "extensionProviderFor" | "extensionToolResult" | "isIdle" | "loadTrustedExtensionsForSession" | "rebuildToolCatalog" | "resolveOwnToolOutcome" | "setAgentSystemPrompt" | "setAgentTools" | "setExtensionModel">;
 
 export async function afterToolCallImpl(rtHost: RuntimeHost, context: AfterToolCallContext): Promise<AfterToolCallResult | undefined> {
     const own = rtHost.resolveOwnToolOutcome(context);

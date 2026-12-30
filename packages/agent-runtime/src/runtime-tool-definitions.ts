@@ -2,7 +2,7 @@
 // The functions receive the runtime as their first argument so the class keeps
 // a single owner of state while this module owns one cohesive responsibility.
 
-import type { DesktopAgentRuntime } from "./runtime.js";
+import type { RuntimeInternals } from "./runtime-internal.js";
 import { TOOL_EXECUTION_SPECS, resolveBatchExecutionMode } from "./tool-execution-policy.js";
 import { planWorkspaceRequiredResult } from "./plan-workspace-error.js";
 import { type AgentTool, type BeforeToolCallContext } from "@earendil-works/pi-agent-core";
@@ -15,7 +15,7 @@ import { SUBAGENT_TOOL_NAME } from "./subagent.js";
 import type { ProjectInstructions } from "./project-instructions.js";
 import { CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_REPLY, ENTER_TOOL_NAMES, GOAL_REPORT_TOOL_NAME, MAX_TOOL_SEARCH_RESULT_NAMES, PATH_SCOPED_INSTRUCTION_TOOLS, READ_ONLY_CORE_TOOLS, SUBMIT_TOOL_NAMES, TOOL_SEARCH_NAME, goalProgressReportFromUnknown, modeLabel, normalizeToolParams, requireAliasedParams } from "./runtime-support.js";
 
-type RuntimeHost = Pick<DesktopAgentRuntime, "activeGoalExecution" | "agent" | "batchPlanner" | "builtinTools" | "compactionStrategy" | "deferredToolNames" | "delegations" | "host" | "mutationOwners" | "pendingAskTools" | "pendingModelCompaction" | "preparedPathToolArgs" | "sessionId" | "turnId" | "activateDeferredTools" | "emit" | "findDeferredTools" | "loadPathInstructions" | "setMode" | "setPlanningState" | "waitForBatchWritableDelegations">;
+type RuntimeHost = Pick<RuntimeInternals, "activeGoalExecution" | "agent" | "batchPlanner" | "builtinTools" | "compactionStrategy" | "deferredToolNames" | "delegations" | "host" | "mutationOwners" | "pendingAskTools" | "pendingModelCompaction" | "preparedPathToolArgs" | "sessionId" | "turnId" | "activateDeferredTools" | "emit" | "findDeferredTools" | "loadPathInstructions" | "setMode" | "setPlanningState" | "waitForBatchWritableDelegations">;
 
 export function buildSubmitToolImpl(rtHost: RuntimeHost, kind: ProposalKind): AgentTool {
     const name = SUBMIT_TOOL_NAMES[kind];
@@ -155,7 +155,7 @@ export function buildSubmitToolImpl(rtHost: RuntimeHost, kind: ProposalKind): Ag
         };
       },
     };
-  
+
 }
 
 export function buildGoalReportToolImpl(rtHost: RuntimeHost): AgentTool {
@@ -250,7 +250,7 @@ export function buildGoalReportToolImpl(rtHost: RuntimeHost): AgentTool {
         };
       },
     };
-  
+
 }
 
 export function buildToolSearchToolImpl(rtHost: RuntimeHost): AgentTool {
@@ -292,7 +292,7 @@ export function buildToolSearchToolImpl(rtHost: RuntimeHost): AgentTool {
         };
       },
     };
-  
+
 }
 
 export function buildEnterModeToolImpl(rtHost: RuntimeHost, kind: ProposalKind): AgentTool {
@@ -331,7 +331,7 @@ export function buildEnterModeToolImpl(rtHost: RuntimeHost, kind: ProposalKind):
         };
       },
     };
-  
+
 }
 
 /**
@@ -359,7 +359,7 @@ export function buildContextCompactionToolImpl(rtHost: RuntimeHost): AgentTool {
         };
       },
     };
-  
+
 }
 
 export function waitForAskToolImpl(rtHost: RuntimeHost, request: AskToolRequest, signal?: AbortSignal): Promise<Array<string[] | null>> {
@@ -378,7 +378,7 @@ export function waitForAskToolImpl(rtHost: RuntimeHost, request: AskToolRequest,
       if (signal?.aborted) abort();
       else signal?.addEventListener("abort", abort, { once: true });
     });
-  
+
 }
 
 export function normalizeAskQuestionsImpl(rtHost: RuntimeHost, params: unknown): AskToolQuestion[] | undefined {
@@ -408,7 +408,7 @@ export function normalizeAskQuestionsImpl(rtHost: RuntimeHost, params: unknown):
       });
     }
     return questions.length > 0 && questions.length <= 20 ? questions : undefined;
-  
+
 }
 
 export function resolvePendingAskToolsImpl(rtHost: RuntimeHost): void {
@@ -417,7 +417,7 @@ export function resolvePendingAskToolsImpl(rtHost: RuntimeHost): void {
     for (const entry of pending) {
       entry.resolve(entry.request.questions.map(() => null));
     }
-  
+
 }
 
 /**
@@ -470,7 +470,7 @@ export async function waitForBatchWritableDelegationsImpl(rtHost: RuntimeHost, t
       });
       return;
     }
-  
+
 }
 
 /**
@@ -498,7 +498,7 @@ export async function registerBatchCallImpl(rtHost: RuntimeHost, context: Before
         ordinal: context.assistantMessage.content.findIndex((block) => block.type === "toolCall" && block.id === context.toolCall.id),
         args: normalizeToolParams(name, context.args), delegationId },
     );
-  
+
 }
 
 export async function preparePathToolCallImpl(rtHost: RuntimeHost, context: BeforeToolCallContext, apply?: (instructions: ProjectInstructions | undefined) => void, builtinToolNames?: ReadonlySet<string>): Promise<void> {
@@ -516,5 +516,5 @@ export async function preparePathToolCallImpl(rtHost: RuntimeHost, context: Befo
     if (typeof context.args === "object" && context.args !== null) {
       rtHost.preparedPathToolArgs.set(context.args, params);
     }
-  
+
 }

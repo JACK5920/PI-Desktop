@@ -2,7 +2,7 @@
 // The functions receive the runtime as their first argument so the class keeps
 // a single owner of state while this module owns one cohesive responsibility.
 
-import type { DesktopAgentRuntime } from "./runtime.js";
+import type { RuntimeInternals } from "./runtime-internal.js";
 import { concreteResponseModel } from "./response-model.js";
 import { readLocalRequestErrorDetails } from "./local-request-errors.js";
 import { textToolCallDiagnostic } from "./text-tool-call.js";
@@ -20,7 +20,7 @@ import { SUBAGENT_TOOL_NAME } from "./subagent.js";
 import { classifyProviderError } from "./provider-retry.js";
 import { compactionEnabled, estimateToolTokenUsage, estimateVisibleResponseOutputTokens, isProgressOnlyAssistantTurn, looksLikePseudoToolCall, messageRequestsTools } from "./runtime-support.js";
 
-type RuntimeHost = Pick<DesktopAgentRuntime, "acceptingSteering" | "activeProviderRetryAttempt" | "activeToolCalls" | "agent" | "agentActivity" | "allowSilentCompletion" | "autonomousExecution" | "batchPlanner" | "compactionEnabled" | "currentAssistant" | "delegations" | "disposed" | "fullEntries" | "liveCommentary" | "model" | "overflowRecoveryAttempted" | "overflowRecoveryInProgress" | "pendingOverflow" | "pendingProgressTurnRerun" | "pendingProviderRetry" | "pendingSilentTurnRerun" | "pendingSteering" | "pendingUserMessageId" | "progressTurnRerunAttempted" | "progressTurnRerunInProgress" | "provider" | "providerRateLimitRetryAttempt" | "providerResponseStatus" | "providerRetryInProgress" | "providerTransientRetryAttempt" | "requestStartedAt" | "runCancelled" | "sessionId" | "silentTurnRerunAttempted" | "silentTurnRerunInProgress" | "steeringAdmission" | "steeringContinuation" | "streamStartedAt" | "suppressOverflowRunEnd" | "suppressProgressTurnRunEnd" | "suppressProviderRetryRunEnd" | "suppressSilentTurnRunEnd" | "toolCatalog" | "turnHadError" | "turnId" | "turnSubagentUsage" | "activateDeferredTools" | "activeTools" | "appendLiveEntry" | "applyHostedSearch" | "claimProviderRetry" | "clearAgentActivity" | "emit" | "forwardAgentEventToExtensions" | "getStatus" | "keepTurnOpenForDelegates" | "providerErrorWithDiagnostics" | "publishDelegationSettlement" | "recordContextCalibration" | "reportMutationTermination" | "retainPendingSteering" | "setAgentActivity" | "setAgentMessages" | "setAgentTools" | "terminateParentTurn">;
+type RuntimeHost = Pick<RuntimeInternals, "acceptingSteering" | "activeProviderRetryAttempt" | "activeToolCalls" | "agent" | "agentActivity" | "allowSilentCompletion" | "autonomousExecution" | "batchPlanner" | "compactionEnabled" | "currentAssistant" | "delegations" | "disposed" | "fullEntries" | "liveCommentary" | "model" | "overflowRecoveryAttempted" | "overflowRecoveryInProgress" | "pendingOverflow" | "pendingProgressTurnRerun" | "pendingProviderRetry" | "pendingSilentTurnRerun" | "pendingSteering" | "pendingUserMessageId" | "progressTurnRerunAttempted" | "progressTurnRerunInProgress" | "provider" | "providerRateLimitRetryAttempt" | "providerResponseStatus" | "providerRetryInProgress" | "providerTransientRetryAttempt" | "requestStartedAt" | "runCancelled" | "sessionId" | "silentTurnRerunAttempted" | "silentTurnRerunInProgress" | "steeringAdmission" | "steeringContinuation" | "streamStartedAt" | "suppressOverflowRunEnd" | "suppressProgressTurnRunEnd" | "suppressProviderRetryRunEnd" | "suppressSilentTurnRunEnd" | "toolCatalog" | "turnHadError" | "turnId" | "turnSubagentUsage" | "activateDeferredTools" | "activeTools" | "appendLiveEntry" | "applyHostedSearch" | "claimProviderRetry" | "clearAgentActivity" | "emit" | "forwardAgentEventToExtensions" | "getStatus" | "keepTurnOpenForDelegates" | "providerErrorWithDiagnostics" | "publishDelegationSettlement" | "recordContextCalibration" | "reportMutationTermination" | "retainPendingSteering" | "setAgentActivity" | "setAgentMessages" | "setAgentTools" | "terminateParentTurn">;
 
 export async function handleAgentEventImpl(rtHost: RuntimeHost, event: AgentEvent) {
     rtHost.forwardAgentEventToExtensions(event);
@@ -661,7 +661,7 @@ export async function handleAgentEventImpl(rtHost: RuntimeHost, event: AgentEven
       default:
         break;
     }
-  
+
 }
 
 /** Resolve a bubble left in "streaming" when the run dies without a
@@ -715,7 +715,7 @@ export function finalizeCurrentAssistantImpl(rtHost: RuntimeHost, status: "error
     rtHost.streamStartedAt = undefined;
     rtHost.currentAssistant = undefined;
     rtHost.liveCommentary = undefined;
-  
+
 }
 
 export function appendLiveEntryImpl(rtHost: RuntimeHost, id: string, message: AgentMessage): void {
@@ -728,7 +728,7 @@ export function appendLiveEntryImpl(rtHost: RuntimeHost, id: string, message: Ag
       timestamp: timestampMs(message.timestamp),
       message,
     });
-  
+
 }
 
 /**
@@ -752,5 +752,5 @@ export function applyHostedSearchImpl(rtHost: RuntimeHost, message: AssistantMes
       hostedSearch: next,
     };
     rtHost.emit({ type: "message_update", message: rtHost.currentAssistant });
-  
+
 }

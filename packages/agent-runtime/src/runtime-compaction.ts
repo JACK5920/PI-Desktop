@@ -2,7 +2,7 @@
 // The functions receive the runtime as their first argument so the class keeps
 // a single owner of state while this module owns one cohesive responsibility.
 
-import type { DesktopAgentRuntime } from "./runtime.js";
+import type { RuntimeInternals } from "./runtime-internal.js";
 import { withPiFileOpToolNames } from "./pi-file-ops.js";
 import { randomUUID } from "node:crypto";
 import { type AgentMessage } from "@earendil-works/pi-agent-core";
@@ -20,7 +20,7 @@ import { COMPACTION_RETAINED_TAIL_SHAPE, selectRecentTail } from "./compaction-t
 import { COMPACTION_FALLBACK_KEEP_RECENT_RATIO, COMPACTION_FALLBACK_MARKER, COMPACTION_FALLBACK_MAX_SUMMARY_CHARS, COMPACTION_FALLBACK_MIN_TAIL_SCALE, COMPACTION_FALLBACK_NOTICE_TOKENS, COMPACTION_FALLBACK_NO_SUMMARY, boundedText, compactionEnabled, emptyFileOps, selectRetainedUserMessages, stripCompactionFallbackNotice } from "./runtime-support.js";
 import type { AgentRuntimeDiagnostic, CheckpointBuild, CompactionFailureReason, CompactionRetentionMode, ShapedPreparation } from "./runtime-support.js";
 
-type RuntimeHost = Pick<DesktopAgentRuntime, "activeCompaction" | "agent" | "agentActivity" | "compactionAbort" | "compactionAborted" | "compactionDiagnosticBudget" | "compactionEnabled" | "compactionInProgress" | "compactionRequestShape" | "compactionShapeLogged" | "disposed" | "extensionRunner" | "fullEntries" | "lastCompactionFailure" | "model" | "models" | "onDiagnostic" | "provider" | "sessionId" | "thinkingLevel" | "turnId" | "buildCheckpoint" | "checkpointDetails" | "clearAgentActivity" | "codexShapedPreparation" | "compactionSummaryWouldExceedBudget" | "contextBudget" | "createCheckpoint" | "createFallbackCheckpoint" | "emit" | "emitCompactionDiagnostic" | "emitCompactionFailure" | "emitCompactionFailureDiagnostic" | "fallbackPreparation" | "fallbackRetainedTail" | "generateCompaction" | "installCheckpoint" | "liveSessionContext" | "performCompaction" | "persistCheckpoint" | "prepareCompactionInput" | "prepareFallbackCompactionInput" | "recoverCompactionFailure" | "retainedReasoningForCheckpoint" | "retainedUserMessageBudget" | "runCompaction" | "setAgentActivity" | "summaryInputLimit">;
+type RuntimeHost = Pick<RuntimeInternals, "activeCompaction" | "agent" | "agentActivity" | "compactionAbort" | "compactionAborted" | "compactionDiagnosticBudget" | "compactionEnabled" | "compactionInProgress" | "compactionRequestShape" | "compactionShapeLogged" | "disposed" | "extensionRunner" | "fullEntries" | "lastCompactionFailure" | "model" | "models" | "onDiagnostic" | "provider" | "sessionId" | "thinkingLevel" | "turnId" | "buildCheckpoint" | "checkpointDetails" | "clearAgentActivity" | "codexShapedPreparation" | "compactionSummaryWouldExceedBudget" | "contextBudget" | "createCheckpoint" | "createFallbackCheckpoint" | "emit" | "emitCompactionDiagnostic" | "emitCompactionFailure" | "emitCompactionFailureDiagnostic" | "fallbackPreparation" | "fallbackRetainedTail" | "generateCompaction" | "installCheckpoint" | "liveSessionContext" | "performCompaction" | "persistCheckpoint" | "prepareCompactionInput" | "prepareFallbackCompactionInput" | "recoverCompactionFailure" | "retainedReasoningForCheckpoint" | "retainedUserMessageBudget" | "runCompaction" | "setAgentActivity" | "summaryInputLimit">;
 
 export async function runCompactionImpl(rtHost: RuntimeHost, reason: ContextCompactionReason, willRetry: boolean, retentionMode: CompactionRetentionMode = "completed_turn"): Promise<boolean> {
     if (rtHost.compactionInProgress) return false;
@@ -63,7 +63,7 @@ export async function runCompactionImpl(rtHost: RuntimeHost, reason: ContextComp
         }
       }
     }
-  
+
 }
 
 /**
@@ -108,7 +108,7 @@ export function prepareCompactionInputImpl(rtHost: RuntimeHost, entries: Entry[]
         retentionMode,
       ),
     };
-  
+
 }
 
 export async function generateCompactionImpl(rtHost: RuntimeHost, preparation: ShapedPreparation, signal: AbortSignal): Promise<Awaited<ReturnType<typeof compact>>> {
@@ -160,7 +160,7 @@ export async function generateCompactionImpl(rtHost: RuntimeHost, preparation: S
       rtHost.emitCompactionFailureDiagnostic(requestId, "summary_provider", preparation.tokensBefore, error);
       throw error;
     }
-  
+
 }
 
 /**
@@ -204,7 +204,7 @@ export async function generateChunkedCompactionImpl(rtHost: RuntimeHost, prepara
         details: toJsonValue(details),
       },
     };
-  
+
 }
 
 export async function performCompactionImpl(rtHost: RuntimeHost, reason: ContextCompactionReason, willRetry: boolean, retentionMode: CompactionRetentionMode): Promise<boolean> {
@@ -233,7 +233,7 @@ export async function performCompactionImpl(rtHost: RuntimeHost, reason: Context
       );
     }
     return await rtHost.installCheckpoint(build, reason, willRetry, retentionMode);
-  
+
 }
 
 export async function recoverCompactionFailureImpl(rtHost: RuntimeHost, entries: Entry[], budget: ContextBudget, reason: ContextCompactionReason, willRetry: boolean, preparation: ShapedPreparation | undefined, failureMessage: string, retentionMode: CompactionRetentionMode, failureReason: CompactionFailureReason = "summary_provider"): Promise<boolean> {
@@ -295,7 +295,7 @@ export async function recoverCompactionFailureImpl(rtHost: RuntimeHost, entries:
         return false;
       }
     }
-  
+
 }
 
 /**
@@ -354,7 +354,7 @@ export function createFallbackCheckpointImpl(rtHost: RuntimeHost, preparation: S
         ...rtHost.retainedReasoningForCheckpoint(preparation),
       },
     );
-  
+
 }
 
 export function fallbackPreparationImpl(rtHost: RuntimeHost, entries: Entry[], budget: ContextBudget, preparation?: ShapedPreparation, retentionMode: CompactionRetentionMode = "completed_turn"): ShapedPreparation | undefined {
@@ -386,7 +386,7 @@ export function fallbackPreparationImpl(rtHost: RuntimeHost, entries: Entry[], b
         stripCompactionFallbackNotice(terminal.summary) ??
         sourceInput.value.previousSummary,
     };
-  
+
 }
 
 /**
@@ -414,7 +414,7 @@ export function fallbackRetainedTailImpl(rtHost: RuntimeHost, preparation: Shape
       Math.max(1, Math.floor(Math.min(target, available) * tailScale)),
       { latestUserGoal: retentionMode === "active_turn" },
     );
-  
+
 }
 
 /**
@@ -435,7 +435,7 @@ export function prepareFallbackCompactionInputImpl(rtHost: RuntimeHost, entries:
       ),
       retentionMode,
     );
-  
+
 }
 
 /**
@@ -454,7 +454,7 @@ export function fitSummaryInputToBudgetImpl(rtHost: RuntimeHost, preparation: Sh
       return undefined;
     }
     return reduced;
-  
+
 }
 
 /**
@@ -471,7 +471,7 @@ export function summaryInputLimitImpl(rtHost: RuntimeHost, budget: {
       requestHeadroom: budget.requestHeadroom,
       modelMaxTokens: rtHost.model.maxTokens,
     });
-  
+
 }
 
 export function compactionSummaryWouldExceedBudgetImpl(rtHost: RuntimeHost, preparation: ShapedPreparation, budget: { hardLimit: number; requestHeadroom: number }): boolean {
@@ -485,7 +485,7 @@ export function compactionSummaryWouldExceedBudgetImpl(rtHost: RuntimeHost, prep
     return (
       estimateSummaryPromptTokens(preparation) >= rtHost.summaryInputLimit(budget)
     );
-  
+
 }
 
 /**
@@ -507,7 +507,7 @@ export function planSummaryRequestsImpl(rtHost: RuntimeHost, preparation: Shaped
       summaryInputLimit: rtHost.summaryInputLimit(budget),
       reserveTokens,
     });
-  
+
 }
 
 export function emitCompactionDiagnosticImpl(rtHost: RuntimeHost, kind: AgentRuntimeDiagnostic["kind"], requestId: string, data: Record<string, unknown>): void {
@@ -518,7 +518,7 @@ export function emitCompactionDiagnosticImpl(rtHost: RuntimeHost, kind: AgentRun
       requestId,
       data,
     });
-  
+
 }
 
 export function emitCompactionFailureImpl(rtHost: RuntimeHost, reason: ContextCompactionReason, tokensBefore: number | undefined, message: string): void {
@@ -536,7 +536,7 @@ export function emitCompactionFailureImpl(rtHost: RuntimeHost, reason: ContextCo
         ? { code: "TURN_ABORTED", message: "Context compaction was stopped" }
         : { code: "CONTEXT_COMPACTION_FAILED", message },
     });
-  
+
 }
 
 export function emitCompactionFailureDiagnosticImpl(rtHost: RuntimeHost, requestId: string, reason: CompactionFailureReason, tokensBefore: number | undefined, error: unknown, extra: Record<string, unknown> = {}): void {
@@ -566,7 +566,7 @@ export function emitCompactionFailureDiagnosticImpl(rtHost: RuntimeHost, request
       ...(rtHost.compactionDiagnosticBudget ?? {}),
       ...extra,
     });
-  
+
 }
 
 export async function compactManuallyImpl(rtHost: RuntimeHost): Promise<void> {
@@ -586,7 +586,7 @@ export async function compactManuallyImpl(rtHost: RuntimeHost): Promise<void> {
     } finally {
       if (rtHost.agentActivity?.phase === "compacting") rtHost.clearAgentActivity();
     }
-  
+
 }
 
 export function automaticCompactionNeededImpl(rtHost: RuntimeHost, additionalMessages: AgentMessage[] = []): boolean {
@@ -597,7 +597,7 @@ export function automaticCompactionNeededImpl(rtHost: RuntimeHost, additionalMes
       rtHost.compactionEnabled &&
       budget.tokens >= automaticCompactionThresholdFor(budget)
     );
-  
+
 }
 
 export function automaticCompactionWouldExceedHardLimitImpl(rtHost: RuntimeHost, additionalMessages: AgentMessage[] = []): boolean {
@@ -605,7 +605,7 @@ export function automaticCompactionWouldExceedHardLimitImpl(rtHost: RuntimeHost,
     const messages = [...context.messages, ...additionalMessages];
     const budget = rtHost.contextBudget(messages);
     return budget.tokens >= budget.hardLimit;
-  
+
 }
 
 /**
@@ -663,5 +663,5 @@ export function codexShapedPreparationImpl(rtHost: RuntimeHost, preparation: Com
       retainedTail: selectRetainedUserMessages(candidates, retainedUserTokens),
       fileOps,
     };
-  
+
 }

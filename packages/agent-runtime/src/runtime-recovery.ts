@@ -2,7 +2,7 @@
 // The functions receive the runtime as their first argument so the class keeps
 // a single owner of state while this module owns one cohesive responsibility.
 
-import type { DesktopAgentRuntime } from "./runtime.js";
+import type { RuntimeInternals } from "./runtime-internal.js";
 import type { AgentActivityError } from "@pi-desktop/shared";
 import { checkpointGeneration } from "@pi-desktop/shared";
 import { classifyAgentError } from "./agent-errors.js";
@@ -13,7 +13,7 @@ import { rebuildNodeNetworkTransport } from "./node-proxy.js";
 import { explainsProviderFetchFailure, withProviderFetchFailure, type ProviderFetchFailure } from "./provider-transport-recovery.js";
 import { PROGRESS_TURN_NUDGE, SILENT_TURN_NUDGE } from "./runtime-support.js";
 
-type RuntimeHost = Pick<DesktopAgentRuntime, "activeCompaction" | "activeProviderRetryAttempt" | "agent" | "allowSilentCompletion" | "compactionAborted" | "disposed" | "infiniteProviderRetry" | "mutationFailureCounts" | "mutationRecoveryGraces" | "overflowRecoveryAttempted" | "overflowRecoveryInProgress" | "pendingMutationTermination" | "pendingOverflow" | "pendingProgressTurnRerun" | "pendingProviderRetry" | "pendingSilentTurnRerun" | "progressTurnRerunAttempted" | "progressTurnRerunInProgress" | "providerFetchFailure" | "providerRateLimitRetryAttempt" | "providerRequestBytes" | "providerRequestMessages" | "providerResponseStatus" | "providerRetryAbort" | "providerRetryHeaders" | "providerRetryInProgress" | "providerTransientRetryAttempt" | "providerTransportHealth" | "requestStartedAt" | "sessionId" | "silentTurnRerunAttempted" | "silentTurnRerunInProgress" | "suppressOverflowRunEnd" | "suppressProgressTurnRunEnd" | "suppressProviderRetryRunEnd" | "suppressSilentTurnRunEnd" | "turnHadError" | "agentSystemPromptContent" | "clearMutationRecovery" | "emit" | "finalizeCurrentAssistant" | "rerunProgressOnlyTurn" | "rerunSilentTurn" | "retryActivityError" | "retryPendingProviderFailure" | "runCompaction" | "setAgentActivity" | "setAgentMessages" | "setAgentSystemPrompt" | "terminateParentTurn" | "waitForIdleAndSteering">;
+type RuntimeHost = Pick<RuntimeInternals, "activeCompaction" | "activeProviderRetryAttempt" | "agent" | "allowSilentCompletion" | "compactionAborted" | "disposed" | "infiniteProviderRetry" | "mutationFailureCounts" | "mutationRecoveryGraces" | "overflowRecoveryAttempted" | "overflowRecoveryInProgress" | "pendingMutationTermination" | "pendingOverflow" | "pendingProgressTurnRerun" | "pendingProviderRetry" | "pendingSilentTurnRerun" | "progressTurnRerunAttempted" | "progressTurnRerunInProgress" | "providerFetchFailure" | "providerRateLimitRetryAttempt" | "providerRequestBytes" | "providerRequestMessages" | "providerResponseStatus" | "providerRetryAbort" | "providerRetryHeaders" | "providerRetryInProgress" | "providerTransientRetryAttempt" | "providerTransportHealth" | "requestStartedAt" | "sessionId" | "silentTurnRerunAttempted" | "silentTurnRerunInProgress" | "suppressOverflowRunEnd" | "suppressProgressTurnRunEnd" | "suppressProviderRetryRunEnd" | "suppressSilentTurnRunEnd" | "turnHadError" | "agentSystemPromptContent" | "clearMutationRecovery" | "emit" | "finalizeCurrentAssistant" | "rerunProgressOnlyTurn" | "rerunSilentTurn" | "retryActivityError" | "retryPendingProviderFailure" | "runCompaction" | "setAgentActivity" | "setAgentMessages" | "setAgentSystemPrompt" | "terminateParentTurn" | "waitForIdleAndSteering">;
 
 /**
    * Run whatever recovery the finished loop armed for itself. Overflow, a
@@ -87,7 +87,7 @@ export async function runPendingRecoveriesImpl(rtHost: RuntimeHost): Promise<boo
       await rtHost.rerunProgressOnlyTurn();
     }
     return true;
-  
+
 }
 
 export async function retryPendingProviderFailureImpl(rtHost: RuntimeHost): Promise<void> {
@@ -151,7 +151,7 @@ export async function retryPendingProviderFailureImpl(rtHost: RuntimeHost): Prom
       rtHost.providerRetryInProgress = false;
       rtHost.suppressProviderRetryRunEnd = false;
     }
-  
+
 }
 
 export function providerErrorWithDiagnosticsImpl(rtHost: RuntimeHost, error: ReturnType<typeof classifyAgentError>, phase: "request" | "stream", providerWaitMs?: number, streamMs?: number): ReturnType<typeof classifyAgentError> {
@@ -204,7 +204,7 @@ export function providerErrorWithDiagnosticsImpl(rtHost: RuntimeHost, error: Ret
         ...(retryAttempt > 0 ? { retryAttempt } : {}),
       },
     };
-  
+
 }
 
 /**
@@ -245,7 +245,7 @@ export function claimProviderRetryImpl(rtHost: RuntimeHost, error: ReturnType<ty
     const attempt = ++rtHost.providerTransientRetryAttempt;
     rtHost.activeProviderRetryAttempt = attempt;
     return attempt;
-  
+
 }
 
 /**
@@ -283,7 +283,7 @@ export function resetRunRecoveryStateImpl(rtHost: RuntimeHost): void {
     rtHost.clearMutationRecovery("parent");
     rtHost.pendingMutationTermination = undefined;
     rtHost.turnHadError = false;
-  
+
 }
 
 /**
@@ -321,7 +321,7 @@ export async function rerunSilentTurnImpl(rtHost: RuntimeHost): Promise<void> {
       rtHost.silentTurnRerunInProgress = false;
       rtHost.suppressSilentTurnRunEnd = false;
     }
-  
+
 }
 
 /**
@@ -358,7 +358,7 @@ export async function rerunProgressOnlyTurnImpl(rtHost: RuntimeHost): Promise<vo
       rtHost.progressTurnRerunInProgress = false;
       rtHost.suppressProgressTurnRunEnd = false;
     }
-  
+
 }
 
 export function retryActivityErrorImpl(rtHost: RuntimeHost, error: ReturnType<typeof classifyAgentError>): AgentActivityError {
@@ -383,7 +383,7 @@ export function retryActivityErrorImpl(rtHost: RuntimeHost, error: ReturnType<ty
         ? { networkCode: detailNetworkCode }
         : {}),
     };
-  
+
 }
 
 /**
@@ -409,7 +409,7 @@ export function recoverProviderTransportImpl(rtHost: RuntimeHost, failure: Provi
         result.rebuilt ? "rebuilt after" : "rebuild skipped within throttling for"
       } a ${failure.category} failure (session=${rtHost.sessionId} route=${result.route})\n`,
     );
-  
+
 }
 
 export function clearMutationRecoveryImpl(rtHost: RuntimeHost, owner: string): void {
@@ -420,5 +420,5 @@ export function clearMutationRecoveryImpl(rtHost: RuntimeHost, owner: string): v
     for (const key of rtHost.mutationRecoveryGraces) {
       if (key.startsWith(prefix)) rtHost.mutationRecoveryGraces.delete(key);
     }
-  
+
 }

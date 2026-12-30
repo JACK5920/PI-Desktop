@@ -2,7 +2,7 @@
 // The functions receive the runtime as their first argument so the class keeps
 // a single owner of state while this module owns one cohesive responsibility.
 
-import type { DesktopAgentRuntime } from "./runtime.js";
+import type { RuntimeInternals } from "./runtime-internal.js";
 import { randomUUID } from "node:crypto";
 import { type AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
@@ -17,7 +17,7 @@ import type { ProjectInstructions } from "./project-instructions.js";
 import { DELEGATION_DEFAULT_MODEL_GUIDANCE, DELEGATION_MODEL_OPT_IN_GUIDANCE, PATH_MUTATING_TOOLS, TASKWAIT_DEFAULT_TIMEOUT_SECONDS, TASKWAIT_MAX_TIMEOUT_SECONDS, delegationSummary, formatDelegationHeartbeat, formatDelegationResults } from "./runtime-support.js";
 import type { DelegationRecord } from "./runtime-support.js";
 
-type RuntimeHost = Pick<DesktopAgentRuntime, "batchPlanner" | "builtinTools" | "delegationChains" | "delegations" | "disposed" | "host" | "infiniteProviderRetry" | "onEvent" | "pendingSteering" | "provider" | "runCancelled" | "scratchDir" | "sessionId" | "steeringWaitAbort" | "subagentModelKeys" | "subagentOverrideProviders" | "subagentProviders" | "subagents" | "thinkingLevel" | "toolCatalog" | "turnEpoch" | "turnHadError" | "turnId" | "availableSubagentModelKeys" | "beginDelegationWait" | "delegateNeedsWorktree" | "delegationModelKeyFor" | "endDelegationWait" | "finishDelegation" | "isDefinitionPinOverride" | "isSessionModelOverride" | "noHistoryResumeMessage" | "noteDelegationActivity" | "preparePathToolCall" | "publishDelegationSettlement" | "registerBatchCall" | "resolveOwnToolOutcome" | "resolveResumeChain" | "resolveSubagentModel" | "resumedChainProvider" | "runningDelegationIds" | "runningDelegations" | "scopeDelegateTools" | "seedResumedDelegate" | "settleDelegateWorktree" | "settleDelegation" | "stopSubagents" | "subagentGuidance" | "subagentProvider" | "subagentToolError" | "waitForDelegations">;
+type RuntimeHost = Pick<RuntimeInternals, "batchPlanner" | "builtinTools" | "delegationChains" | "delegations" | "disposed" | "host" | "infiniteProviderRetry" | "onEvent" | "pendingSteering" | "provider" | "runCancelled" | "scratchDir" | "sessionId" | "steeringWaitAbort" | "subagentModelKeys" | "subagentOverrideProviders" | "subagentProviders" | "subagents" | "thinkingLevel" | "toolCatalog" | "turnEpoch" | "turnHadError" | "turnId" | "availableSubagentModelKeys" | "beginDelegationWait" | "delegateNeedsWorktree" | "delegationModelKeyFor" | "endDelegationWait" | "finishDelegation" | "isDefinitionPinOverride" | "isSessionModelOverride" | "noHistoryResumeMessage" | "noteDelegationActivity" | "preparePathToolCall" | "publishDelegationSettlement" | "registerBatchCall" | "resolveOwnToolOutcome" | "resolveResumeChain" | "resolveSubagentModel" | "resumedChainProvider" | "runningDelegationIds" | "runningDelegations" | "scopeDelegateTools" | "seedResumedDelegate" | "settleDelegateWorktree" | "settleDelegation" | "stopSubagents" | "subagentGuidance" | "subagentProvider" | "subagentToolError" | "waitForDelegations">;
 
 /**
    * `Task`: delegate one bounded piece of work to a subagent (ADR 0062).
@@ -450,7 +450,7 @@ export function buildSubagentToolImpl(rtHost: RuntimeHost): AgentTool {
         };
       },
     };
-  
+
 }
 
 /** `TaskWait`: converge on running delegations (ADR 0089). */
@@ -607,7 +607,7 @@ export function buildSubagentWaitToolImpl(rtHost: RuntimeHost): AgentTool {
         };
       },
     };
-  
+
 }
 
 /** `TaskList`: report on the session's delegations (ADR 0089). */
@@ -658,7 +658,7 @@ export function buildSubagentListToolImpl(rtHost: RuntimeHost): AgentTool {
         };
       },
     };
-  
+
 }
 
 /** `TaskStop`: stop running delegations (ADR 0089). */
@@ -685,5 +685,5 @@ export function buildSubagentStopToolImpl(rtHost: RuntimeHost): AgentTool {
         return rtHost.stopSubagents(ids);
       },
     };
-  
+
 }

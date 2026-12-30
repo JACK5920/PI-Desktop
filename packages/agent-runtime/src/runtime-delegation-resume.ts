@@ -2,7 +2,7 @@
 // The functions receive the runtime as their first argument so the class keeps
 // a single owner of state while this module owns one cohesive responsibility.
 
-import type { DesktopAgentRuntime } from "./runtime.js";
+import type { RuntimeInternals } from "./runtime-internal.js";
 import { type AgentMessage, type AgentTool, type AgentToolResult } from "@earendil-works/pi-agent-core";
 import { OAUTH_AUTH_KIND } from "@pi-desktop/shared";
 import type { SubagentDefinition } from "@pi-desktop/shared";
@@ -15,7 +15,7 @@ import { projectInstructionsPrompt } from "./project-instructions-prompt.js";
 import { pluginSkillsPrompt, SKILL_TOOL_NAME } from "./plugin-skills-prompt.js";
 import { DELEGATION_DEFAULT_MODEL_GUIDANCE, DELEGATION_MODEL_OPT_IN_GUIDANCE, commandShellGuidance, formatScratchDirForShell, shellScratchVariable } from "./runtime-support.js";
 
-type RuntimeHost = Pick<DesktopAgentRuntime, "commandShell" | "delegatePermissionScopes" | "delegateWorktrees" | "delegatedToolCallIds" | "delegationChains" | "disposed" | "failedHostToolCalls" | "host" | "instructionExecution" | "mutationOwners" | "pluginSkills" | "projectInstructions" | "provider" | "scratchDir" | "sessionId" | "subagentModelKeys" | "subagentOverrideProviders" | "subagentProviders" | "toolCatalog" | "transcriptHistory" | "availableSubagentModelKeys" | "resolveSubagentModel" | "runningDelegationIds" | "subagentProvider" | "unknownResumeMessage">;
+type RuntimeHost = Pick<RuntimeInternals, "commandShell" | "delegatePermissionScopes" | "delegateWorktrees" | "delegatedToolCallIds" | "delegationChains" | "disposed" | "failedHostToolCalls" | "host" | "instructionExecution" | "mutationOwners" | "pluginSkills" | "projectInstructions" | "provider" | "scratchDir" | "sessionId" | "subagentModelKeys" | "subagentOverrideProviders" | "subagentProviders" | "toolCatalog" | "transcriptHistory" | "availableSubagentModelKeys" | "resolveSubagentModel" | "runningDelegationIds" | "subagentProvider" | "unknownResumeMessage">;
 
 /**
    * Resolve a `Task.resume` id to its chain, or fail with a message that tells
@@ -58,7 +58,7 @@ export function resolveResumeChainImpl(rtHost: RuntimeHost, resume: string, agen
           message: `Delegation ${resume} has read too much to resume cheaply. Start a new delegation and point it at the specific files it should re-read.`,
         };
     }
-  
+
 }
 
 /**
@@ -90,7 +90,7 @@ export async function resumedChainProviderImpl(rtHost: RuntimeHost, chain: Deleg
       rtHost.provider,
       ...[...keys].map(binding),
     ].find(matches);
-  
+
 }
 
 /**
@@ -116,7 +116,7 @@ export function seedResumedDelegateImpl(rtHost: RuntimeHost, chain: DelegationCh
       model,
       budget: contextBudgetLimitsFor(model),
     });
-  
+
 }
 
 /**
@@ -143,7 +143,7 @@ export function isDefinitionPinOverrideImpl(rtHost: RuntimeHost, definition: Sub
       requestedProvider === pinProvider &&
       requestedModel === definition.model.modelId.toLowerCase()
     );
-  
+
 }
 
 /**
@@ -172,7 +172,7 @@ export function isSessionModelOverrideImpl(rtHost: RuntimeHost, key: string): bo
           value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "") ===
           requestedProvider,
       );
-  
+
 }
 
 /**
@@ -228,7 +228,7 @@ export async function resolveSubagentModelImpl(rtHost: RuntimeHost, key: string,
     }
     signal?.throwIfAborted();
     return undefined;
-  
+
 }
 
 /**
@@ -264,7 +264,7 @@ export function subagentModelSummaryImpl(rtHost: RuntimeHost): string | undefine
       "Pick cheaper/faster models for simple searches and read-only reviews. Reserve expensive reasoning models for complex multi-step analysis.",
     );
     return lines.join("\n");
-  
+
 }
 
 /**
@@ -280,7 +280,7 @@ export function availableSubagentModelKeysImpl(rtHost: RuntimeHost): string[] {
     }
     for (const key of Object.keys(rtHost.subagentOverrideProviders)) keys.add(key);
     return [...keys];
-  
+
 }
 
 /** The delegation-model key a resolved binding is registered under, if any. */
@@ -294,7 +294,7 @@ export function delegationModelKeyForImpl(rtHost: RuntimeHost, provider: Runtime
       if (candidate === provider) return key;
     }
     return undefined;
-  
+
 }
 
 /** Provider a delegate runs on: the definition's pin resolved by Electron
@@ -302,7 +302,7 @@ export function delegationModelKeyForImpl(rtHost: RuntimeHost, provider: Runtime
 export function subagentProviderImpl(rtHost: RuntimeHost, definition: SubagentDefinition): RuntimeProviderConfig | undefined {
     if (!definition.model) return rtHost.provider;
     return rtHost.subagentProviders[subagentModelKey(definition.model)];
-  
+
 }
 
 /**
@@ -341,7 +341,7 @@ export function subagentGuidanceImpl(rtHost: RuntimeHost, definition: SubagentDe
     const projectPrompt = projectInstructionsPrompt(instructions ?? undefined);
     if (projectPrompt) blocks.push(projectPrompt);
     return blocks;
-  
+
 }
 
 /** Wrap a delegate's tools with its permission and mutation-recovery scope. */
@@ -371,7 +371,7 @@ export function scopeDelegateToolsImpl(rtHost: RuntimeHost, tools: AgentTool[], 
         }
       },
     }));
-  
+
 }
 
 /**
@@ -386,7 +386,7 @@ export function subagentToolErrorImpl(rtHost: RuntimeHost, toolCallId: string, t
       content: [{ type: "text", text }],
       details: { error: text },
     };
-  
+
 }
 
 /**
@@ -400,7 +400,7 @@ export function noHistoryResumeMessageImpl(rtHost: RuntimeHost, resume: string):
         runningDelegationIds: rtHost.runningDelegationIds(),
       }),
     );
-  
+
 }
 
 export function unknownResumeMessageImpl(rtHost: RuntimeHost, resume: string): string {
@@ -410,5 +410,5 @@ export function unknownResumeMessageImpl(rtHost: RuntimeHost, resume: string): s
         runningDelegationIds: rtHost.runningDelegationIds(),
       }),
     );
-  
+
 }

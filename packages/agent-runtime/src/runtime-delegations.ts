@@ -2,7 +2,7 @@
 // The functions receive the runtime as their first argument so the class keeps
 // a single owner of state while this module owns one cohesive responsibility.
 
-import type { DesktopAgentRuntime } from "./runtime.js";
+import type { RuntimeInternals } from "./runtime-internal.js";
 import { settledDelegationMessage } from "./delegation-message.js";
 import type { AgentActivityAgentPhase, AgentEventEnvelope, UiMessage } from "@pi-desktop/shared";
 import { addUsage } from "@pi-desktop/shared";
@@ -12,7 +12,7 @@ import { MAX_SUBAGENT_REPORT_CHARS, type SubagentRunResult } from "./subagent.js
 import { MAX_RETAINED_DELEGATIONS, delegateWorktreeNote, delegationSummary, waitingSubagentsActivity } from "./runtime-support.js";
 import type { DelegateWorktreeSettlement, DelegationRecord, ToolStartEvent } from "./runtime-support.js";
 
-type RuntimeHost = Pick<DesktopAgentRuntime, "acceptingSteering" | "agentActivity" | "appendedDelegationRowIds" | "delegateMutationTerminations" | "delegateToolCalls" | "delegationChains" | "delegationWaitTargets" | "delegations" | "disposed" | "host" | "runCancelled" | "sessionId" | "steeringWaitAbort" | "transcriptHistory" | "turnEpoch" | "turnHadError" | "turnSubagentUsage" | "workspaceRoot" | "abortRunningDelegations" | "appendDelegationRow" | "clearAgentActivity" | "clearMutationRecovery" | "emit" | "pendingCurrentTurnDelegations" | "pruneFinishedDelegations" | "publishDelegationSettlement" | "refreshDelegationWait" | "retainPendingSteering" | "runningDelegations" | "setAgentActivity" | "settleDelegateWorktree" | "settleDelegation" | "toolRowFromEnvelope" | "touchDelegationPhase">;
+type RuntimeHost = Pick<RuntimeInternals, "acceptingSteering" | "agentActivity" | "appendedDelegationRowIds" | "delegateMutationTerminations" | "delegateToolCalls" | "delegationChains" | "delegationWaitTargets" | "delegations" | "disposed" | "host" | "runCancelled" | "sessionId" | "steeringWaitAbort" | "transcriptHistory" | "turnEpoch" | "turnHadError" | "turnSubagentUsage" | "workspaceRoot" | "abortRunningDelegations" | "appendDelegationRow" | "clearAgentActivity" | "clearMutationRecovery" | "emit" | "pendingCurrentTurnDelegations" | "pruneFinishedDelegations" | "publishDelegationSettlement" | "refreshDelegationWait" | "retainPendingSteering" | "runningDelegations" | "setAgentActivity" | "settleDelegateWorktree" | "settleDelegation" | "toolRowFromEnvelope" | "touchDelegationPhase">;
 
 /** Records a settled run and wakes every TaskWait waiting on it. */
 export function settleDelegationImpl(rtHost: RuntimeHost, record: DelegationRecord, result: SubagentRunResult): void {
@@ -60,7 +60,7 @@ export function settleDelegationImpl(rtHost: RuntimeHost, record: DelegationReco
       // cache mid-session (ADR 0337).
       rtHost.pruneFinishedDelegations();
     }
-  
+
 }
 
 /** Shared cancellation path for TaskStop and explicit desktop controls. */
@@ -113,7 +113,7 @@ export async function stopSubagentsImpl(rtHost: RuntimeHost, ids: string[] = [])
           : {}),
       },
     };
-  
+
 }
 
 export function noteDelegationActivityImpl(rtHost: RuntimeHost, record: DelegationRecord, envelope: AgentEventEnvelope): void {
@@ -161,7 +161,7 @@ export function noteDelegationActivityImpl(rtHost: RuntimeHost, record: Delegati
       );
       if (thinking && !text) rtHost.touchDelegationPhase(record, "thinking");
     }
-  
+
 }
 
 /**
@@ -188,7 +188,7 @@ export function appendDelegationRowImpl(rtHost: RuntimeHost, record: DelegationR
       const { files, lineCount } = extractReadFiles([tagged]);
       rtHost.delegationChains.noteReads(record.delegateSessionId, files, lineCount);
     }
-  
+
 }
 
 export function publishDelegationSettlementImpl(rtHost: RuntimeHost, record: DelegationRecord): void {
@@ -203,7 +203,7 @@ export function publishDelegationSettlementImpl(rtHost: RuntimeHost, record: Del
       },
       record.taskTurnId,
     );
-  
+
 }
 
 /**
@@ -221,7 +221,7 @@ export async function finishDelegationImpl(rtHost: RuntimeHost, record: Delegati
       if (note) result = { ...result, report: result.report ? `${result.report}\n\n${note}` : note };
     }
     rtHost.settleDelegation(record, result);
-  
+
 }
 
 /** Ask host-core to settle a delegate worktree; returns a report note. */
@@ -238,7 +238,7 @@ export async function settleDelegateWorktreeImpl(rtHost: RuntimeHost, worktreeKe
         error instanceof Error ? error.message : String(error)
       }); the subagent's changes are kept. Continue with ${resume} to retry.`;
     }
-  
+
 }
 
 /**
@@ -251,7 +251,7 @@ export function delegateNeedsWorktreeImpl(rtHost: RuntimeHost, toolNames: readon
       rtHost.workspaceRoot !== undefined &&
       toolNames.some((name) => name === "Write" || name === "Edit")
     );
-  
+
 }
 
 /** Cap retained history so a long session cannot grow the registry forever.
@@ -264,7 +264,7 @@ export function pruneFinishedDelegationsImpl(rtHost: RuntimeHost): void {
     for (const record of finished.slice(0, Math.max(0, excess))) {
       rtHost.delegations.delete(record.delegationId);
     }
-  
+
 }
 
 export function touchDelegationPhaseImpl(rtHost: RuntimeHost, record: DelegationRecord, phase: AgentActivityAgentPhase, toolName?: string): void {
@@ -273,28 +273,28 @@ export function touchDelegationPhaseImpl(rtHost: RuntimeHost, record: Delegation
     record.lastPhase = phase;
     if (toolName) record.lastToolName = toolName;
     rtHost.refreshDelegationWait();
-  
+
 }
 
 export function runningDelegationsImpl(rtHost: RuntimeHost): DelegationRecord[] {
     return [...rtHost.delegations.values()].filter(
       (record) => record.status === "running",
     );
-  
+
 }
 
 export function currentTurnDelegationsImpl(rtHost: RuntimeHost): DelegationRecord[] {
     return rtHost.runningDelegations().filter(
       (record) => record.startedEpoch === rtHost.turnEpoch,
     );
-  
+
 }
 
 export function abortDelegationsFromPreviousTurnsImpl(rtHost: RuntimeHost): void {
     for (const record of rtHost.runningDelegations()) {
       if (record.startedEpoch !== rtHost.turnEpoch) record.abort();
     }
-  
+
 }
 
 export function beginDelegationWaitImpl(rtHost: RuntimeHost, targets: DelegationRecord[]): void {
@@ -306,7 +306,7 @@ export function beginDelegationWaitImpl(rtHost: RuntimeHost, targets: Delegation
         ? rtHost.agentActivity.since
         : Date.now();
     rtHost.setAgentActivity(waitingSubagentsActivity(targets, since));
-  
+
 }
 
 export function endDelegationWaitImpl(rtHost: RuntimeHost): void {
@@ -314,7 +314,7 @@ export function endDelegationWaitImpl(rtHost: RuntimeHost): void {
     if (rtHost.agentActivity?.phase === "waiting-subagents") {
       rtHost.clearAgentActivity();
     }
-  
+
 }
 
 export function refreshDelegationWaitImpl(rtHost: RuntimeHost): void {
@@ -334,7 +334,7 @@ export function refreshDelegationWaitImpl(rtHost: RuntimeHost): void {
         rtHost.agentActivity.since,
       ),
     );
-  
+
 }
 
 /** D328 keeps the turn open on parent idle, not on a fatal parent error. */
@@ -345,7 +345,7 @@ export function keepTurnOpenForDelegatesImpl(rtHost: RuntimeHost): boolean {
       !rtHost.runCancelled &&
       !rtHost.turnHadError
     );
-  
+
 }
 
 /**
@@ -360,7 +360,7 @@ export function terminateParentTurnImpl(rtHost: RuntimeHost): void {
     rtHost.abortRunningDelegations(!rtHost.runCancelled && !rtHost.disposed);
     rtHost.delegationWaitTargets = undefined;
     rtHost.clearAgentActivity();
-  
+
 }
 
 /**
@@ -379,7 +379,7 @@ export function pendingCurrentTurnDelegationsImpl(rtHost: RuntimeHost): Delegati
         record.status !== "stopped" &&
         record.status !== "aborted",
     );
-  
+
 }
 
 /** Every delegation still working; a resume of one is a queueing attempt. */
@@ -387,7 +387,7 @@ export function runningDelegationIdsImpl(rtHost: RuntimeHost): Set<string> {
     return new Set(
       rtHost.runningDelegations().map((record) => record.delegationId),
     );
-  
+
 }
 
 /** Abort every running delegation (user Stop, dispose, parent fatal error). */
@@ -396,7 +396,7 @@ export function abortRunningDelegationsImpl(rtHost: RuntimeHost, parentErrorInte
       record.parentErrorInterrupted = parentErrorInterrupted;
       record.abort();
     }
-  
+
 }
 
 /**
@@ -433,5 +433,5 @@ export function waitForDelegationsImpl(rtHost: RuntimeHost, targets: DelegationR
           ? undefined
           : setTimeout(() => finish(true), Math.max(0, deadline - Date.now()));
     });
-  
+
 }

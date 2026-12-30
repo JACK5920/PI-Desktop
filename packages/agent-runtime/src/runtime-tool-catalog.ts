@@ -2,7 +2,7 @@
 // The functions receive the runtime as their first argument so the class keeps
 // a single owner of state while this module owns one cohesive responsibility.
 
-import type { DesktopAgentRuntime } from "./runtime.js";
+import type { RuntimeInternals } from "./runtime-internal.js";
 import { MAX_MUTATION_RECOVERY_FAILURES, BASH_PATCH_FAILURE_KEY, RECOVERABLE_MUTATION_ERROR_CODES, mutationFailureKey, isPatchCommand, mutationTerminationMessage } from "./mutation-recovery.js";
 import { buildJobTools } from "./background-job-tools.js";
 import { imageGenerationDescription } from "./image-generation/tool.js";
@@ -23,7 +23,7 @@ import { SKILL_TOOL_NAME } from "./plugin-skills-prompt.js";
 import { ASK_TOOL_NAME, PATH_MUTATING_TOOLS, READ_ONLY_CORE_TOOLS, TASKWAIT_DEFAULT_TIMEOUT_SECONDS, TASKWAIT_MAX_TIMEOUT_SECONDS, TOOL_ABORT_GRACE_MS, TOOL_OUTPUT_UPDATE_THROTTLE_MS, appendToolProgress, commandShellToolDescription, commandTimeoutMs, compactionEnabled, normalizeToolParams, requireAliasedParams, withoutInlineBinary } from "./runtime-support.js";
 import { buildToolParameters } from "./runtime-tool-parameters.js";
 
-type RuntimeHost = Pick<DesktopAgentRuntime, "activeApprovedExecution" | "activeGoalExecution" | "activeToolAborts" | "activeToolCalls" | "activeToolProgressCleanups" | "batchPlanner" | "builtinTools" | "commandShell" | "compactionEnabled" | "computerUseEnabled" | "delegateMutationTerminations" | "delegatePermissionScopes" | "delegateWorktrees" | "delegatedToolCallIds" | "disposed" | "extensionRunner" | "failedHostToolCalls" | "host" | "instructionExecution" | "jevApiKey" | "mode" | "mutationFailureCounts" | "mutationOwners" | "mutationRecoveryGraces" | "pendingMutationTermination" | "pendingSteering" | "pluginSkills" | "pluginTools" | "preparedPathToolArgs" | "projectPath" | "provider" | "remoteWorkspace" | "runCancelled" | "scratchDir" | "sessionId" | "steeringAdmission" | "steeringWaitAbort" | "subagents" | "terminatingToolCalls" | "turnHadError" | "turnId" | "visualizationsDir" | "workspaceRoot" | "writeLocks" | "buildContextCompactionTool" | "buildEnterModeTool" | "buildGoalReportTool" | "buildSubagentListTool" | "buildSubagentStopTool" | "buildSubagentTool" | "buildSubagentWaitTool" | "buildSubmitTool" | "loadPathInstructions" | "normalizeAskQuestions" | "pathLockKey" | "waitForAskTool" | "waitForBatchWritableDelegations">;
+type RuntimeHost = Pick<RuntimeInternals, "activeApprovedExecution" | "activeGoalExecution" | "activeToolAborts" | "activeToolCalls" | "activeToolProgressCleanups" | "batchPlanner" | "builtinTools" | "commandShell" | "compactionEnabled" | "computerUseEnabled" | "delegateMutationTerminations" | "delegatePermissionScopes" | "delegateWorktrees" | "delegatedToolCallIds" | "disposed" | "extensionRunner" | "failedHostToolCalls" | "host" | "instructionExecution" | "jevApiKey" | "mode" | "mutationFailureCounts" | "mutationOwners" | "mutationRecoveryGraces" | "pendingMutationTermination" | "pendingSteering" | "pluginSkills" | "pluginTools" | "preparedPathToolArgs" | "projectPath" | "provider" | "remoteWorkspace" | "runCancelled" | "scratchDir" | "sessionId" | "steeringAdmission" | "steeringWaitAbort" | "subagents" | "terminatingToolCalls" | "turnHadError" | "turnId" | "visualizationsDir" | "workspaceRoot" | "writeLocks" | "buildContextCompactionTool" | "buildEnterModeTool" | "buildGoalReportTool" | "buildSubagentListTool" | "buildSubagentStopTool" | "buildSubagentTool" | "buildSubagentWaitTool" | "buildSubmitTool" | "loadPathInstructions" | "normalizeAskQuestions" | "pathLockKey" | "waitForAskTool" | "waitForBatchWritableDelegations">;
 
 export function buildToolDefinitionsImpl(rtHost: RuntimeHost): AgentTool[] {
     // With a scratch dir provisioned, file tools accept absolute paths into
@@ -768,5 +768,5 @@ export function buildToolDefinitionsImpl(rtHost: RuntimeHost): AgentTool[] {
       ...contextTools,
       ...extensionTools,
     ];
-  
+
 }

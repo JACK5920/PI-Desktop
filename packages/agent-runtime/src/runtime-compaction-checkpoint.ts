@@ -2,7 +2,7 @@
 // The functions receive the runtime as their first argument so the class keeps
 // a single owner of state while this module owns one cohesive responsibility.
 
-import type { DesktopAgentRuntime } from "./runtime.js";
+import type { RuntimeInternals } from "./runtime-internal.js";
 import { randomUUID } from "node:crypto";
 import { type AgentMessage } from "@earendil-works/pi-agent-core";
 import { type Usage } from "@earendil-works/pi-ai";
@@ -20,7 +20,7 @@ import { compactionSummaryOutputBudget } from "./compaction-summary-input.js";
 import { CONTEXT_ROLLOVER_SUMMARY, retainedTailForContext } from "./runtime-support.js";
 import type { CheckpointBuild, CheckpointBuildSuccess, CheckpointPersistResult, CompactionRetentionMode, CompactionStrategy, ShapedPreparation } from "./runtime-support.js";
 
-type RuntimeHost = Pick<DesktopAgentRuntime, "activeCompaction" | "agent" | "compactionDiagnosticBudget" | "compactionStrategy" | "contextFallbackReminderClaimed" | "contextReminderClaimed" | "fullEntries" | "host" | "model" | "provider" | "sessionId" | "systemJournal" | "buildRolloverCheckpoint" | "checkpointDetails" | "checkpointDetailsWithGeneration" | "contextBudget" | "createCheckpoint" | "emit" | "emitCompactionFailure" | "emitCompactionFailureDiagnostic" | "entriesWithCompaction" | "fitSummaryInputToBudget" | "generateChunkedCompaction" | "generateCompaction" | "liveSessionContext" | "persistCheckpoint" | "planSummaryRequests" | "prepareCompactionInput" | "reasoningReplayIdentity" | "recoverCompactionFailure" | "retainedReasoningForCheckpoint" | "retainedUserMessageBudget">;
+type RuntimeHost = Pick<RuntimeInternals, "activeCompaction" | "agent" | "compactionDiagnosticBudget" | "compactionStrategy" | "contextFallbackReminderClaimed" | "contextReminderClaimed" | "fullEntries" | "host" | "model" | "provider" | "sessionId" | "systemJournal" | "buildRolloverCheckpoint" | "checkpointDetails" | "checkpointDetailsWithGeneration" | "contextBudget" | "createCheckpoint" | "emit" | "emitCompactionFailure" | "emitCompactionFailureDiagnostic" | "entriesWithCompaction" | "fitSummaryInputToBudget" | "generateChunkedCompaction" | "generateCompaction" | "liveSessionContext" | "persistCheckpoint" | "planSummaryRequests" | "prepareCompactionInput" | "reasoningReplayIdentity" | "recoverCompactionFailure" | "retainedReasoningForCheckpoint" | "retainedUserMessageBudget">;
 
 /**
    * Produce a checkpoint without touching the session: no persistence, no
@@ -178,7 +178,7 @@ export async function buildCheckpointImpl(rtHost: RuntimeHost, signal: AbortSign
         },
       ),
     };
-  
+
 }
 
 /**
@@ -221,7 +221,7 @@ export function buildRolloverCheckpointImpl(rtHost: RuntimeHost, entries: Entry[
         },
       ),
     };
-  
+
 }
 
 export function createCheckpointImpl(rtHost: RuntimeHost, preparation: ShapedPreparation, throughMessageId: string, summary: string, usage?: Usage, details?: unknown): ContextCompactionRecord {
@@ -238,7 +238,7 @@ export function createCheckpointImpl(rtHost: RuntimeHost, preparation: ShapedPre
       modelId: rtHost.provider.modelId,
       createdAt: nowIso(),
     };
-  
+
 }
 
 /**
@@ -259,7 +259,7 @@ export function checkpointDetailsWithGenerationImpl(rtHost: RuntimeHost, details
         ? checkpointGeneration(rtHost.activeCompaction.details) + 1
         : 1,
     };
-  
+
 }
 
 export function checkpointDetailsImpl(rtHost: RuntimeHost, preparation: ShapedPreparation) {
@@ -272,7 +272,7 @@ export function checkpointDetailsImpl(rtHost: RuntimeHost, preparation: ShapedPr
         ]),
       ].sort(),
     };
-  
+
 }
 
 export async function persistCheckpointImpl(rtHost: RuntimeHost, checkpoint: ContextCompactionRecord, reason: ContextCompactionReason, willRetry: boolean, fallback?: ContextCompactionFallback): Promise<CheckpointPersistResult> {
@@ -336,7 +336,7 @@ export async function persistCheckpointImpl(rtHost: RuntimeHost, checkpoint: Con
       mark: contextCompactionMark(checkpoint),
     });
     return "persisted";
-  
+
 }
 
 /**
@@ -364,7 +364,7 @@ export async function installCheckpointImpl(rtHost: RuntimeHost, build: Checkpoi
       retentionMode,
       "checkpoint_oversized",
     );
-  
+
 }
 
 /**
@@ -383,7 +383,7 @@ export function retainedReasoningForCheckpointImpl(rtHost: RuntimeHost, preparat
       preparation.messagesToSummarize,
     );
     return retainedReasoning.length > 0 ? { retainedReasoning } : {};
-  
+
 }
 
 export function reasoningReplayIdentityImpl(rtHost: RuntimeHost): ReasoningReplayIdentity {
@@ -400,7 +400,7 @@ export function reasoningReplayIdentityImpl(rtHost: RuntimeHost): ReasoningRepla
       model: rtHost.model.id,
       requiresCompletionsReasoningReplay,
     };
-  
+
 }
 
 export function liveSessionContextImpl(rtHost: RuntimeHost, checkpoint: ContextCompactionRecord | undefined = rtHost.activeCompaction): { messages: AgentMessage[] } {
@@ -408,7 +408,7 @@ export function liveSessionContextImpl(rtHost: RuntimeHost, checkpoint: ContextC
       rtHost.entriesWithCompaction(checkpoint),
       rtHost.reasoningReplayIdentity(),
     );
-  
+
 }
 
 export function entriesWithCompactionImpl(rtHost: RuntimeHost, checkpoint: ContextCompactionRecord | undefined = rtHost.activeCompaction): Entry[] {
@@ -447,5 +447,5 @@ export function entriesWithCompactionImpl(rtHost: RuntimeHost, checkpoint: Conte
     return entries.map((entry, seq) =>
       entry.seq === seq ? entry : { ...entry, seq },
     );
-  
+
 }
