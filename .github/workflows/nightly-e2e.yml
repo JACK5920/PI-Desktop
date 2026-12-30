@@ -55,14 +55,35 @@ jobs:
       - name: Build host-core
         run: cargo build -p host-core --locked
 
+      - name: Record bounded synthetic session latency
+        run: node scripts/perf-session-read.mjs --lock-timing --json > "$RUNNER_TEMP/session-read.json"
+
+      - name: Upload latency samples
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: session-read-${{ github.sha }}
+          path: ${{ runner.temp }}/session-read.json
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Storage migration E2E
         run: node scripts/e2e-storage-migration.mjs
 
       - name: Transcript cache E2E
         run: node scripts/e2e-transcript-cache.mjs
 
-      - name: Transcript rendering and disclosure E2E
-        run: xvfb-run --auto-servernum sh -c 'node scripts/e2e-transcript-render.mjs && node scripts/e2e-transcript-disclosure-anchor.mjs'
+      - name: Transcript rendering and long history E2E
+        run: xvfb-run --auto-servernum node scripts/e2e-transcript-render.mjs
+
+      - name: Transcript disclosure E2E
+        run: xvfb-run --auto-servernum node scripts/e2e-transcript-disclosure-anchor.mjs
+
+      - name: Selection and side chat E2E
+        run: xvfb-run --auto-servernum node scripts/e2e-selection-reference-workflow.mjs
+
+      - name: Model selection E2E
+        run: xvfb-run --auto-servernum node scripts/e2e-composer-model-selection.mjs
 
       - name: Plugin project enumeration E2E
         run: xvfb-run --auto-servernum pnpm test:e2e:plugin-projects

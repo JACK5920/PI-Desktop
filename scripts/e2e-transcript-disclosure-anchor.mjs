@@ -63,8 +63,9 @@ app.whenReady().then(async () => {
     // The probe asserts cancellation between browser-owned smooth-scroll
     // frames. A never-shown Chromium window can complete that animation before
     // the test's next input handler runs.
-    show: true,
+    show: process.env.PI_E2E_OFFSCREEN !== "1",
     webPreferences: {
+      offscreen: process.env.PI_E2E_OFFSCREEN === "1",
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,

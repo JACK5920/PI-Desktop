@@ -158,7 +158,7 @@ function describe(error) {
 app.whenReady().then(async () => {
   // Keep the geometry probe's hit targets inside the content viewport on
   // Windows, where native window decorations reduce the default client area.
-  const window = new BrowserWindow({ width: 800, height: 900, show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  const window = new BrowserWindow({ width: 800, height: 900, show: false, webPreferences: { offscreen: process.platform === "win32", sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   const report = (line) => process.stderr.write(line + "\\n");
   // stdout is a pipe; app.exit() would truncate a buffered write, so the probe
   // line is flushed first and only then does the process exit.
@@ -269,6 +269,11 @@ app.whenReady().then(async () => {
     true,
     `transcript scenario failed; phases=${JSON.stringify(result.phases)} phaseErrors=${JSON.stringify(result.phaseErrors)}`,
   );
+  const timing = result.longHistory.diagnostics;
+  assert(Number.isFinite(timing.mountToSettledDomMs) && timing.mountToSettledDomMs >= 0);
+  assert(timing.selectionMs.length > 0 && timing.selectionMs.every(
+    sample => Number.isFinite(sample.elapsedMs) && sample.elapsedMs >= 0,
+  ));
   // The merged result above already carries the geometry snapshots; this turns
   // a failed scenario into a message that names the checks that failed.
   // check can be read from the scenario output alone.

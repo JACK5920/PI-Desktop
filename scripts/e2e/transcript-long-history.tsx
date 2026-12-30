@@ -155,11 +155,14 @@ export async function transcriptLongHistoryProbe() {
     await until(() => !host.querySelector('[data-transcript-settling="true"]'), "transcript veil");
     assert(errors.length === 0, `render/navigation errors: ${errors.map(String)}`);
   };
+  const selectionMs: Array<{ session: string; elapsedMs: number }> = [];
   const select = async (item: FixtureSession) => {
+    const start = performance.now();
     flushSync(() => element<HTMLButtonElement>(`[data-session="${item.summary.id}"]`).click());
     await until(() => useAppStore.getState().activeSessionId === item.summary.id &&
       !useAppStore.getState().selectingSessionId, `select ${item.summary.id}`);
     await settled();
+    selectionMs.push({ session: item.summary.id, elapsedMs: performance.now() - start });
     assert(useAppStore.getState().messages.length === item.messages.length,
       `${item.summary.id}: bounded revalidation discarded loaded canonical history`);
   };
@@ -204,8 +207,10 @@ export async function transcriptLongHistoryProbe() {
     // Seed canonical loaded snapshots through the real store subscription/cache
     // writer, rather than bypassing it with a projection builder or custom store.
     for (const item of sessions) useAppStore.setState({ activeSessionId: item.summary.id, messages: item.messages });
+    const mountStart = performance.now();
     flushSync(() => root.render(<I18nextProvider i18n={i18n}><Surface sessions={sessions} errors={errors} /></I18nextProvider>));
     await settled();
+    const mountToSettledDomMs = performance.now() - mountStart;
 
     for (const item of sessions) {
       await select(item);
@@ -401,7 +406,7 @@ export async function transcriptLongHistoryProbe() {
     assert(reads.every((read) => read.limit === 100), "ordinary selection requested unbounded Host history");
     assert(errors.length === 0, `render errors: ${errors.map(String)}`);
     return { ok: true, workCounts, hostPageSize: 100, simultaneousRunningSessions: 3,
-      diagnostics: { eventToSettledDomMs: latencies, longTasksMs: observer ? longTasks : null,
+      diagnostics: { mountToSettledDomMs, selectionMs, eventToSettledDomMs: latencies, longTasksMs: observer ? longTasks : null,
         heapBefore, heapAfter: heap() } };
   } finally {
     flushSync(() => root.unmount());
