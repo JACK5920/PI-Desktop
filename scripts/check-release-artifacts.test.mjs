@@ -143,3 +143,35 @@ test("validates the development template separately from production", () => {
     assert.match(bad.stderr, /development template is expected to keep 'unsafe-eval'/);
   });
 });
+
+test("validate the packaged ASAR rather than trusting unpacked build inputs", async () => {
+  const { releaseAsar } = await import("./check-release-artifacts.mjs");
+  const root = makeRoot();
+  try {
+    const source = join(root, "package");
+    const renderer = join(source, "out", "renderer");
+    mkdirSync(renderer, { recursive: true });
+    for (const [label, version, csp, exit] of [
+      ["good", "1.2.3", PRODUCTION_CSP, 0],
+      ["dev", "1.2.3", TEMPLATE_CSP, 1],
+      ["wrong", "1.2.4", PRODUCTION_CSP, 1],
+      ["missing", "1.2.3", null, 1],
+    ]) {
+      const archive = join(root, label + ".asar");
+      writeFileSync(join(source, "package.json"), JSON.stringify({ version }));
+      writeFileSync(join(renderer, "index.html"), htmlWithCsp(csp));
+      await releaseAsar().createPackage(source, archive);
+      const result = runCheck(["--root", root, "--html", join(root, "renderer.html"), "--asar", archive]);
+      assert.equal(result.code, exit, label + result.stderr);
+    }
+    assert.equal(runCheck(["--root", root, "--html", join(root, "renderer.html"), "--asar", join(root, "absent.asar")]).code, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("an unsafe first duplicate directive cannot be hidden behind a safe one", () => {
+  withRoot({ rendererCsp: "script-src 'unsafe-eval'; " + PRODUCTION_CSP }, root => {
+    assert.equal(runCheck(["--root", root, "--html", join(root, "renderer.html")]).code, 1);
+  });
+});

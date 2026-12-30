@@ -13,6 +13,7 @@
  * failure. The development template is checked separately because it is
  * expected to keep the loose development policy (Vite HMR needs eval).
  */
+import { createRequire } from "node:module";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +34,9 @@ function parseArgs() {
     } else if (arg === "--html") {
       options.html = resolve(args[index + 1] ?? "");
       index += 1;
+    } else if (arg === "--asar") {
+      if (!args[index + 1]) throw new Error("Expected path after --asar");
+      options.asar = resolve(args[++index]);
     } else if (arg === "--template") {
       options.template = resolve(args[index + 1] ?? "");
       index += 1;
@@ -60,7 +64,8 @@ export function parseCsp(csp) {
     const trimmed = part.trim();
     if (!trimmed) continue;
     const [name, ...values] = trimmed.split(/\s+/);
-    directives.set(name.toLowerCase(), values.join(" "));
+    // Chromium applies the first occurrence of a directive.
+    if (!directives.has(name.toLowerCase())) directives.set(name.toLowerCase(), values.join(" "));
   }
   return directives;
 }
@@ -164,6 +169,9 @@ function versionFailures(root, expectVersion) {
   } catch {
     failures.push("Cargo.toml is missing or unreadable");
   }
+  if (![rootVersion, desktopVersion, cargoVersion].every(v => typeof v === "string" && v.trim())) {
+    failures.push("missing release version");
+  }
   if (rootVersion && desktopVersion && rootVersion !== desktopVersion) {
     failures.push(
       "version mismatch: package.json=" + rootVersion + " apps/desktop/package.json=" + desktopVersion,
@@ -188,7 +196,7 @@ function patchFailures(root) {
   try {
     yamlText = readFileSync(join(root, "pnpm-workspace.yaml"), "utf8");
   } catch {
-    return ["pnpm-workspace.yaml is missing or unreadable"];
+    return { failures: ["pnpm-workspace.yaml is missing or unreadable"], patches: [] };
   }
   const patches = parsePatchedDependencies(yamlText);
   if (patches.length === 0) {
@@ -218,6 +226,26 @@ function checkTemplateHtml(htmlPath) {
   return templateCspFailures(extractCsp(readFileSync(htmlPath, "utf8")));
 }
 
+// Read the archive with the same locked ASAR implementation as electron-builder.
+export function releaseAsar() {
+  const desktop = createRequire(new URL("../apps/desktop/package.json", import.meta.url));
+  const builder = createRequire(desktop.resolve("electron-builder"));
+  return createRequire(builder.resolve("app-builder-lib"))("@electron/asar");
+}
+
+function archiveFailures(path, version) {
+  try {
+    const asar = releaseAsar();
+    const read = name => asar.extractFile(path, name).toString("utf8");
+    const packaged = JSON.parse(read("package.json"));
+    const errors = productionCspFailures(extractCsp(read(join("out", "renderer", "index.html"))));
+    if (packaged.version !== version) errors.push("packaged version mismatch: " + packaged.version);
+    return errors;
+  } catch (error) {
+    return ["cannot verify " + path + ": " + error.message];
+  }
+}
+
 function main() {
   const options = parseArgs();
   const failures = [];
@@ -242,6 +270,9 @@ function main() {
 
   const version = versionFailures(options.root, options.expectVersion);
   failures.push(...version.failures);
+  if (options.asar) {
+    failures.push(...archiveFailures(options.asar, version.versions.rootVersion).map(e => "ASAR: " + e));
+  }
 
   const patch = patchFailures(options.root);
   failures.push(...patch.failures);

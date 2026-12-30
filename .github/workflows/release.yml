@@ -212,6 +212,8 @@ jobs:
           trap 'kill "$host_build_pid" 2>/dev/null || true' EXIT
 
           pnpm install --frozen-lockfile
+          node scripts/check-pi-patches.mjs
+          node scripts/check-release-docs.mjs
           pnpm --filter '@pi-desktop/desktop^...' --fail-if-no-match build
 
           wait "$host_build_pid"
@@ -224,6 +226,18 @@ jobs:
         # The explicit architecture keeps the package and native Rust sidecar
         # aligned with the runner selected by this matrix entry.
         run: pnpm --filter @pi-desktop/desktop run ${{ matrix.dist }} -- --${{ matrix.arch }}
+
+      - name: Verify packaged renderer policy and application version
+        if: matrix.platform != 'macos'
+        run: |
+          set -euo pipefail
+          case "${{ matrix.platform }}-${{ matrix.arch }}" in
+            windows-x64) unpacked=win-unpacked ;;
+            linux-x64) unpacked=linux-unpacked ;;
+            linux-arm64) unpacked=linux-arm64-unpacked ;;
+            *) exit 1 ;;
+          esac
+          node scripts/check-release-artifacts.mjs --asar "apps/desktop/release/$unpacked/resources/app.asar"
 
       - name: Package unsigned macOS installer
         if: matrix.platform == 'macos' && inputs.release_platforms != 'windows-linux' && env.MACOS_SIGN_RELEASE != 'true'
