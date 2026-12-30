@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-12-30.6
+Policy-Sync: 2026-12-30.7
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -363,6 +363,7 @@ apps/desktop/electron/main/index.ts
 apps/desktop/src/stores/app-store.ts
 apps/desktop/src/components/Composer.tsx
 apps/desktop/src/components/Sidebar.tsx
+apps/desktop/src/components/sidebar-helpers.ts
 apps/desktop/src/lib/api.ts
 apps/desktop/src/lib/api/shared.ts
 apps/desktop/src/lib/api/app-session.ts
