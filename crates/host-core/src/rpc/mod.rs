@@ -14,6 +14,7 @@ mod remote_tools;
 mod scheduled_rpc;
 mod scheduled_settings;
 mod scheduled_tools;
+mod session_read_params;
 mod session_rpc;
 mod settings_projects_rpc;
 mod todos;
