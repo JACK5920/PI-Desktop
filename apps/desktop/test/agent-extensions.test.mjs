@@ -111,15 +111,20 @@ test("optional dependencies and overrides cannot escape the registry before npm 
     assert.match(String(result.error), /non-registry spec/);
     assert.equal(npmRan, false);
   }
-  let deepOverrides = {};
-  let cursor = deepOverrides;
+  // Build the deep override object as JSON text: JSON.stringify on a
+  // 2000-level object overflows the V8 stack, while the installer's iterative
+  // walk handles it without recursion.
+  let deepOverridesJson = "";
   for (let index = 0; index < 2000; index += 1) {
-    cursor[`package-${index}`] = {};
-    cursor = cursor[`package-${index}`];
+    deepOverridesJson += `{"package-${index}":`;
   }
-  cursor.evil = "git+ssh://git@evil.example/evil.git";
+  deepOverridesJson += '{"evil":"git+ssh://git@evil.example/evil.git"}';
+  deepOverridesJson += "}".repeat(2000);
   const deepRoot = mkdtempSync(join(tmpdir(), "ext-deps-deep-overrides-"));
-  writeFileSync(join(deepRoot, "package.json"), JSON.stringify({ dependencies: { ok: "^1" }, overrides: deepOverrides }));
+  writeFileSync(
+    join(deepRoot, "package.json"),
+    `{"dependencies":{"ok":"^1"},"overrides":${deepOverridesJson}}`,
+  );
   const deepResult = await installExtensionDependencies(deepRoot, { runner: async () => ({ code: 0, stderr: "" }) });
   assert.equal(deepResult.state, "failed");
   assert.match(String(deepResult.error), /non-registry spec/);
