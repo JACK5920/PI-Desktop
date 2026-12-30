@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-12-30.7
+Policy-Sync: 2026-12-30.8
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -387,6 +387,7 @@ packages/agent-runtime/src/runtime.compaction-tail.test.ts
 packages/agent-runtime/src/runtime.ui-transport.test.ts
 packages/agent-runtime/src/native-pi-session.ts
 crates/host-core/src/rpc/mod.rs
+crates/host-core/src/rpc/tools_execute_rpc.rs
 crates/host-core/src/rpc/tests.rs
 crates/host-core/src/sessions.rs
 crates/host-core/src/sessions/tests.rs
