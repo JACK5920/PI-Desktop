@@ -65,8 +65,14 @@ export async function probeJevApiKey(
   const key = apiKey.trim();
   if (!key) return { ok: false, message: "No TypeSafe API key was provided." };
   const timeoutMs = options.timeoutMs ?? JEV_PROBE_TIMEOUT_MS;
-  const timeout = AbortSignal.timeout(timeoutMs);
-  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  // `AbortSignal.timeout` uses an unref'd timer, so when this probe is the
+  // only outstanding work the abort never fires and the promise hangs. Keep
+  // the timer referenced and clear it once the fetch settles.
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+  }, timeoutMs);
+  const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
   const doFetch = options.fetchImpl ?? globalThis.fetch;
   try {
     const response = await doFetch(TYPESAFE_SYSTEM_ONE_URL, {
@@ -97,5 +103,7 @@ export async function probeJevApiKey(
       };
     }
     return { ok: false, message: redact(error instanceof Error ? error.message : String(error), key) };
+  } finally {
+    clearTimeout(timer);
   }
 }
