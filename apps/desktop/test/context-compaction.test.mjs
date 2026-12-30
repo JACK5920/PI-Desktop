@@ -10,6 +10,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
 import { readApiSource } from "./helpers/api-source.mjs";
+import { readAgentRuntimeSource } from "./helpers/agent-runtime-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -44,7 +45,7 @@ const [
   readApiSource(),
   readStoreSource(),
   readStoreModule("slices/events-slice.ts"),
-  read("../../../packages/agent-runtime/src/runtime.ts"),
+  readAgentRuntimeSource(),
   read("../electron/main/builtin-commands.ts"),
   read("../../../crates/host-core/src/rpc/mod.rs"),
   read("../../../crates/host-core/src/permissions.rs"),

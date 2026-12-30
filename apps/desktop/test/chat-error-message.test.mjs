@@ -2,6 +2,7 @@ import { readStoreSource, readTranscriptSource } from "./helpers/source-contract
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readAgentRuntimeSource } from "./helpers/agent-runtime-source.mjs";
 
 const read = (path) =>
   readFile(new URL(`../${path}`, import.meta.url), "utf8");
@@ -14,7 +15,7 @@ const readSessionTranscript = () => read("src/lib/session-transcript.ts");
 
 test("provider failures stay in the transcript as structured assistant messages", async () => {
   const [runtime, store, sessionTranscript] = await Promise.all([
-    readRoot("packages/agent-runtime/src/runtime.ts"),
+    readAgentRuntimeSource(),
     readStoreSource(),
     readSessionTranscript(),
   ]);

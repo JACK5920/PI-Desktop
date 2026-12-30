@@ -2,6 +2,7 @@ import { readMainSourceSync } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readAgentRuntimeSource } from "./helpers/agent-runtime-source.mjs";
 
 const readRoot = (relativePath) =>
   readFile(new URL(`../../../${relativePath}`, import.meta.url), "utf8");
@@ -10,7 +11,7 @@ const readDesktop = (relativePath) =>
 
 test("Plan and Goal artifact runtime uses the terminating submit contract", async () => {
   const [runtime, sidecar, main] = await Promise.all([
-    readRoot("packages/agent-runtime/src/runtime.ts"),
+    readAgentRuntimeSource(),
     readRoot("packages/agent-runtime/src/sidecar.ts"),
     readMainSourceSync(),
   ]);

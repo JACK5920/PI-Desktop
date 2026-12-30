@@ -4,6 +4,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readAgentRuntimeSource } from "./helpers/agent-runtime-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
@@ -22,10 +23,7 @@ const skillDoc = readFileSync(
   join(desktopRoot, "resources/skills/plugin-development.md"),
   "utf8",
 );
-const agentRuntimeSrc = readFileSync(
-  join(repoRoot, "packages/agent-runtime/src/runtime.ts"),
-  "utf8",
-);
+const agentRuntimeSrc = readAgentRuntimeSource();
 const sidecarSrc = readFileSync(join(repoRoot, "packages/agent-runtime/src/sidecar.ts"), "utf8");
 const desktopSidecarSrc = readFileSync(
   join(desktopRoot, "electron/main/runtime/sidecar.ts"),

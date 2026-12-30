@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { readApiSource } from "./helpers/api-source.mjs";
+import { readAgentRuntimeSource } from "./helpers/agent-runtime-source.mjs";
 
 /*
  * Background tasks: the Bash tool gains runInBackground, the registry lives in
@@ -11,10 +12,7 @@ import { readApiSource } from "./helpers/api-source.mjs";
  * process lifecycle).
  */
 
-const runtime = await readFile(
-  new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
-  "utf8",
-);
+const runtime = readAgentRuntimeSource();
 const toolSources = await readFile(
   new URL("../../../crates/host-core/src/tools/mod.rs", import.meta.url),
   "utf8",

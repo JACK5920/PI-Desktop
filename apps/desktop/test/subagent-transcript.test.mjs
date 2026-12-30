@@ -6,12 +6,10 @@ import {
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readAgentRuntimeSource } from "./helpers/agent-runtime-source.mjs";
 
 const transcriptSource = await readTranscriptSource();
-const runtimeSource = await readFile(
-  new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
-  "utf8",
-);
+const runtimeSource = readAgentRuntimeSource();
 const toolPresentationSource = await readFile(
   new URL("../src/lib/tool-presentation.ts", import.meta.url),
   "utf8",

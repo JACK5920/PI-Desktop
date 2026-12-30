@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Policy-Sync: 2026-12-30.4
+Policy-Sync: 2026-12-30.5
 
 Mandatory rules for AI coding agents working in PI-Desktop.
 
@@ -374,6 +374,7 @@ apps/desktop/electron/main/plugin-runtime.ts
 apps/desktop/electron/main/bootstrap/window.ts
 apps/desktop/electron/main/omp/rpc-runtime.ts
 packages/agent-runtime/src/runtime.ts
+packages/agent-runtime/src/runtime-support.ts
 packages/agent-runtime/src/runtime.projection-transcript.test.ts
 packages/agent-runtime/src/runtime.configuration.test.ts
 packages/agent-runtime/src/runtime.plan-thinking.test.ts

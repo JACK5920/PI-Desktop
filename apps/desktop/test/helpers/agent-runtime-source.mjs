@@ -1,0 +1,15 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// The agent runtime source was split into runtime.ts (DesktopAgentRuntime) and
+// runtime-support.ts (top-level helpers, constants and types). Source-contract
+// tests read this merged view so they keep covering the whole runtime module.
+const here = dirname(fileURLToPath(import.meta.url));
+const runtimeDir = join(here, "..", "..", "..", "..", "packages", "agent-runtime", "src");
+
+export function readAgentRuntimeSource() {
+  return ["runtime.ts", "runtime-support.ts"]
+    .map((name) => readFileSync(join(runtimeDir, name), "utf8"))
+    .join("\n");
+}
