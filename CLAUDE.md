@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-12-30.20
+Policy-Sync: 2026-12-30.21
 
 Instructions for Claude Code CLI and Claude Cowork on PI-Desktop.
 
