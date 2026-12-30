@@ -109,7 +109,7 @@ test("the hard boundary is enforced by the host, with a model-side escape hatch"
   assert.match(runtime, /overflowRecoveryInProgress/);
   assert.match(
     runtime,
-    /const canRecoverOverflow =[\s\S]*?status: "streaming"[\s\S]*?message_update[\s\S]*?this\.pendingOverflow = true;/,
+    /const canRecoverOverflow =[\s\S]*?status: "streaming"[\s\S]*?message_update[\s\S]*?(?:this|rtHost)\.pendingOverflow = true;/,
   );
   assert.match(
     runtime,

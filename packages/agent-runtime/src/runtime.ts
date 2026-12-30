@@ -88,6 +88,7 @@ export type { RuntimeProviderConfig } from "./provider-binding.js";
 
 import { AGENT_CORE_TOOL_NAMES, ASK_TOOL_NAME, CHAT_CORE_TOOL_NAMES, COMPACTION_FALLBACK_KEEP_RECENT_RATIO, COMPACTION_FALLBACK_MARKER, COMPACTION_FALLBACK_MAX_SUMMARY_CHARS, COMPACTION_FALLBACK_MIN_TAIL_SCALE, COMPACTION_FALLBACK_NOTICE_TOKENS, COMPACTION_FALLBACK_NO_SUMMARY, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_REPLY, CONTEXT_FALLBACK_REMINDER_TOKENS, CONTEXT_REMINDER_MAX_TOKENS, CONTEXT_REMINDER_MIN_TOKENS, CONTEXT_REMINDER_RATIO, CONTEXT_ROLLOVER_SUMMARY, DELEGATION_DEFAULT_MODEL_GUIDANCE, DELEGATION_MODEL_OPT_IN_GUIDANCE, DELEGATION_RESUME_PROMPT, ENTER_TOOL_NAMES, GOAL_REPORT_TOOL_NAME, MAX_ACCEPTED_COMMAND_TIMEOUT, MAX_COMMAND_TIMEOUT_SECONDS, MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES, MAX_RETAINED_DELEGATIONS, MAX_TOOL_SEARCH_RESULT_NAMES, MIN_COMMAND_TIMEOUT_SECONDS, MODE_TRANSITION_TOOL_NAMES, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS, PATH_MUTATING_TOOLS, PATH_SCOPED_INSTRUCTION_TOOLS, PROGRESS_TURN_NUDGE, PROVIDER_REQUEST_MAX_RETRIES, READ_ONLY_CORE_TOOLS, SILENT_TURN_NUDGE, SUBMIT_TOOL_NAMES, TASKWAIT_DEFAULT_TIMEOUT_SECONDS, TASKWAIT_MAX_TIMEOUT_SECONDS, TOOL_ABORT_GRACE_MS, TOOL_OUTPUT_UPDATE_THROTTLE_MS, TOOL_SEARCH_NAME, agentActivityEqual, aliasParam, appendToolProgress, boundedText, commandShellGuidance, commandShellToolDescription, commandTimeoutMs, compactionEnabled, contextBudgetReminder, contextFallbackReminder, delegateWorktreeNote, delegationSummary, emptyFileOps, enterToolKind, estimateToolTokenUsage, estimateVisibleResponseOutputTokens, formatDelegationHeartbeat, formatDelegationResults, formatScratchDirForShell, goalProgressReportFromUnknown, isMissingToolResultPlaceholder, isProgressOnlyAssistantTurn, isolatedWorkspaceGuidance, looksLikePseudoToolCall, messageRequestsTools, modeLabel, normalizeToolParams, pathInstructionScope, pathParam, promptContent, requireAliasedParams, resolveCompactionStrategy, retainedTailForContext, runtimeAttachmentFromMessage, safeJson, selectRetainedUserMessages, shellScratchVariable, stripCompactionFallbackNotice, submitToolKind, toolResultFromUi, toolSearchActivatedNames, trustedExtensionIds, turnAbortedError, waitingSubagentsActivity, withoutInlineBinary } from "./runtime-support.js";
 import type { AgentRuntimeDiagnostic, AgentRuntimeOptions, CheckpointBuild, CheckpointBuildSuccess, CheckpointPersistResult, CompactionFailureReason, CompactionRetentionMode, CompactionStrategy, DelegateWorktreeSettlement, DelegationRecord, PathInstructionResolution, PluginToolDef, RuntimeMatchConfig, RuntimePrompt, ShapedPreparation, ToolCatalogEntry, ToolEndEvent, ToolStartEvent } from "./runtime-support.js";
+import { handleAgentEventImpl, finalizeCurrentAssistantImpl, appendLiveEntryImpl, applyHostedSearchImpl } from "./runtime-events.js";
 import { resolveResumeChainImpl, resumedChainProviderImpl, seedResumedDelegateImpl, isDefinitionPinOverrideImpl, isSessionModelOverrideImpl, resolveSubagentModelImpl, subagentModelSummaryImpl, availableSubagentModelKeysImpl, delegationModelKeyForImpl, subagentProviderImpl, subagentGuidanceImpl, scopeDelegateToolsImpl, subagentToolErrorImpl, noHistoryResumeMessageImpl, unknownResumeMessageImpl } from "./runtime-delegation-resume.js";
 import { settleDelegationImpl, stopSubagentsImpl, noteDelegationActivityImpl, appendDelegationRowImpl, publishDelegationSettlementImpl, finishDelegationImpl, settleDelegateWorktreeImpl, delegateNeedsWorktreeImpl, pruneFinishedDelegationsImpl, touchDelegationPhaseImpl, runningDelegationsImpl, currentTurnDelegationsImpl, abortDelegationsFromPreviousTurnsImpl, beginDelegationWaitImpl, endDelegationWaitImpl, refreshDelegationWaitImpl, keepTurnOpenForDelegatesImpl, terminateParentTurnImpl, pendingCurrentTurnDelegationsImpl, runningDelegationIdsImpl, abortRunningDelegationsImpl, waitForDelegationsImpl } from "./runtime-delegations.js";
 import { buildSubmitToolImpl, buildGoalReportToolImpl, buildToolSearchToolImpl, buildEnterModeToolImpl, buildContextCompactionToolImpl, waitForAskToolImpl, normalizeAskQuestionsImpl, resolvePendingAskToolsImpl, waitForBatchWritableDelegationsImpl, registerBatchCallImpl, preparePathToolCallImpl } from "./runtime-tool-definitions.js";
@@ -118,8 +119,8 @@ export class DesktopAgentRuntime {
   private customSystemPrompt?: CustomSystemPrompt;
   private planningState: PlanningState;
   private pendingPlanId?: string;
-  private currentAssistant?: UiMessage;
-  private liveCommentary?: CommentaryTranscript;
+  currentAssistant?: UiMessage;
+  liveCommentary?: CommentaryTranscript;
   private pluginTools: PluginToolDef[];
   pluginSkills: PluginSkillDef[];
   trustedExtensionSpecs: TrustedExtensionSpec[];
@@ -206,12 +207,12 @@ export class DesktopAgentRuntime {
    * result coming back — so `providerWaitMs` below is the model's own latency
    * rather than the whole turn. With parallel tool calls the last one wins,
    * which is the correct anchor: the request goes out once all have resolved. */
-  private requestStartedAt?: number;
-  private streamStartedAt?: number;
+  requestStartedAt?: number;
+  streamStartedAt?: number;
   agentActivity?: AgentActivity;
   /** Targets of the in-flight parent wait; live snapshots refresh this set. */
   delegationWaitTargets?: DelegationRecord[];
-  private providerResponseStatus?: number;
+  providerResponseStatus?: number;
   private providerRetryHeaders?: Record<string, string>;
   /**
    * Size and message count of the provider attempt in flight. A failed request
@@ -242,43 +243,43 @@ export class DesktopAgentRuntime {
    */
   private readonly providerTransportHealth: ProviderTransportHealth =
     createProviderTransportHealth();
-  private pendingProviderRetry?: ReturnType<typeof classifyAgentError>;
+  pendingProviderRetry?: ReturnType<typeof classifyAgentError>;
   /** Non-429 setup + stream failures since the last successful response. */
-  private providerTransientRetryAttempt = 0;
+  providerTransientRetryAttempt = 0;
   /** Shared OpenCode-style 429 retry count across setup and stream phases. */
-  private providerRateLimitRetryAttempt = 0;
+  providerRateLimitRetryAttempt = 0;
   /** Opt-in mode removes only the retry-count ceiling; abort and backoff stay intact. */
   infiniteProviderRetry = false;
   fastMode = false;
   private jevApiKey?: string;
-  private activeProviderRetryAttempt = 0;
-  private providerRetryInProgress = false;
-  private suppressProviderRetryRunEnd = false;
+  activeProviderRetryAttempt = 0;
+  providerRetryInProgress = false;
+  suppressProviderRetryRunEnd = false;
   private providerRetryAbort?: AbortController;
   /* Silent-turn recovery: a turn that ends with no tool call and no visible
    * text is invisible to the user. 15 of 255 recorded sessions ended a turn
    * that way, and every one of them was followed by the user typing "继续".
    * One automatic re-run per prompt, then the failure becomes visible. */
-  private pendingSilentTurnRerun = false;
-  private silentTurnRerunAttempted = false;
+  pendingSilentTurnRerun = false;
+  silentTurnRerunAttempted = false;
   /**
    * The first settled reply to a current Host-ledger completion notice may
    * need no acknowledgement (D446). Spent by that reply, and revoked as soon
    * as accepted user steering enters the model context.
    */
-  private allowSilentCompletion = false;
-  private silentTurnRerunInProgress = false;
-  private suppressSilentTurnRunEnd = false;
+  allowSilentCompletion = false;
+  silentTurnRerunInProgress = false;
+  suppressSilentTurnRunEnd = false;
   /** Autonomous plan/goal execution: one progress-only continue (#43). */
-  private autonomousExecution = false;
+  autonomousExecution = false;
   /** Set only during one host-approved Goal execution round. */
   activeGoalExecution?: PlanExecution;
   private activeApprovedExecution?: PlanExecution;
-  private pendingProgressTurnRerun = false;
-  private progressTurnRerunAttempted = false;
-  private progressTurnRerunInProgress = false;
-  private suppressProgressTurnRunEnd = false;
-  private activeToolCalls = new Map<
+  pendingProgressTurnRerun = false;
+  progressTurnRerunAttempted = false;
+  progressTurnRerunInProgress = false;
+  suppressProgressTurnRunEnd = false;
+  activeToolCalls = new Map<
     string,
     { toolName: string; args: unknown; startedAt: number }
   >();
@@ -315,15 +316,15 @@ export class DesktopAgentRuntime {
   private computerUseEnabled: boolean;
   private pluginModelContextEnabled: boolean;
   readonly compactionStrategy: CompactionStrategy;
-  private pendingUserMessageId?: string;
+  pendingUserMessageId?: string;
   acceptingSteering = false;
-  private steeringContinuation = false;
+  steeringContinuation = false;
   steeringWaitAbort?: AbortController;
   pendingSteering = new Map<AgentMessage, { id: string; toolNames: string[] }>();
-  private pendingOverflow = false;
-  private overflowRecoveryAttempted = false;
-  private overflowRecoveryInProgress = false;
-  private suppressOverflowRunEnd = false;
+  pendingOverflow = false;
+  overflowRecoveryAttempted = false;
+  overflowRecoveryInProgress = false;
+  suppressOverflowRunEnd = false;
   turnHadError = false;
   /** Bumped at the start of each parent `prompt()` / `executeApprovedPlan()`. */
   turnEpoch = 0;
@@ -349,7 +350,7 @@ export class DesktopAgentRuntime {
    * signal it was handed never fires, or the stop RPC stays pending forever.
    */
   private activeToolAborts = new Set<() => void>();
-  private readonly steeringAdmission = new SteeringAdmission();
+  readonly steeringAdmission = new SteeringAdmission();
   private hostCloseUnsubscribe?: () => void;
   turnSubagentUsage?: MessageUsage;
   compactionRequestShape?: CompactionRequestShape;
@@ -772,7 +773,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       : replaceSystemPrompt(this.agent.state.messages, prompt);
   }
 
-  private setAgentMessages(messages: AgentMessage[]): void {
+  setAgentMessages(messages: AgentMessage[]): void {
     if (!this.agentUsesTranscriptSystemMessages()) {
       this.agent.state.messages = messages;
       return;
@@ -887,7 +888,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
 /** Mirror pi-agent-core events to extension handlers (spec 16 §6). */
-  private forwardAgentEventToExtensions(event: AgentEvent): void {
+  forwardAgentEventToExtensions(event: AgentEvent): void {
     forwardAgentEventToExtensionsImpl(this, event);
   }
 
@@ -1301,19 +1302,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   entriesWithCompaction(checkpoint: ContextCompactionRecord | undefined = this.activeCompaction): Entry[] {
     return entriesWithCompactionImpl(this, checkpoint);
   }
-
-
-  private appendLiveEntry(id: string, message: AgentMessage): void {
-    if (!id || this.fullEntries.some((entry) => entry.id === id)) return;
-    this.fullEntries.push({
-      type: "message",
-      id,
-      seq: this.fullEntries.length,
-      parentId: this.fullEntries.at(-1)?.id ?? null,
-      timestamp: timestampMs(message.timestamp),
-      message,
-    });
+  appendLiveEntry(id: string, message: AgentMessage): void {
+    appendLiveEntryImpl(this, id, message);
   }
+
 
   private buildToolDefinitions(): AgentTool[] {
     // With a scratch dir provisioned, file tools accept absolute paths into
@@ -2594,12 +2586,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * Parent fatal error: abort leftover delegates so the session can go idle
    * and Continue is not rejected as `AGENT_BUSY` (D352).
    */
-  private terminateParentTurn(): void {
+  terminateParentTurn(): void {
     terminateParentTurnImpl(this);
   }
 
 /** D328 keeps the turn open on parent idle, not on a fatal parent error. */
-  private keepTurnOpenForDelegates(): boolean {
+  keepTurnOpenForDelegates(): boolean {
     return keepTurnOpenForDelegatesImpl(this);
   }
 
@@ -3094,7 +3086,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * phases, so a flapping gateway is retried instead of surfacing an error
    * after a single attempt.
    */
-  private claimProviderRetry(
+  claimProviderRetry(
     error: ReturnType<typeof classifyAgentError>,
     phase: "request" | "stream",
   ): number | undefined {
@@ -3129,7 +3121,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return attempt;
   }
 
-  private providerErrorWithDiagnostics(
+  providerErrorWithDiagnostics(
     error: ReturnType<typeof classifyAgentError>,
     phase: "request" | "stream",
     providerWaitMs?: number,
@@ -3521,7 +3513,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * cacheWrite`): the response's own output is not in the projection the parked
    * estimate described, and it becomes part of the *next* request's anchor.
    */
-  private recordContextCalibration(
+  recordContextCalibration(
     usage: MessageUsage | undefined,
     unusable: boolean,
   ): void {
@@ -3922,671 +3914,21 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   async compactManually(): Promise<void> {
     return compactManuallyImpl(this);
   }
-
-
-  /**
+/**
    * Fold pi-ai hostedSearch content blocks and message citations into the
    * current assistant bubble as `UiMessage.hostedSearch`, emitting a
    * full-frame message_update when the normalized state actually changed.
    * Search state transitions are low frequency, so a full frame costs less
    * than teaching every delta path about the field.
    */
-  private applyHostedSearch(message: AssistantMessage): void {
-    if (!this.currentAssistant) return;
-    const next = hostedSearchFromMessage({
-      content: message.content,
-      citations: message.hostedSearchCitations,
-    });
-    if (!next) return;
-    const previous = this.currentAssistant.hostedSearch;
-    if (previous && JSON.stringify(previous) === JSON.stringify(next)) return;
-    this.currentAssistant = {
-      ...this.currentAssistant,
-      hostedSearch: next,
-    };
-    this.emit({ type: "message_update", message: this.currentAssistant });
+  applyHostedSearch(message: AssistantMessage): void {
+    applyHostedSearchImpl(this, message);
   }
 
   private async handleAgentEvent(event: AgentEvent) {
-    this.forwardAgentEventToExtensions(event);
-    switch (event.type) {
-      case "agent_start":
-        if (this.steeringContinuation) break;
-        if (
-          this.providerRetryInProgress ||
-          this.overflowRecoveryInProgress ||
-          this.silentTurnRerunInProgress ||
-          this.progressTurnRerunInProgress
-        ) {
-          break;
-        }
-        this.emit({ type: "agent_start" });
-        break;
-      case "turn_start":
-        if (
-          this.providerRetryInProgress ||
-          this.overflowRecoveryInProgress ||
-          this.silentTurnRerunInProgress ||
-          this.progressTurnRerunInProgress
-        ) {
-          break;
-        }
-        this.emit({ type: "turn_start" });
-        break;
-      case "message_start": {
-        if (event.message.role === "assistant") {
-          this.clearAgentActivity();
-          this.streamStartedAt = Date.now();
-          const content = assistantContent((event.message as any).content);
-          const retryingAssistant =
-            this.providerRetryInProgress ||
-            this.overflowRecoveryInProgress ||
-            this.silentTurnRerunInProgress ||
-            this.progressTurnRerunInProgress
-              ? this.currentAssistant
-              : undefined;
-          const requestWaitMs =
-            this.requestStartedAt !== undefined
-              ? Math.max(0, Date.now() - this.requestStartedAt)
-              : undefined;
-          const cumulativeProviderWaitMs =
-            requestWaitMs !== undefined ||
-            retryingAssistant?.providerWaitMs !== undefined
-              ? (retryingAssistant?.providerWaitMs ?? 0) + (requestWaitMs ?? 0)
-              : undefined;
-          const initialText =
-            content.hasText && content.text.length > 0
-              ? content.text
-              : this.progressTurnRerunInProgress || this.overflowRecoveryInProgress
-                ? retryingAssistant?.content ?? ""
-                : content.text;
-          this.liveCommentary = initialText === content.text ? content.transcript : undefined;
-          this.currentAssistant = {
-            id: retryingAssistant?.id ?? randomUUID(),
-            role: "assistant",
-            content: initialText,
-            ...(content.hasThinking && content.thinking
-              ? { thinking: content.thinking }
-              : {}),
-            createdAt: nowIso(),
-            status: "streaming",
-            modelId: this.provider.modelId,
-            providerId: this.provider.id,
-            ...(retryingAssistant?.modelStreamDurationMs !== undefined
-              ? { modelStreamDurationMs: retryingAssistant.modelStreamDurationMs }
-              : {}),
-            ...(cumulativeProviderWaitMs !== undefined
-              ? { providerWaitMs: cumulativeProviderWaitMs }
-              : {}),
-          };
-          if (retryingAssistant) {
-            // Keep one visible assistant bubble across the bounded retry. The
-            // failed partial response is replaced instead of leaving a
-            // duplicate error row when the second request succeeds. The same
-            // applies to a silent-turn re-run: one bubble, no empty row.
-            this.providerRetryInProgress = false;
-            this.overflowRecoveryInProgress = false;
-            this.silentTurnRerunInProgress = false;
-            this.progressTurnRerunInProgress = false;
-            this.emit({ type: "message_update", message: this.currentAssistant });
-          } else {
-            this.emit({ type: "message_start", message: this.currentAssistant });
-          }
-          this.applyHostedSearch(event.message);
-        }
-        // User messages are echoed and persisted by the desktop main process
-        // (agentPrompt handler); re-emitting them here would duplicate the
-        // bubble in the transcript since each emit mints a fresh id.
-        break;
-      }
-      case "message_update": {
-        if (this.currentAssistant && event.message.role === "assistant") {
-          this.applyHostedSearch(event.message);
-          const content = assistantContent((event.message as any).content);
-          const previousCommentary = this.liveCommentary;
-          if (content.hasText) this.liveCommentary = content.transcript;
-          const previousText = this.currentAssistant.content;
-          const previousThinking = this.currentAssistant.thinking ?? "";
-          const nextText = content.hasText ? content.text : previousText;
-          const nextThinking = content.hasThinking
-            ? content.thinking
-            : previousThinking;
-          const textDelta = content.hasText
-            ? cumulativeDelta(
-                previousCommentary?.text ?? previousText,
-                this.liveCommentary?.text ?? content.text,
-              )
-            : { delta: "", reset: false };
-          const thinkingDelta = content.hasThinking
-            ? cumulativeDelta(previousThinking, content.thinking)
-            : { delta: "", reset: false };
-          this.currentAssistant = {
-            ...this.currentAssistant,
-            content: nextText,
-            ...(nextThinking
-              ? { thinking: nextThinking }
-              : content.hasThinking
-                ? { thinking: undefined }
-                : {}),
-            status: "streaming",
-          };
-          if (!sameCommentaryBoundaries(previousCommentary, this.liveCommentary) ||
-              (this.liveCommentary !== undefined && textDelta.reset)) {
-            this.emit({ type: "message_update", message: this.currentAssistant });
-          } else if (
-            textDelta.delta ||
-            thinkingDelta.delta ||
-            textDelta.reset ||
-            thinkingDelta.reset
-          ) {
-            this.emit({
-              type: "message_update",
-              message: this.currentAssistant,
-              ...(textDelta.delta ? { deltaText: textDelta.delta } : {}),
-              ...(thinkingDelta.delta ? { deltaThinking: thinkingDelta.delta } : {}),
-              ...(textDelta.reset ? { resetText: true } : {}),
-              ...(thinkingDelta.reset ? { resetThinking: true } : {}),
-            });
-          }
-        }
-        break;
-      }
-      case "message_end": {
-        if (event.message.role === "user") {
-          const steering = this.pendingSteering.get(event.message);
-          const id = steering?.id ?? this.pendingUserMessageId ?? randomUUID();
-          if (steering) {
-            if (steering.toolNames.length) {
-              this.activateDeferredTools(steering.toolNames);
-              this.setAgentTools(this.activeTools());
-            }
-            this.pendingSteering.delete(event.message);
-            if (!this.pendingSteering.size) {
-              this.emit({ type: "status", status: this.getStatus() });
-            }
-            // User input is now part of the model context: whatever the model
-            // says next answers the user, not a completion notice, so the
-            // ordinary response contract applies again.
-            this.allowSilentCompletion = false;
-          } else {
-            this.pendingUserMessageId = undefined;
-          }
-          this.appendLiveEntry(id, event.message);
-          break;
-        }
-        if (event.message.role === "toolResult") {
-          this.appendLiveEntry(event.message.toolCallId || randomUUID(), event.message);
-          break;
-        }
-        if (this.currentAssistant && event.message.role === "assistant") {
-          const assistantId = this.currentAssistant.id;
-          const content = assistantContent((event.message as any).content);
-          const visibleTranscript = content.hasText
-            ? content.transcript?.text
-            : this.liveCommentary?.text;
-          this.liveCommentary = content.transcript;
-          // pi-agent-core encodes stream failures in the final message
-          // (stopReason "error"/"aborted" + errorMessage) and resolves the
-          // prompt normally, so this is where provider/model errors surface.
-          const stopReason = event.message.stopReason;
-          const localError = readLocalRequestErrorDetails(event.message);
-          const overflow = !localError && isContextOverflow(
-            event.message,
-            effectiveModelContextWindow(this.model) || DEFAULT_CONTEXT_WINDOW,
-          );
-          const aborted = stopReason === "aborted" || localError?.causeName === "AbortError";
-          const failed = !aborted && (stopReason === "error" || overflow);
-          const errorMessage =
-            failed &&
-            typeof (event.message as any).errorMessage === "string" &&
-            (event.message as any).errorMessage
-              ? ((event.message as any).errorMessage as string)
-              : failed
-                ? "provider stream failed"
-                : undefined;
-          let classifiedError = overflow
-            ? errorMessage
-              ? classifyAgentError(errorMessage)
-              : {
-                  code: "CONTEXT_TOO_LARGE",
-                  message:
-                    "The provider rejected or truncated an oversized model context",
-                  retriable: false,
-                }
-            : errorMessage
-              ? classifyProviderError(event.message, this.providerResponseStatus)
-              : undefined;
-          const nextText = content.hasText
-            ? content.text
-            : this.currentAssistant.content;
-          const nextThinking = content.hasThinking
-            ? content.thinking
-            : this.currentAssistant.thinking ?? "";
-          // `nextText` may include text retained in a reused assistant bubble
-          // from an earlier recovery attempt. Recovery classification must
-          // inspect only the response that just ended, or a silent retry after
-          // progress text would look non-silent forever.
-          const responseText = content.hasText ? content.text : "";
-          const textCallDiagnostic = !failed && !aborted
-            ? textToolCallDiagnostic(responseText, this.toolCatalog)
-            : undefined;
-          if (looksLikePseudoToolCall(nextText)) {
-            // The visible text is a lost tool batch, not an answer. Logging it
-            // separates "the model went quiet" from "the model tried to act and
-            // the call never reached the host" when a session is reviewed.
-            process.stderr.write(
-              `[agent-runtime] assistant emitted a tool call as text (session=${this.sessionId} turn=${this.turnId})\n`,
-            );
-          }
-          const usage = usageFromPi((event.message as any).usage as Usage | undefined);
-          // Measure the estimator against this request: the parked estimate
-          // describes the same context, and only a settled, non-aborted
-          // response actually carried the request. Consumed either way, so a
-          // failed attempt cannot pair with a later usage report.
-          this.recordContextCalibration(usage, failed || aborted);
-          const hostedSearch = hostedSearchFromMessage({
-            content: event.message.content,
-            citations: event.message.hostedSearchCitations,
-          });
-          if (hostedSearch) {
-            const terminal = failed || aborted ? "failed" : "completed";
-            for (const round of hostedSearch.rounds) {
-              if (round.status === "searching") round.status = terminal;
-            }
-            hostedSearch.status = hostedSearch.rounds.some(
-              (round) => round.status === "failed",
-            )
-              ? "failed"
-              : "completed";
-          }
-          const endedAt = Date.now();
-          const providerWaitMs =
-            this.requestStartedAt !== undefined &&
-            this.streamStartedAt !== undefined
-              ? this.streamStartedAt - this.requestStartedAt
-              : undefined;
-          const streamMs =
-            this.streamStartedAt !== undefined
-              ? Math.max(0, endedAt - this.streamStartedAt)
-              : undefined;
-          const modelStreamDurationMs =
-            (this.currentAssistant.modelStreamDurationMs ?? 0) +
-            (streamMs ?? 0);
-          if (classifiedError) {
-            classifiedError = this.providerErrorWithDiagnostics(
-              classifiedError,
-              "stream",
-              providerWaitMs,
-              streamMs,
-            );
-          }
-          // Only a completed response replenishes both budgets. Headers and
-          // partial output must not let a repeatedly broken stream retry forever.
-          if (!failed && !aborted) {
-            this.providerTransientRetryAttempt = 0;
-            this.providerRateLimitRetryAttempt = 0;
-          }
-          // Re-run an invisible answer once before surfacing a finished turn.
-          const silence =
-            !failed &&
-            !aborted &&
-            responseText.trim().length === 0 &&
-            !content.transcript?.text.trim() &&
-            !messageRequestsTools(event.message);
-          // A completion notice needs no acknowledgement, so its own reply may
-          // stay silent (D446). The exception covers exactly that reply: the
-          // first settled response spends it, whether silent, textual, or a
-          // tool batch, so later replies in the same run answer tool results
-          // or user input under the ordinary contract. A provider failure
-          // keeps it for the retried attempt.
-          const exemptSilence = silence && this.allowSilentCompletion;
-          if (!failed && !aborted) this.allowSilentCompletion = false;
-          const silentTurn = silence && !exemptSilence;
-          if (silentTurn && !this.silentTurnRerunAttempted) {
-            this.silentTurnRerunAttempted = true;
-            this.pendingSilentTurnRerun = true;
-            this.suppressSilentTurnRunEnd = true;
-            // Hold the bubble open. The re-run streams into this same one, so
-            // a recovered turn leaves no empty message behind in the
-            // transcript and the user never learns it happened.
-            this.currentAssistant = {
-              ...this.currentAssistant,
-              content: nextText,
-              ...(nextThinking
-                ? { thinking: nextThinking }
-                : content.hasThinking
-                  ? { thinking: undefined }
-                  : {}),
-              status: "streaming",
-              modelId: this.provider.modelId,
-              providerId: this.provider.id,
-              ...(streamMs !== undefined ? { modelStreamDurationMs } : {}),
-              ...(usage ? { usage } : {}),
-            };
-            this.emit({ type: "message_update", message: this.currentAssistant });
-            this.streamStartedAt = undefined;
-            break;
-          }
-          if (silentTurn) {
-            // The re-run came back silent too. Stop guessing and say so: an
-            // error row with a retriable code gives the UI its "continue"
-            // affordance instead of leaving the user to invent one.
-            classifiedError = this.providerErrorWithDiagnostics(
-              {
-                code: "EMPTY_MODEL_RESPONSE",
-                message:
-                  "The model ended its turn without producing any output",
-                retriable: true,
-              },
-              "stream",
-              providerWaitMs,
-              streamMs,
-            );
-          }
-          // Autonomous plan/goal: clearly forward-looking text without a tool
-          // call is probably progress, not a final answer. Nudge once (#43).
-          const progressOnlyTurn =
-            !failed &&
-            !aborted &&
-            !silentTurn &&
-            this.autonomousExecution &&
-            !this.silentTurnRerunAttempted &&
-            !this.progressTurnRerunAttempted &&
-            isProgressOnlyAssistantTurn(event.message);
-          if (progressOnlyTurn) {
-            this.progressTurnRerunAttempted = true;
-            this.pendingProgressTurnRerun = true;
-            this.suppressProgressTurnRunEnd = true;
-            this.currentAssistant = {
-              ...this.currentAssistant,
-              content: nextText,
-              ...(nextThinking
-                ? { thinking: nextThinking }
-                : content.hasThinking
-                  ? { thinking: undefined }
-                  : {}),
-              status: "streaming",
-              modelId: this.provider.modelId,
-              providerId: this.provider.id,
-              ...(streamMs !== undefined ? { modelStreamDurationMs } : {}),
-              ...(usage ? { usage } : {}),
-            };
-            this.emit({ type: "message_update", message: this.currentAssistant });
-            this.streamStartedAt = undefined;
-            break;
-          }
-          const canRecoverOverflow =
-            this.compactionEnabled &&
-            overflow &&
-            !this.overflowRecoveryAttempted;
-          if (canRecoverOverflow) {
-            // Keep the failed response inside the same visible assistant bubble
-            // while compaction prepares the retry. A provider overflow is an
-            // internal recovery transition, not a terminal user-facing error.
-            this.currentAssistant = {
-              ...this.currentAssistant,
-              content: nextText,
-              ...(nextThinking
-                ? { thinking: nextThinking }
-                : content.hasThinking
-                  ? { thinking: undefined }
-                  : {}),
-              status: "streaming",
-              modelId: this.provider.modelId,
-              providerId: this.provider.id,
-              ...(streamMs !== undefined ? { modelStreamDurationMs } : {}),
-              ...(usage ? { usage } : {}),
-            };
-            this.emit({ type: "message_update", message: this.currentAssistant });
-            this.streamStartedAt = undefined;
-            this.pendingOverflow = true;
-            this.suppressOverflowRunEnd = true;
-            break;
-          }
-          const emptyResponse = silentTurn;
-          const diagnosticError = classifiedError;
-          const retryProviderAttempt =
-            !overflow &&
-            diagnosticError !== undefined &&
-            diagnosticError.details?.origin !== "local"
-              ? this.claimProviderRetry(diagnosticError, "stream")
-              : undefined;
-          if (
-            retryProviderAttempt !== undefined &&
-            diagnosticError !== undefined
-          ) {
-            this.pendingProviderRetry = diagnosticError;
-            this.suppressProviderRetryRunEnd = true;
-            this.currentAssistant = {
-              ...this.currentAssistant,
-              content: nextText,
-              ...(nextThinking
-                ? { thinking: nextThinking }
-                : content.hasThinking
-                  ? { thinking: undefined }
-                  : {}),
-              status: "streaming",
-              modelId: this.provider.modelId,
-              providerId: this.provider.id,
-              ...(streamMs !== undefined ? { modelStreamDurationMs } : {}),
-              ...(usage ? { usage } : {}),
-            };
-            this.emit({ type: "message_update", message: this.currentAssistant });
-            this.streamStartedAt = undefined;
-            break;
-          }
-          // Pi 1.1.0 measures from request start with a monotonic clock. Keep the
-          // sidecar stopwatch for stopped and older streams that have no final message.
-          const piDurationMs = event.message.durationMs;
-          const responseDurationMs =
-            typeof piDurationMs === "number" &&
-            Number.isFinite(piDurationMs) &&
-            piDurationMs > 0
-              ? piDurationMs
-              : this.streamStartedAt !== undefined
-                ? Math.max(0, endedAt - this.streamStartedAt)
-                : undefined;
-          const responseOutputTokens =
-            aborted && (!usage || usage.outputTokens <= 0)
-              ? estimateVisibleResponseOutputTokens({
-                  content: visibleTranscript ?? nextText,
-                  thinking: nextThinking,
-                })
-              : undefined;
-          // This annotates the visible message, but is not a terminal run error.
-          classifiedError ??= textCallDiagnostic;
-          this.currentAssistant = {
-            ...this.currentAssistant,
-            content: nextText,
-            ...(nextThinking
-              ? { thinking: nextThinking }
-              : content.hasThinking
-                ? { thinking: undefined }
-                : {}),
-            status: failed || emptyResponse || textCallDiagnostic
-              ? "error"
-              : aborted
-                ? "aborted"
-                : "complete",
-            modelId: this.provider.modelId,
-            providerId: this.provider.id,
-            responseModelId: concreteResponseModel(event.message, this.provider.modelId),
-            ...(usage ? { usage } : {}),
-            ...(responseDurationMs !== undefined ? { responseDurationMs } : {}),
-            ...(streamMs !== undefined ? { modelStreamDurationMs } : {}),
-            ...(responseOutputTokens !== undefined
-              ? { responseOutputTokens }
-              : {}),
-            ...(classifiedError
-              ? { error: classifiedError, isError: true }
-              : {}),
-            ...(hostedSearch ? { hostedSearch } : {}),
-            // Signatures only describe this response's own blocks. A bubble
-            // that kept text from an earlier recovery attempt no longer lines
-            // up with them, so it keeps only the function-call signatures,
-            // which are linked by call id rather than by text position.
-            providerReplay: failed
-              ? undefined
-              : providerReplayForBubble(
-                  captureAssistantProviderReplay((event.message as any).content),
-                  nextText === content.text && nextThinking === content.thinking,
-                ),
-          };
-          if (!this.currentAssistant.providerReplay) delete this.currentAssistant.providerReplay;
-          if (!this.currentAssistant.responseModelId) delete this.currentAssistant.responseModelId;
-          this.emit({ type: "message_end", message: this.currentAssistant });
-          this.liveCommentary = undefined;
-          this.activeProviderRetryAttempt = 0;
-          this.streamStartedAt = undefined;
-          this.currentAssistant = undefined;
-          if (exemptSilence) {
-            // Accepted silence is still nothing worth resending: keep it out
-            // of the runtime entries, exactly as a restored transcript would,
-            // and out of pi's transcript state so the next request carries no
-            // empty assistant message. pi appends the message before it
-            // notifies listeners; the identity check keeps this from touching
-            // anything else should that order ever change.
-            const messages = this.agent.state.messages;
-            if (messages.at(-1) === event.message) {
-              this.setAgentMessages(messages.slice(0, -1));
-            }
-          } else if (!failed && !aborted && !emptyResponse) {
-            this.appendLiveEntry(assistantId, event.message);
-          } else {
-            this.turnHadError = true;
-          }
-          if (diagnosticError) {
-            this.terminateParentTurn();
-            this.emit({ type: "error", error: diagnosticError });
-          }
-        }
-        break;
-      }
-      case "tool_execution_start": {
-        const startedAt = Date.now();
-        this.clearAgentActivity();
-        this.activeToolCalls.set(event.toolCallId, {
-          toolName: event.toolName,
-          args: event.args,
-          startedAt,
-        });
-        this.emit({
-          type: "tool_start",
-          toolCallId: event.toolCallId,
-          toolName: event.toolName,
-          args: event.args,
-        }, undefined, startedAt);
-        break;
-      }
-      case "tool_execution_update":
-        this.emit({
-          type: "tool_update",
-          toolCallId: event.toolCallId,
-          partialResult: event.partialResult,
-        });
-        break;
-      case "tool_execution_end":
-        // The agent issues the follow-up provider request as soon as the tool
-        // results are in, so this is the anchor for the next providerWaitMs.
-        {
-          const endedAt = Date.now();
-          const activeTool = this.activeToolCalls.get(event.toolCallId);
-          this.activeToolCalls.delete(event.toolCallId);
-          const steeringSkipped = this.steeringAdmission.finish(event.toolCallId);
-          if (this.pendingSteering.size) {
-            this.emit({ type: "status", status: this.getStatus() });
-          }
-          if (
-            this.activeToolCalls.size === 0 &&
-            !this.disposed &&
-            !this.runCancelled &&
-            this.agentActivity?.phase !== "waiting-subagents"
-          ) {
-            this.setAgentActivity({ phase: "preparing", since: Date.now() });
-          }
-          const toolUsage = activeTool
-            ? estimateToolTokenUsage(
-                this.model,
-                event.toolCallId,
-                activeTool.toolName,
-                activeTool.args,
-                event.result,
-                event.isError,
-                endedAt,
-              )
-            : undefined;
-          this.requestStartedAt = endedAt;
-          this.emit({
-            type: "tool_end",
-            toolCallId: event.toolCallId,
-            result: steeringSkipped && isRecord(event.result)
-              ? { ...event.result, details: { steeringSkipped: true } }
-              : event.result,
-            isError: event.isError,
-            ...(toolUsage ? { toolUsage } : {}),
-          }, undefined, endedAt);
-          if (activeTool?.toolName === SUBAGENT_TOOL_NAME && isRecord(event.result)) {
-            const details = event.result.details;
-            const record = isRecord(details) && typeof details.delegationId === "string"
-              ? this.delegations.get(details.delegationId)
-              : undefined;
-            if (record) {
-              record.taskMessage = taskMessageSnapshot({
-                ...activeTool,
-                toolCallId: event.toolCallId,
-                result: event.result,
-                endedAt,
-                ...(toolUsage ? { toolUsage } : {}),
-              });
-              // A fast delegate may settle before its Task tool_end arrives.
-              this.publishDelegationSettlement(record);
-            }
-          }
-        }
-        break;
-      case "turn_end":
-        this.batchPlanner.settleBatch(event.message);
-        if (
-          this.suppressOverflowRunEnd ||
-          this.suppressProviderRetryRunEnd ||
-          this.suppressSilentTurnRunEnd ||
-          this.suppressProgressTurnRunEnd ||
-          this.keepTurnOpenForDelegates()
-        )
-          break;
-        const subagentUsage = this.turnSubagentUsage;
-        this.turnSubagentUsage = undefined;
-        this.emit({
-          type: "turn_end",
-          ...(subagentUsage ? { subagentUsage } : {}),
-        });
-        break;
-      case "agent_end":
-        // Input admitted after pi's last queue poll still belongs to this turn.
-        // Continue after the current run settles; never wake the follow-up FIFO.
-        if (this.pendingSteering.size && this.acceptingSteering && !this.runCancelled && !this.turnHadError) break;
-        if (
-          this.suppressOverflowRunEnd ||
-          this.suppressProviderRetryRunEnd ||
-          this.suppressSilentTurnRunEnd ||
-          this.suppressProgressTurnRunEnd ||
-          this.keepTurnOpenForDelegates()
-        )
-          break;
-        this.acceptingSteering = false;
-        this.retainPendingSteering();
-        this.autonomousExecution = false;
-        this.clearAgentActivity();
-        this.reportMutationTermination();
-        this.emit({
-          type: "agent_end",
-          messageIds: [],
-        });
-        break;
-      default:
-        break;
-    }
+    return handleAgentEventImpl(this, event);
   }
+
 
   /**
    * The recovery guard stops the agent loop by terminating the tool batch, so
@@ -4595,7 +3937,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * learns the agent stopped on purpose, and the UI keeps its continue
    * affordance (spec 18-line-anchored-edit-contract §9.3).
    */
-  private reportMutationTermination(): void {
+  reportMutationTermination(): void {
     const termination = this.pendingMutationTermination;
     if (!termination) return;
     this.pendingMutationTermination = undefined;
@@ -4624,62 +3966,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.finalizeCurrentAssistant("error", error);
     this.emit({ type: "error", error });
   }
-
-  /** Resolve a bubble left in "streaming" when the run dies without a
+/** Resolve a bubble left in "streaming" when the run dies without a
    * message_end (rejected prompt), so the transcript never sticks mid-stream. */
-  private finalizeCurrentAssistant(
-    status: "error" | "aborted",
-    error?: ReturnType<typeof classifyAgentError>,
-  ) {
-    if (!this.currentAssistant) {
-      if (status !== "error" || !error) return;
-      this.currentAssistant = {
-        id: randomUUID(),
-        role: "assistant",
-        content: "",
-        createdAt: nowIso(),
-        status,
-        modelId: this.provider.modelId,
-        providerId: this.provider.id,
-        error,
-        isError: true,
-      };
-      this.emit({ type: "message_start", message: this.currentAssistant });
-    } else {
-      const responseDurationMs =
-        this.streamStartedAt !== undefined
-          ? Math.max(0, Date.now() - this.streamStartedAt)
-          : undefined;
-      const modelStreamDurationMs =
-        (this.currentAssistant.modelStreamDurationMs ?? 0) +
-        (responseDurationMs ?? 0);
-      const responseOutputTokens =
-        status === "aborted"
-          ? estimateVisibleResponseOutputTokens({
-              content: this.liveCommentary?.text ?? this.currentAssistant.content,
-              thinking: this.currentAssistant.thinking,
-            })
-          : undefined;
-      this.currentAssistant = {
-        ...this.currentAssistant,
-        status,
-        ...(responseDurationMs !== undefined ? { responseDurationMs } : {}),
-        ...(responseDurationMs !== undefined
-          ? { modelStreamDurationMs }
-          : {}),
-        ...(responseOutputTokens !== undefined
-          ? { responseOutputTokens }
-          : {}),
-        ...(error ? { error, isError: true } : {}),
-      };
-    }
-    this.emit({ type: "message_end", message: this.currentAssistant });
-    // The failure path is where a slow turn matters most: a provider that
-    // burns its retries before giving up shows here as a large providerWaitMs.
-    this.streamStartedAt = undefined;
-    this.currentAssistant = undefined;
-    this.liveCommentary = undefined;
+  private finalizeCurrentAssistant(status: "error" | "aborted", error?: ReturnType<typeof classifyAgentError>) {
+    return finalizeCurrentAssistantImpl(this, status, error);
   }
+
 
   /** Keep a pre-flight user message in context so a reused runtime and the
    * next turn both see it, even though no provider request was made. */
