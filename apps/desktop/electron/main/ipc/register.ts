@@ -29,7 +29,8 @@ import { createOmpManagedEngine } from "../omp/managed-engine";
 import { createPiManagedEngine } from "../pi/managed-engine";
 import { getModuleDirectory } from "../module-path";
 import { ompCustomModelSecretRef, readOmpCustomModelKeys } from "../omp/custom-model";
-import { OmpRpcRuntime } from "../omp/rpc-runtime";
+import { commandFields, forkEntry, frameData, nativeRoster as readRoster, sessionKey } from "./omp-input";
+import { OmpRpcRuntime, type OmpRpcFrame } from "../omp/rpc-runtime";
 import { OmpSubagentArchive } from "../omp/subagent-archive.mjs";
 import { archiveOmpTaskProgress } from "../omp/subagent-progress-archive.mjs";
 import { liveOwnerFromInvoke } from "../live-voice/owner";
@@ -386,10 +387,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       const context = await resolveOmpSessionContext(sessionId);
       await ompRpcRuntime.connect(context);
       const rosterResult = await ompRpcRuntime.command(sessionId, "get_subagents");
-      const rosterData = rosterResult.data && typeof rosterResult.data === "object" ? rosterResult.data as Record<string, any> : {};
-      const nativeRoster = Array.isArray(rosterData.subagents) ? rosterData.subagents.filter((agent: any) => agent && typeof agent.id === "string") : [];
+      const rosterData = frameData(rosterResult.data);
+      const nativeRoster = readRoster(rosterData.subagents);
       if (nativeRoster.length) await ompSubagentArchive.mergeRoster(sessionId, nativeRoster);
-      const captureIds = new Set([...nativeRoster.map((agent: any) => agent.id), ...eventAgentIds]);
+      const captureIds = new Set([...nativeRoster.map((agent) => agent.id), ...eventAgentIds]);
       const roster = (await ompSubagentArchive.getRoster(sessionId)).filter((agent) => captureIds.has(agent.id));
       // Bound concurrency: large Task batches should not flood the OMP RPC
       // worker with dozens of transcript reads at the same time.
@@ -404,7 +405,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
             : 0;
           try {
             const transcriptResult = await ompRpcRuntime!.command(sessionId, "get_subagent_messages", { subagentId: agent.id, fromByte });
-            const data = transcriptResult.data && typeof transcriptResult.data === "object" ? transcriptResult.data as Record<string, any> : {};
+            const data = frameData(transcriptResult.data);
             if (Array.isArray(data.messages) && data.messages.length) {
               await ompSubagentArchive.appendTranscript(sessionId, agent.id, {
                 fromByte,
@@ -454,22 +455,21 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       if (event.sessionId === OMP_SETTINGS_RPC_SESSION_ID) return;
       const frameType = String(event.frame.type ?? "");
       if (frameType.startsWith("subagent_")) {
-        const payload = event.frame.payload && typeof event.frame.payload === "object"
-          ? event.frame.payload as Record<string, any>
-          : event.frame as Record<string, any>;
+        const payload = frameData(event.frame.payload ?? event.frame);
+        const progress = frameData(payload.progress);
         const subagentId = typeof payload.id === "string"
           ? payload.id
-          : typeof payload.progress?.id === "string" ? payload.progress.id : null;
+          : typeof progress.id === "string" ? progress.id : null;
         if (subagentId) {
           const parentToolCallId = payload.parentToolCallId ?? payload.parent_tool_call_id ?? payload.parentCallId
-            ?? payload.progress?.parentToolCallId ?? payload.progress?.parent_tool_call_id ?? payload.progress?.parentCallId;
+            ?? progress.parentToolCallId ?? progress.parent_tool_call_id ?? progress.parentCallId;
           const pending = ompSubagentCaptureAgentIds.get(event.sessionId) ?? new Set<string>();
           pending.add(subagentId);
           ompSubagentCaptureAgentIds.set(event.sessionId, pending);
           void ompSubagentArchive.upsertAgent(event.sessionId, {
             ...payload,
             id: subagentId,
-            status: payload.status ?? payload.progress?.status ?? (frameType === "subagent_progress" ? "running" : undefined),
+            status: payload.status ?? progress.status ?? (frameType === "subagent_progress" ? "running" : undefined),
             ...(typeof parentToolCallId === "string" && parentToolCallId ? { parentToolCallId } : {}),
             ...(payload.progress && typeof payload.progress === "object" ? { progress: payload.progress } : {}),
           }).catch((error) => logger.app("omp-rpc", "warn", "OMP subagent lifecycle snapshot write failed", { sessionId: event.sessionId, data: String(error) }));
@@ -562,9 +562,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     },
   }) : undefined;
   onOmpRpcRuntimeCreated?.(ompRpcRuntime);
-  const ompSessionContext = async (event: IpcMainInvokeEvent, input: any) => {
+  const ompSessionContext = async (event: IpcMainInvokeEvent, input: unknown) => {
     registrar.assertMainWindowSender(event);
-    const sessionId = typeof input?.sessionId === "string" ? input.sessionId : "";
+    const sessionId = sessionKey(input);
     return resolveOmpSessionContext(sessionId);
   };
   const recoverOmpForkTranscriptSync = async (sessionId: string) => {
@@ -668,7 +668,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     const context = await ompSessionContext(event, input);
     const host = getHost();
     if (!host) throw new Error("PI Host 不可用");
-    const sourceResult = await host.call<{ session?: Record<string, any> | null }>("session.get", { id: context.sessionId, messageLimit: 1 });
+    const sourceResult = await host.call<{ session?: Record<string, unknown> | null }>("session.get", { id: context.sessionId, messageLimit: 1 });
     const source = sourceResult.session;
     if (!source || source.agentEngine !== "omp") throw new Error("只能清空 OMP 原生会话上下文");
     if (source.remoteWorkspace) throw new Error("远程 OMP 会话暂不支持清空上下文同步");
@@ -693,7 +693,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       const managementCommands = new Set(["get_state", "get_available_models", "get_model_picker", "get_available_thinking_levels", "get_login_providers", "get_logout_accounts", "login", "logout", "set_model"]);
       if (!managementCommands.has(command)) throw new Error(`OMP settings cannot run RPC command: ${command}`);
       await ompRpcRuntime!.connect(context);
-      const result = await ompRpcRuntime!.command(context.sessionId, command, input?.fields && typeof input.fields === "object" ? input.fields : {});
+      const result = await ompRpcRuntime!.command(context.sessionId, command, commandFields(input?.fields));
       // Live chat sessions froze their model catalog at boot; a credential change
       // here must invalidate them or the picker keeps hiding the new provider.
       if (command === "login" || command === "logout") ompRpcRuntime!.markCatalogStale();
@@ -716,13 +716,13 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     // Controls (session stats, subagents, dictation, word prediction, etc.) can
     // be the first UI to touch a restored OMP conversation. Do not rely on the
     // first prompt or model-picker attach having started its RPC process.
-    const fields = input?.fields && typeof input.fields === "object" ? input.fields : {};
+    const fields = commandFields(input?.fields);
     const agentId = typeof fields.subagentId === "string" ? fields.subagentId : "";
     const fromByte = Number.isSafeInteger(fields.fromByte) && Number(fields.fromByte) >= 0 ? Number(fields.fromByte) : 0;
-    let result: Record<string, any>;
+    let result: OmpRpcFrame;
     try {
       await ompRpcRuntime!.connect(context);
-      result = await ompRpcRuntime!.command(context.sessionId, command, fields) as Record<string, any>;
+      result = await ompRpcRuntime!.command(context.sessionId, command, fields);
     } catch (cause) {
       if (command === "get_subagents") {
         try {
@@ -748,12 +748,12 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       }
       throw cause;
     }
-    const data = result.data && typeof result.data === "object" ? result.data as Record<string, any> : {};
+    const data = frameData(result.data);
     if (command === "get_subagents") {
-      const live = Array.isArray(data.subagents) ? data.subagents.filter((agent: any) => agent && typeof agent.id === "string") : [];
+      const live = readRoster(data.subagents);
       let archivedAndLive = live;
       try {
-        archivedAndLive = await ompSubagentArchive.mergeRoster(context.sessionId, live);
+        archivedAndLive = readRoster(await ompSubagentArchive.mergeRoster(context.sessionId, live));
       } catch (archiveError) {
         logger.app("omp-rpc", "warn", "OMP subagent archive could not be merged", { sessionId: context.sessionId, data: String(archiveError) });
       }
@@ -812,24 +812,14 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     if (!entryId || entryId.length > 512) throw new Error("OMP fork entry is invalid");
     const host = getHost();
     if (!host) throw new Error("Host 不可用");
-    const sourceResult = await host.call<{ session?: Record<string, any> | null }>("session.get", { id: context.sessionId, messageLimit: 1 });
+    const sourceResult = await host.call<{ session?: Record<string, unknown> | null }>("session.get", { id: context.sessionId, messageLimit: 1 });
     const source = sourceResult.session;
     if (!source || source.agentEngine !== "omp") throw new Error("只能从 OMP 原生会话创建分叉");
     if (source.remoteWorkspace) throw new Error("OMP 分叉目前仅支持本机工作区会话");
     await ompRpcRuntime!.connect(context);
     const nativeTree = await ompRpcRuntime!.command(context.sessionId, "get_tree");
     const treeData = nativeTree.data as { tree?: unknown } | undefined;
-    const findEntry = (nodes: unknown): any | null => {
-      if (!Array.isArray(nodes)) return null;
-      for (const node of nodes) {
-        if (!node || typeof node !== "object") continue;
-        const candidate = node as { entry?: any; children?: unknown };
-        if (candidate.entry?.id === entryId) return candidate.entry;
-        const nested = findEntry(candidate.children);
-        if (nested) return nested;
-      }
-      return null;
-    };
+    const findEntry = (nodes: unknown) => forkEntry(nodes, entryId);
     const selectedEntry = findEntry(treeData?.tree);
     if (!selectedEntry || !["user", "assistant"].includes(selectedEntry.message?.role)) {
       throw new Error("分叉起点必须是当前 OMP 会话树中的用户或 assistant 消息");
@@ -845,7 +835,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       ...(typeof source.thinkingLevel === "string" ? { thinkingLevel: source.thinkingLevel } : {}),
       ...(typeof source.permissionMode === "string" ? { permissionMode: source.permissionMode } : {}),
     };
-    const created = await host.call<{ session?: (Record<string, any> & { id?: string }) | null }>("session.create", createInput);
+    const created = await host.call<{ session?: { id?: string } | null }>("session.create", createInput);
     const targetSessionId = typeof created.session?.id === "string" ? created.session.id : "";
     if (!targetSessionId) throw new Error("Host 未创建 OMP 分叉会话");
     let forked: { messages: unknown[]; parentMessages: unknown[] };
@@ -901,7 +891,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     if (!entryId || entryId.length > 512) throw new Error("OMP tree entry is invalid");
     const host = getHost();
     if (!host) throw new Error("Host 不可用");
-    const sourceResult = await host.call<{ session?: Record<string, any> | null }>("session.get", { id: context.sessionId, messageLimit: 1 });
+    const sourceResult = await host.call<{ session?: Record<string, unknown> | null }>("session.get", { id: context.sessionId, messageLimit: 1 });
     const source = sourceResult.session;
     if (!source || source.agentEngine !== "omp") throw new Error("只能导航 OMP 原生会话树");
     if (source.remoteWorkspace) throw new Error("OMP 原生树导航目前仅支持本机工作区会话");
@@ -1130,7 +1120,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     loadDevPlugin: async (path) => {
       const currentHost = getHost();
       if (!currentHost) throw new Error("host unavailable");
-      const loaded = await currentHost.call<{ plugin: any }>("plugins.loadDev", { path });
+      const loaded = await currentHost.call<{ plugin: { id?: string; permissions?: string[] } }>("plugins.loadDev", { path });
       await plugins.loadFromPath(path, loaded.plugin?.permissions ?? [], { development: true });
       if (loaded.plugin?.id) plugins.watchDevPlugin(loaded.plugin.id);
       sendToRenderer(IPC.event.pluginChanged, { reason: "importExtension", pluginId: loaded.plugin?.id });
