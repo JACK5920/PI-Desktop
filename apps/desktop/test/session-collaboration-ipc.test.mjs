@@ -88,17 +88,38 @@ function rendererApi(invoke) {
     "@pi-desktop/shared": shared,
     "@pi-desktop/shared/protocol": shared,
   });
+  const planHistory = load("../src/lib/plan-history.ts", {});
+  const remoteIpcSafety = load("../src/lib/remote-ipc-safety.ts", {
+    "@pi-desktop/shared": shared,
+    i18next: { default: i18n },
+  });
+  const remoteSessionSafety = load("../src/lib/remote-session-safety.ts", {});
+  const globals = { window: { piDesktop: bridge } };
+  const apiShared = load("../src/lib/api/shared.ts", {
+    "@pi-desktop/shared": shared,
+    "../plan-history": planHistory,
+    "../remote-ipc-safety": remoteIpcSafety,
+    "../remote-session-safety": remoteSessionSafety,
+  }, globals);
+  const domainImports = {
+    "@pi-desktop/shared": shared,
+    "./shared": apiShared,
+    "../plan-history": planHistory,
+    "../remote-ipc-safety": remoteIpcSafety,
+    "../remote-session-safety": remoteSessionSafety,
+  };
   const { api } = load("../src/lib/api.ts", {
     "@pi-desktop/shared": shared,
-    "./plan-history": load("../src/lib/plan-history.ts", {}),
-    "./remote-ipc-safety": load("../src/lib/remote-ipc-safety.ts", {
-      "@pi-desktop/shared": shared,
-      i18next: { default: i18n },
-    }),
-    "./remote-session-safety": load("../src/lib/remote-session-safety.ts", {}),
-  }, {
-    window: { piDesktop: bridge },
-  });
+    "./plan-history": planHistory,
+    "./remote-ipc-safety": remoteIpcSafety,
+    "./remote-session-safety": remoteSessionSafety,
+    "./api/shared": apiShared,
+    "./api/app-session": load("../src/lib/api/app-session.ts", domainImports, globals),
+    "./api/settings-engine": load("../src/lib/api/settings-engine.ts", domainImports, globals),
+    "./api/providers-projects": load("../src/lib/api/providers-projects.ts", domainImports, globals),
+    "./api/plugins-market": load("../src/lib/api/plugins-market.ts", domainImports, globals),
+    "./api/browser-window-events": load("../src/lib/api/browser-window-events.ts", domainImports, globals),
+  }, globals);
   return { api, bridge };
 }
 

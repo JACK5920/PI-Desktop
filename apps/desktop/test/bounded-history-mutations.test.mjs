@@ -247,10 +247,35 @@ test("the real store/API/preload/IPC path uploads bounded ids with more than 64 
       return { ok: true, data: await ipc.invoke(key, input) };
     } } }, "@pi-desktop/shared": shared, "@pi-desktop/shared/protocol": shared,
   });
-  const { api } = load("../src/lib/api.ts", {
-    "@pi-desktop/shared": shared, "./plan-history": {}, "./remote-session-safety": safety,
+  const rendererGlobals = { window: { piDesktop: bridge } };
+  const apiImports = {
+    "@pi-desktop/shared": shared,
+    "./plan-history": {},
+    "./remote-session-safety": safety,
     "./remote-ipc-safety": { guardRemoteInvocation() {} },
-  }, { window: { piDesktop: bridge } });
+  };
+  const apiShared = load("../src/lib/api/shared.ts", {
+    "@pi-desktop/shared": shared,
+    "../plan-history": {},
+    "../remote-session-safety": safety,
+    "../remote-ipc-safety": { guardRemoteInvocation() {} },
+  }, rendererGlobals);
+  const domainImports = {
+    "@pi-desktop/shared": shared,
+    "./shared": apiShared,
+    "../plan-history": {},
+    "../remote-session-safety": safety,
+    "../remote-ipc-safety": { guardRemoteInvocation() {} },
+  };
+  const { api } = load("../src/lib/api.ts", {
+    ...apiImports,
+    "./api/shared": apiShared,
+    "./api/app-session": load("../src/lib/api/app-session.ts", domainImports, rendererGlobals),
+    "./api/settings-engine": load("../src/lib/api/settings-engine.ts", domainImports, rendererGlobals),
+    "./api/providers-projects": load("../src/lib/api/providers-projects.ts", domainImports, rendererGlobals),
+    "./api/plugins-market": load("../src/lib/api/plugins-market.ts", domainImports, rendererGlobals),
+    "./api/browser-window-events": load("../src/lib/api/browser-window-events.ts", domainImports, rendererGlobals),
+  }, rendererGlobals);
   const h = harness({ state: { messages: huge }, runtime: { loadFullSessionMessages: async () => huge }, api });
   await h.actions.deleteMessage("u2");
   assert.equal(wire.length, 1);
