@@ -45,6 +45,7 @@ const HOTSPOTS = [
   "crates/host-core/src/rpc/session_rpc.rs",
   "crates/host-core/src/rpc/plugins_rpc.rs",
   "crates/host-core/src/rpc/settings_projects_rpc.rs",
+  "crates/host-core/src/rpc/operations_rpc.rs",
   "crates/host-core/src/rpc/tests.rs",
   "crates/host-core/src/sessions.rs",
   "crates/host-core/src/sessions/tests.rs",
