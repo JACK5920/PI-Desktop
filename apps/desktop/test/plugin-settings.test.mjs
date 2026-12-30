@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { readSharedTypesSource } from "./helpers/source-contracts.mjs";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const shared = await readSharedTypesSource();
 const sdk = await read("../../../packages/plugin-sdk/src/index.ts");
-const runtime = await read("../electron/main/plugin-runtime.ts");
+const runtime = readPluginRuntimeSource();
 const main = await readMainSource();
 const protocol = await read("../../../packages/shared/src/protocol.ts");
 const page = await readPluginsSource();

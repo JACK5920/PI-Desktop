@@ -2,12 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readApiSource } from "./helpers/api-source.mjs";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 
 test("theme variables remain host-generated and plugin-scoped", () => {
-  const runtime = read("electron/main/plugin-runtime.ts");
+  const runtime = readPluginRuntimeSource();
   const shell = read("src/features/app/useAppShellRuntime.tsx");
   assert.match(runtime, /themes\.setVariables/);
   assert.match(runtime, /validatePluginThemeVariables/);

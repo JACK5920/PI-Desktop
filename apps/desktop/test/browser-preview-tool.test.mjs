@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { readApiSource } from "./helpers/api-source.mjs";
 import { readAgentRuntimeSource } from "./helpers/agent-runtime-source.mjs";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const sidecarSource = await readFile(
   new URL("../../../packages/host-runtime/src/agent-sidecar.ts", import.meta.url),
@@ -17,10 +18,7 @@ const protocolSource = await readFile(
   "utf8",
 );
 const runtimeSource = readAgentRuntimeSource();
-const pluginRuntimeSource = await readFile(
-  new URL("../electron/main/plugin-runtime.ts", import.meta.url),
-  "utf8",
-);
+const pluginRuntimeSource = readPluginRuntimeSource();
 const browserPluginSource = await readFile(
   new URL("../resources/plugins/pi.browser/main.js", import.meta.url),
   "utf8",

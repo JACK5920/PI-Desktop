@@ -13,10 +13,11 @@ import {
   mcpProcessEnv,
   resolveMcpCommand,
 } from "../electron/main/plugin-mcp.ts";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
-const runtimeSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime.ts"), "utf8");
+const runtimeSrc = readPluginRuntimeSource();
 
 /**
  * A stdio MCP server that answers the slice of the protocol the desktop uses.

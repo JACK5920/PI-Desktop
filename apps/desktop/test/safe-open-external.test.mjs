@@ -5,6 +5,7 @@ import { register } from "node:module";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
@@ -22,7 +23,7 @@ const desktopServicesSource = readMainModuleSync("services/desktop-services.ts")
 const windowSource = readMainModuleSync("bootstrap/window.ts");
 const appIpcSource = readMainModuleSync("ipc/app-ipc.ts");
 const mainIndexSource = readMainModuleSync("index.ts");
-const runtimeSource = read("../electron/main/plugin-runtime.ts");
+const runtimeSource = readPluginRuntimeSource();
 const viewHostSource = read("../electron/main/plugin-view-host.ts");
 const browserSource = read("../electron/main/browser-view.ts");
 const updaterSource = read("../electron/main/updater.ts");

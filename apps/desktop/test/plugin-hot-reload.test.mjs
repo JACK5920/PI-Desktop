@@ -7,12 +7,13 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
 
 const watcherSrc = readFileSync(join(desktopRoot, "electron/main/plugin-watcher.ts"), "utf8");
-const runtimeSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime.ts"), "utf8");
+const runtimeSrc = readPluginRuntimeSource();
 const mainSrc = readMainSourceSync();
 const pluginIpcSrc = readMainModuleSync("ipc/plugin-ipc.ts");
 const sidecarSrc = readMainModuleSync("runtime/sidecar.ts");

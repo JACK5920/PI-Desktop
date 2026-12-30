@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { readApiSource } from "./helpers/api-source.mjs";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -30,7 +31,7 @@ const [
     readAppSource(),
     read("../src/features/app/useAppShellRuntime.tsx"),
     read("../src/components/Sidebar.tsx"),
-    read("../electron/main/plugin-runtime.ts"),
+    readPluginRuntimeSource(),
   ]);
 
 const eventsSource = readStoreModuleSync("slices/events-slice.ts");

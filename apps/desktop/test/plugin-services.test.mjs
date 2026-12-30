@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readApiSource } from "./helpers/api-source.mjs";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
@@ -18,7 +19,7 @@ register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 const { PluginRuntime } = await import("../electron/main/plugin-runtime.ts");
 
 const hostSrc = readFileSync(hostProcessEntry, "utf8");
-const runtimeSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime.ts"), "utf8");
+const runtimeSrc = readPluginRuntimeSource();
 const mainSrc = readMainSourceSync();
 const apiSrc = readApiSource();
 const pluginsPageSrc = readPluginsSourceSync();

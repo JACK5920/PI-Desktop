@@ -23,6 +23,7 @@ const HOTSPOTS = [
   "apps/desktop/src/lib/api/plugins-market.ts",
   "apps/desktop/src/lib/api/browser-window-events.ts",
   "apps/desktop/electron/main/plugin-runtime.ts",
+  "apps/desktop/electron/main/plugin-runtime-support.ts",
   "apps/desktop/electron/main/bootstrap/window.ts",
   "apps/desktop/electron/main/omp/rpc-runtime.ts",
   "packages/agent-runtime/src/runtime.ts",

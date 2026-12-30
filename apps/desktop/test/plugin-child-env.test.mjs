@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { minimalChildEnv, pluginChildEnv } from "../electron/main/child-process-env.ts";
 import { mcpProcessEnv } from "../electron/main/plugin-mcp.ts";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
@@ -81,7 +82,7 @@ test("a stdio MCP server gets the same identity, and declared values still win",
 });
 
 test("both plugin child environments are built from the one allowlist", () => {
-  const runtimeSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime.ts"), "utf8");
+  const runtimeSrc = readPluginRuntimeSource();
   const mcpSrc = readFileSync(join(desktopRoot, "electron/main/plugin-mcp.ts"), "utf8");
   const envSrc = readFileSync(join(desktopRoot, "electron/main/child-process-env.ts"), "utf8");
   assert.match(runtimeSrc, /env: pluginChildEnv\(pluginId\)/);

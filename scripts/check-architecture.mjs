@@ -43,7 +43,8 @@ const limits = {
 const hotspotCeilings = {
   "packages/agent-runtime/src/runtime.ts": 8_159,
   "packages/agent-runtime/src/runtime-support.ts": 1_958,
-  "apps/desktop/electron/main/plugin-runtime.ts": 7_038,
+  "apps/desktop/electron/main/plugin-runtime.ts": 5_498,
+  "apps/desktop/electron/main/plugin-runtime-support.ts": 1_660,
   "apps/desktop/src/components/Sidebar.tsx": 2_921,
   "apps/desktop/src/components/Composer.tsx": 915,
   "apps/desktop/src/lib/api.ts": 14,

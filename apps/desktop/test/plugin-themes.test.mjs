@@ -12,12 +12,13 @@ import {
   resolvePackageThemeAssetPath,
   themeAssetGroupWithinBudget,
 } from "../electron/main/plugin-theme-assets.ts";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
 const repoRoot = join(desktopRoot, "../..");
 
-const runtimeSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime.ts"), "utf8");
+const runtimeSrc = readPluginRuntimeSource();
 const mainSrc = readMainSourceSync();
 const appSrc = readAppSourceSync();
 const settingsSrc = readSettingsSourceSync();

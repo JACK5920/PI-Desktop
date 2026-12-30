@@ -16,7 +16,8 @@
     "packages/agent-runtime/src/runtime.compaction-tail.test.ts": "Behaviour-domain test file split from runtime.test.ts; keeps the shared helpers and the same 417 tests, and is frozen by hotspotCeilings.",
     "packages/agent-runtime/src/runtime.ui-transport.test.ts": "Behaviour-domain test file split from runtime.test.ts; keeps the shared helpers and the same 417 tests, and is frozen by hotspotCeilings.",
     "apps/desktop/src/lib/api/shared.ts": "Shared preamble (types, invoke, normalizers) extracted from api.ts for the domain slices; frozen by hotspotCeilings until the helpers move to their own modules.",
-    "packages/agent-runtime/src/runtime-support.ts": "Top-level helpers, constants and types extracted from runtime.ts; frozen by hotspotCeilings until they are split into smaller support modules."
+    "packages/agent-runtime/src/runtime-support.ts": "Top-level helpers, constants and types extracted from runtime.ts; frozen by hotspotCeilings until they are split into smaller support modules.",
+    "apps/desktop/electron/main/plugin-runtime-support.ts": "Top-level helpers, constants and types extracted from plugin-runtime.ts; frozen by hotspotCeilings until they are split into smaller support modules."
   },
   "rust": {
     "crates/host-core/src/rpc/mod.rs": "Legacy RPC dispatch module; its extraction is outside this refactor scope.",

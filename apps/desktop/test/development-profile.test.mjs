@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readMainModule } from "./helpers/source-contracts.mjs";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -191,7 +192,7 @@ test("main resolves one data directory and publishes it to everything below", ()
 });
 
 test("downstream data directories follow the profile instead of the shipped default", async () => {
-  const runtimeSource = await readMainModule("plugin-runtime.ts");
+  const runtimeSource = readPluginRuntimeSource();
   assert.match(runtimeSource, /const root = desktopDataDir\(\);/);
   assert.doesNotMatch(runtimeSource, /join\(homedir\(\), "\.pi-desktop"\)/);
 

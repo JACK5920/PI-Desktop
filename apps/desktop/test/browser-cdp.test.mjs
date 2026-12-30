@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const cdpSource = readFileSync(
   resolve("electron/main/browser-cdp.ts"),
@@ -107,10 +108,7 @@ test("snapshot uids are stable eN handles mapped to backend nodes", () => {
   assert.equal(uids.get("e2"), 42);
 });
 
-const runtimeSource = readFileSync(
-  resolve("electron/main/plugin-runtime.ts"),
-  "utf8",
-);
+const runtimeSource = readPluginRuntimeSource();
 const mainSource = readMainSourceSync();
 
 test("browser.reveal is admitted by the plugin host API allowlist", () => {

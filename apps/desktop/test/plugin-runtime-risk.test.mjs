@@ -14,6 +14,7 @@ import { en } from "../../../packages/i18n/dist/locales/en/index.js";
 import { zhCN } from "../../../packages/i18n/dist/locales/zh-CN/index.js";
 import { tr } from "../../../packages/i18n/dist/locales/tr/index.js";
 import { ko } from "../../../packages/i18n/dist/locales/ko/index.js";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const catalogs = { en, "zh-CN": zhCN, tr, ko };
 
@@ -21,7 +22,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
 const repoRoot = join(desktopRoot, "../..");
 
-const runtimeSrc = readFileSync(join(desktopRoot, "electron/main/plugin-runtime.ts"), "utf8");
+const runtimeSrc = readPluginRuntimeSource();
 const panelSrc = readFileSync(join(desktopRoot, "electron/main/plugin-panel-host.ts"), "utf8");
 const mainSrc = readMainSourceSync();
 const pageSrc = readPluginsSourceSync();

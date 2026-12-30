@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 // A plugin tool call crosses four processes, and each layer has its own
 // deadline. Every inner budget must stay below the one around it, or the outer
@@ -17,7 +18,7 @@ function constMs(src, name) {
   return Number(match[1].replaceAll("_", ""));
 }
 
-const pluginRuntime = source("apps/desktop/electron/main/plugin-runtime.ts");
+const pluginRuntime = readPluginRuntimeSource();
 const pluginMcp = source("apps/desktop/electron/main/plugin-mcp.ts");
 const sharedTimeouts = source("packages/shared/src/rpc-timeouts.ts");
 const hostTools = source("crates/host-core/src/tools/mod.rs");

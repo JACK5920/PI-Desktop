@@ -7,6 +7,7 @@ import { register } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
@@ -19,10 +20,7 @@ const panelHostSrc = readFileSync(
   join(desktopRoot, "electron/main/plugin-panel-host.ts"),
   "utf8",
 );
-const runtimeSrc = readFileSync(
-  join(desktopRoot, "electron/main/plugin-runtime.ts"),
-  "utf8",
-);
+const runtimeSrc = readPluginRuntimeSource();
 const uiIpcSrc = readFileSync(
   join(desktopRoot, "electron/main/ipc/plugin-ui-ipc.ts"),
   "utf8",

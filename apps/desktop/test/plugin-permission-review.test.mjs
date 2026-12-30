@@ -9,6 +9,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readPluginRuntimeSource } from "./helpers/plugin-runtime-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
@@ -16,10 +17,7 @@ const repoRoot = join(desktopRoot, "..", "..");
 
 const mainSrc = readMainSourceSync();
 const pluginIpcSrc = readMainModuleSync("ipc/plugin-ipc.ts");
-const runtimeSrc = readFileSync(
-  join(desktopRoot, "electron/main/plugin-runtime.ts"),
-  "utf8",
-);
+const runtimeSrc = readPluginRuntimeSource();
 const pluginsUiSrc = readPluginsSourceSync();
 const sharedTypesSrc = readSharedTypesSourceSync();
 const protocolSrc = readFileSync(
