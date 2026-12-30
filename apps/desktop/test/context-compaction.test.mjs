@@ -205,7 +205,7 @@ test("a checkpoint carries only the active user message past the boundary", () =
   assert.match(contextBudget, /COMPACTION_RETAINED_USER_MESSAGE_MAX_TOKENS = 20_000/);
   assert.match(runtime, /type CompactionRetentionMode = "active_turn" \| "completed_turn"/);
   assert.match(runtime, /retainedTailMode: retentionMode/);
-  assert.match(runtime, /private codexShapedPreparation\(/);
+  assert.match(runtime, /(?:private )?codexShapedPreparation\(/);
   assert.match(
     runtime,
     /const messagesToSummarize = \[\s*\.\.\.preparation\.messagesToSummarize,\s*\.\.\.preparation\.turnPrefixMessages,\s*\.\.\.preparation\.retainedTail,\s*\]/,
@@ -247,15 +247,15 @@ test("compaction runs inline at the hard boundary, never ahead of it", () => {
   assert.doesNotMatch(runtime, /phase: "background"/);
   assert.match(
     runtime,
-    /const budget = this\.contextBudget\(context\.messages\);\s*const hardLimitReached = budget\.tokens >= budget\.hardLimit;/,
+    /const budget = (?:this|rtHost)\.contextBudget\(context\.messages\);\s*const hardLimitReached = budget\.tokens >= budget\.hardLimit;/,
   );
   // Generation stays separate from installation so a failed build can still
   // fall through to the retained-tail recovery path.
   assert.match(
     runtime,
-    /private async buildCheckpoint\(\s*signal: AbortSignal,\s*retentionMode: CompactionRetentionMode,?\s*\)/,
+    /(?:private )?async buildCheckpoint\(\s*signal: AbortSignal,\s*retentionMode: CompactionRetentionMode,?\s*\)/,
   );
-  assert.match(runtime, /private async installCheckpoint\(/);
+  assert.match(runtime, /(?:private )?async installCheckpoint\(/);
 });
 
 test("compaction lifecycle keeps the renderer busy until its actual terminal event", () => {
@@ -317,7 +317,7 @@ test("a failed compaction checkpoint still restores a non-empty context", () => 
   // it had just started (#224). It must not persist one user line either: a
   // failed summary is the only record of the range behind it, so the tail is the
   // recent window itself (#827).
-  assert.match(runtime, /const retainedTail = this\.fallbackRetainedTail\(/);
+  assert.match(runtime, /const retainedTail = (?:this|rtHost)\.fallbackRetainedTail\(/);
   assert.match(
     runtime,
     /return selectRecentTail\(\s*preparation\.messagesToSummarize,/,
@@ -353,7 +353,7 @@ test("a fallback notice is stripped without discarding its carried summary", () 
   assert.match(runtime, /function stripCompactionFallbackNotice\(/);
   assert.match(
     runtime,
-    /const previousSummary = previousSummaryBody\(\s*stripCompactionFallbackNotice\(\s*prepared\.value\.previousSummary\s*\),\s*this\.activeCompaction\?\.details,\s*\)/,
+    /const previousSummary = previousSummaryBody\(\s*stripCompactionFallbackNotice\(\s*prepared\.value\.previousSummary\s*\),\s*(?:this|rtHost)\.activeCompaction\?\.details,\s*\)/,
   );
   assert.match(
     runtime,
