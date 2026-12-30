@@ -4,10 +4,9 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
 
-const sidebarSource = await readFile(
-  new URL("../src/components/Sidebar.tsx", import.meta.url),
-  "utf8",
-);
+const sidebarSource = (await Promise.all(["Sidebar.tsx", "use-sidebar-resize.ts"].map(name =>
+  readFile(new URL("../src/components/" + name, import.meta.url), "utf8"),
+))).join("\n");
 const appSource = await readAppSource();
 const globalStyles = await loadStyles();
 
