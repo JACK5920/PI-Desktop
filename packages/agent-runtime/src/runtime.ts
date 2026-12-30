@@ -88,6 +88,7 @@ export type { RuntimeProviderConfig } from "./provider-binding.js";
 
 import { AGENT_CORE_TOOL_NAMES, ASK_TOOL_NAME, CHAT_CORE_TOOL_NAMES, COMPACTION_FALLBACK_KEEP_RECENT_RATIO, COMPACTION_FALLBACK_MARKER, COMPACTION_FALLBACK_MAX_SUMMARY_CHARS, COMPACTION_FALLBACK_MIN_TAIL_SCALE, COMPACTION_FALLBACK_NOTICE_TOKENS, COMPACTION_FALLBACK_NO_SUMMARY, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_REPLY, CONTEXT_FALLBACK_REMINDER_TOKENS, CONTEXT_REMINDER_MAX_TOKENS, CONTEXT_REMINDER_MIN_TOKENS, CONTEXT_REMINDER_RATIO, CONTEXT_ROLLOVER_SUMMARY, DELEGATION_DEFAULT_MODEL_GUIDANCE, DELEGATION_MODEL_OPT_IN_GUIDANCE, DELEGATION_RESUME_PROMPT, ENTER_TOOL_NAMES, GOAL_REPORT_TOOL_NAME, MAX_ACCEPTED_COMMAND_TIMEOUT, MAX_COMMAND_TIMEOUT_SECONDS, MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES, MAX_RETAINED_DELEGATIONS, MAX_TOOL_SEARCH_RESULT_NAMES, MIN_COMMAND_TIMEOUT_SECONDS, MODE_TRANSITION_TOOL_NAMES, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS, PATH_MUTATING_TOOLS, PATH_SCOPED_INSTRUCTION_TOOLS, PROGRESS_TURN_NUDGE, PROVIDER_REQUEST_MAX_RETRIES, READ_ONLY_CORE_TOOLS, SILENT_TURN_NUDGE, SUBMIT_TOOL_NAMES, TASKWAIT_DEFAULT_TIMEOUT_SECONDS, TASKWAIT_MAX_TIMEOUT_SECONDS, TOOL_ABORT_GRACE_MS, TOOL_OUTPUT_UPDATE_THROTTLE_MS, TOOL_SEARCH_NAME, agentActivityEqual, aliasParam, appendToolProgress, boundedText, commandShellGuidance, commandShellToolDescription, commandTimeoutMs, compactionEnabled, contextBudgetReminder, contextFallbackReminder, delegateWorktreeNote, delegationSummary, emptyFileOps, enterToolKind, estimateToolTokenUsage, estimateVisibleResponseOutputTokens, formatDelegationHeartbeat, formatDelegationResults, formatScratchDirForShell, goalProgressReportFromUnknown, isMissingToolResultPlaceholder, isProgressOnlyAssistantTurn, isolatedWorkspaceGuidance, looksLikePseudoToolCall, messageRequestsTools, modeLabel, normalizeToolParams, pathInstructionScope, pathParam, promptContent, requireAliasedParams, resolveCompactionStrategy, retainedTailForContext, runtimeAttachmentFromMessage, safeJson, selectRetainedUserMessages, shellScratchVariable, stripCompactionFallbackNotice, submitToolKind, toolResultFromUi, toolSearchActivatedNames, trustedExtensionIds, turnAbortedError, waitingSubagentsActivity, withoutInlineBinary } from "./runtime-support.js";
 import type { AgentRuntimeDiagnostic, AgentRuntimeOptions, CheckpointBuild, CheckpointBuildSuccess, CheckpointPersistResult, CompactionFailureReason, CompactionRetentionMode, CompactionStrategy, DelegateWorktreeSettlement, DelegationRecord, PathInstructionResolution, PluginToolDef, RuntimeMatchConfig, RuntimePrompt, ShapedPreparation, ToolCatalogEntry, ToolEndEvent, ToolStartEvent } from "./runtime-support.js";
+import { settleDelegationImpl, stopSubagentsImpl, noteDelegationActivityImpl, appendDelegationRowImpl, publishDelegationSettlementImpl, finishDelegationImpl, settleDelegateWorktreeImpl, delegateNeedsWorktreeImpl, pruneFinishedDelegationsImpl, touchDelegationPhaseImpl, runningDelegationsImpl, currentTurnDelegationsImpl, abortDelegationsFromPreviousTurnsImpl, beginDelegationWaitImpl, endDelegationWaitImpl, refreshDelegationWaitImpl, keepTurnOpenForDelegatesImpl, terminateParentTurnImpl, pendingCurrentTurnDelegationsImpl, runningDelegationIdsImpl, abortRunningDelegationsImpl, waitForDelegationsImpl } from "./runtime-delegations.js";
 import { buildSubmitToolImpl, buildGoalReportToolImpl, buildToolSearchToolImpl, buildEnterModeToolImpl, buildContextCompactionToolImpl, waitForAskToolImpl, normalizeAskQuestionsImpl, resolvePendingAskToolsImpl, waitForBatchWritableDelegationsImpl, registerBatchCallImpl, preparePathToolCallImpl } from "./runtime-tool-definitions.js";
 import { buildSubagentToolImpl, buildSubagentWaitToolImpl, buildSubagentListToolImpl, buildSubagentStopToolImpl } from "./runtime-subagent-tools.js";
 import { buildCheckpointImpl, buildRolloverCheckpointImpl, createCheckpointImpl, checkpointDetailsWithGenerationImpl, checkpointDetailsImpl, persistCheckpointImpl, installCheckpointImpl, retainedReasoningForCheckpointImpl, reasoningReplayIdentityImpl, liveSessionContextImpl, entriesWithCompactionImpl } from "./runtime-compaction-checkpoint.js";
@@ -142,13 +143,13 @@ export class DesktopAgentRuntime {
   readonly delegationChains = new DelegationChainRegistry();
   /** Transcript rows used to rebuild a resumed delegate's context (ADR 0279):
    * the seed history at launch plus every row this session's delegates emit. */
-  private readonly transcriptHistory: UiMessage[];
+  readonly transcriptHistory: UiMessage[];
   /** Row ids already in `transcriptHistory` from live delegate events, so a
    * retried stream appends once. */
-  private readonly appendedDelegationRowIds = new Set<string>();
+  readonly appendedDelegationRowIds = new Set<string>();
   /** Name and arguments of a delegate's in-flight call: `tool_end` carries the
    * result only, and the row a resume replays needs both. */
-  private readonly delegateToolCalls = new Map<
+  readonly delegateToolCalls = new Map<
     string,
     { name: string; args: unknown }
   >();
@@ -208,7 +209,7 @@ export class DesktopAgentRuntime {
   private streamStartedAt?: number;
   agentActivity?: AgentActivity;
   /** Targets of the in-flight parent wait; live snapshots refresh this set. */
-  private delegationWaitTargets?: DelegationRecord[];
+  delegationWaitTargets?: DelegationRecord[];
   private providerResponseStatus?: number;
   private providerRetryHeaders?: Record<string, string>;
   /**
@@ -303,7 +304,7 @@ export class DesktopAgentRuntime {
     lastErrorCode?: string;
   };
   private terminatingToolCalls = new Set<string>();
-  private delegateMutationTerminations = new Map<string, { code: string; message: string }>();
+  delegateMutationTerminations = new Map<string, { code: string; message: string }>();
   fullEntries: MessageEntry[];
   private readonly uniqueToolCalls: ReturnType<typeof createToolCallIdentity>;
   readonly systemJournal = new SystemTranscriptJournal();
@@ -314,7 +315,7 @@ export class DesktopAgentRuntime {
   private pluginModelContextEnabled: boolean;
   readonly compactionStrategy: CompactionStrategy;
   private pendingUserMessageId?: string;
-  private acceptingSteering = false;
+  acceptingSteering = false;
   private steeringContinuation = false;
   steeringWaitAbort?: AbortController;
   pendingSteering = new Map<AgentMessage, { id: string; toolNames: string[] }>();
@@ -349,7 +350,7 @@ export class DesktopAgentRuntime {
   private activeToolAborts = new Set<() => void>();
   private readonly steeringAdmission = new SteeringAdmission();
   private hostCloseUnsubscribe?: () => void;
-  private turnSubagentUsage?: MessageUsage;
+  turnSubagentUsage?: MessageUsage;
   compactionRequestShape?: CompactionRequestShape;
   compactionShapeLogged = false;
   compactionDiagnosticBudget?: {
@@ -2614,13 +2615,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       details: { error: text },
     };
   }
-
-  /** Every delegation still working; a resume of one is a queueing attempt. */
+/** Every delegation still working; a resume of one is a queueing attempt. */
   runningDelegationIds(): Set<string> {
-    return new Set(
-      this.runningDelegations().map((record) => record.delegationId),
-    );
+    return runningDelegationIdsImpl(this);
   }
+
 
   /**
    * Resolve a `Task.resume` id to its chain, or fail with a message that tells
@@ -2813,157 +2812,58 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       },
     }));
   }
-
-  /**
+/**
    * Only inside an isolated session, and only for delegates that can edit
    * files (Write/Edit); Bash-only and read-only delegates share the session
    * worktree (ADR 0329, Q11).
    */
   delegateNeedsWorktree(toolNames: readonly string[]): boolean {
-    return (
-      this.workspaceRoot !== undefined &&
-      toolNames.some((name) => name === "Write" || name === "Edit")
-    );
+    return delegateNeedsWorktreeImpl(this, toolNames);
   }
 
-  /**
+/**
    * Settle a delegate's worktree before its report is published: a completed
    * run is merged back into the session worktree, anything else is kept for a
    * resume. The outcome is appended to the report the parent reads.
    */
-  async finishDelegation(
-    record: DelegationRecord,
-    result: SubagentRunResult,
-  ): Promise<void> {
-    if (record.worktreeKey && record.status === "running") {
-      const note = await this.settleDelegateWorktree(
-        record.worktreeKey,
-        result.status === "completed",
-        record.delegationId,
-      );
-      if (note) result = { ...result, report: result.report ? `${result.report}\n\n${note}` : note };
-    }
-    this.settleDelegation(record, result);
+  async finishDelegation(record: DelegationRecord, result: SubagentRunResult): Promise<void> {
+    return finishDelegationImpl(this, record, result);
   }
 
-  /** Ask host-core to settle a delegate worktree; returns a report note. */
-  async settleDelegateWorktree(
-    worktreeKey: string,
-    merge: boolean,
-    delegationId: string,
-  ): Promise<string> {
-    const resume = `Task(resume: "${delegationId}")`;
-    try {
-      const { settlement } = await this.host.call<{ settlement: DelegateWorktreeSettlement }>(
-        "worktree.delegate.settle",
-        { sessionId: this.sessionId, delegationId: worktreeKey, merge },
-      );
-      return delegateWorktreeNote(settlement, resume);
-    } catch (error) {
-      return `Isolated worktree: merge-back failed (${
-        error instanceof Error ? error.message : String(error)
-      }); the subagent's changes are kept. Continue with ${resume} to retry.`;
-    }
+/** Ask host-core to settle a delegate worktree; returns a report note. */
+  async settleDelegateWorktree(worktreeKey: string, merge: boolean, delegationId: string): Promise<string> {
+    return settleDelegateWorktreeImpl(this, worktreeKey, merge, delegationId);
   }
 
-  /** Records a settled run and wakes every TaskWait waiting on it. */
-  settleDelegation(
-    record: DelegationRecord,
-    result: SubagentRunResult,
-  ): void {
-    if (record.status !== "running") return;
-    if (result.status === "aborted" && record.parentErrorInterrupted && !record.stopRequested) {
-      const message = `The parent turn failed and interrupted this delegation. Continue it with Task(resume: "${record.delegationId}").`;
-      result = {
-        ...result,
-        status: "failed",
-        report: truncateTextWithMarker(`${message}\n\n${result.report}`, MAX_SUBAGENT_REPORT_CHARS, "\n[report truncated]\n"),
-        error: { code: "SUBAGENT_PARENT_FAILED", message, resumeId: record.delegationId },
-      };
-    }
-    record.status =
-      record.stopRequested && result.status === "aborted"
-        ? "stopped"
-        : result.status;
-    record.result = result;
-    record.completedAt = Date.now();
-    // Resolve before event publication or bookkeeping: none of those side
-    // effects may strand TaskWait or the parent's idle auto-resume.
-    record.resolveCompletion();
-    try {
-      if (result.usage) {
-        this.turnSubagentUsage = addUsage(this.turnSubagentUsage, result.usage);
-      }
-      this.delegationChains.settle(record.delegateSessionId, record.status);
-      // An aborted call never sends `tool_end`, so a settled run drops whatever
-      // its calls left behind rather than pinning those arguments for the session.
-      for (const toolCallId of record.pendingToolCallIds ?? []) {
-        this.delegateToolCalls.delete(toolCallId);
-        this.delegateMutationTerminations.delete(toolCallId);
-      }
-      record.pendingToolCallIds = undefined;
-      this.publishDelegationSettlement(record);
-    } catch {
-      process.stderr.write(
-        `[agent-runtime] delegation settlement side effect failed (session=${this.sessionId} delegation=${record.delegationId})\n`,
-      );
-    } finally {
-      this.clearMutationRecovery(record.delegationId);
-      this.refreshDelegationWait();
-      // The settlement reaches `TaskList` on its next read; nothing here may
-      // touch the system prompt, which would invalidate the provider's prompt
-      // cache mid-session (ADR 0337).
-      this.pruneFinishedDelegations();
-    }
+/** Records a settled run and wakes every TaskWait waiting on it. */
+  settleDelegation(record: DelegationRecord, result: SubagentRunResult): void {
+    settleDelegationImpl(this, record, result);
   }
 
   publishDelegationSettlement(record: DelegationRecord): void {
-    if (!record.taskMessage) return;
-    const original = record.taskMessage.toolResult;
-    const details = isRecord(original) && isRecord(original.details) ? original.details : undefined;
-    if (record.status === "running" && details?.modelId === record.modelId && details?.thinkingLevel === record.thinkingLevel) return;
-    this.emit(
-      {
-        type: "message_end",
-        message: settledDelegationMessage(record.taskMessage, delegationSummary(record)),
-      },
-      record.taskTurnId,
-    );
+    publishDelegationSettlementImpl(this, record);
   }
 
-  /** Cap retained history so a long session cannot grow the registry forever.
+/** Cap retained history so a long session cannot grow the registry forever.
    * Finished records are dropped oldest-first; running ones never are. */
-  private pruneFinishedDelegations(): void {
-    const finished = [...this.delegations.values()]
-      .filter((record) => record.status !== "running")
-      .sort((left, right) => (left.completedAt ?? 0) - (right.completedAt ?? 0));
-    const excess = finished.length - MAX_RETAINED_DELEGATIONS;
-    for (const record of finished.slice(0, Math.max(0, excess))) {
-      this.delegations.delete(record.delegationId);
-    }
+  pruneFinishedDelegations(): void {
+    pruneFinishedDelegationsImpl(this);
   }
 
   runningDelegations(): DelegationRecord[] {
-    return [...this.delegations.values()].filter(
-      (record) => record.status === "running",
-    );
+    return runningDelegationsImpl(this);
   }
 
-  /** Abort every running delegation (user Stop, dispose, parent fatal error). */
-  private abortRunningDelegations(parentErrorInterrupted = false): void {
-    for (const record of this.runningDelegations()) {
-      record.parentErrorInterrupted = parentErrorInterrupted;
-      record.abort();
-    }
+/** Abort every running delegation (user Stop, dispose, parent fatal error). */
+  abortRunningDelegations(parentErrorInterrupted = false): void {
+    abortRunningDelegationsImpl(this, parentErrorInterrupted);
   }
 
   private currentTurnDelegations(): DelegationRecord[] {
-    return this.runningDelegations().filter(
-      (record) => record.startedEpoch === this.turnEpoch,
-    );
+    return currentTurnDelegationsImpl(this);
   }
 
-  /**
+/**
    * Current-turn delegates whose report the parent has not seen yet: still
    * running, or settled before the parent idled and never read through
    * `TaskWait`. A delegate that finished in a few hundred milliseconds is
@@ -2971,127 +2871,42 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * running delegates alone dropped such reports (#226). Stopped and
    * aborted runs are not auto-delivered.
    */
-  private pendingCurrentTurnDelegations(): DelegationRecord[] {
-    return [...this.delegations.values()].filter(
-      (record) =>
-        record.startedEpoch === this.turnEpoch &&
-        !record.reportDelivered &&
-        record.status !== "stopped" &&
-        record.status !== "aborted",
-    );
+  pendingCurrentTurnDelegations(): DelegationRecord[] {
+    return pendingCurrentTurnDelegationsImpl(this);
   }
 
   private abortDelegationsFromPreviousTurns(): void {
-    for (const record of this.runningDelegations()) {
-      if (record.startedEpoch !== this.turnEpoch) record.abort();
-    }
+    abortDelegationsFromPreviousTurnsImpl(this);
   }
 
-  /**
+/**
    * Parent fatal error: abort leftover delegates so the session can go idle
    * and Continue is not rejected as `AGENT_BUSY` (D352).
    */
   private terminateParentTurn(): void {
-    this.turnHadError = true;
-    this.acceptingSteering = false;
-    this.steeringWaitAbort?.abort();
-    this.retainPendingSteering();
-    this.abortRunningDelegations(!this.runCancelled && !this.disposed);
-    this.delegationWaitTargets = undefined;
-    this.clearAgentActivity();
+    terminateParentTurnImpl(this);
   }
 
-  /** D328 keeps the turn open on parent idle, not on a fatal parent error. */
+/** D328 keeps the turn open on parent idle, not on a fatal parent error. */
   private keepTurnOpenForDelegates(): boolean {
-    return (
-      (this.runningDelegations().length > 0 ||
-        this.pendingCurrentTurnDelegations().length > 0) &&
-      !this.runCancelled &&
-      !this.turnHadError
-    );
+    return keepTurnOpenForDelegatesImpl(this);
   }
 
-  noteDelegationActivity(
-    record: DelegationRecord,
-    envelope: AgentEventEnvelope,
-  ): void {
-    record.lastActivityAt = Date.now();
-    const event = envelope.event;
-    if (event.type === "turn_start") {
-      record.turns += 1;
-      this.touchDelegationPhase(record, "waiting-model");
-      return;
-    }
-    if (event.type === "tool_start") {
-      record.toolCalls += 1;
-      this.touchDelegationPhase(record, "tool", event.toolName);
-      // The row a later `resume` replays needs the call's arguments, and
-      // `tool_end` carries only the result (ADR 0279 §3).
-      this.delegateToolCalls.set(event.toolCallId, {
-        name: event.toolName,
-        args: (envelope.event as ToolStartEvent).args,
-      });
-      (record.pendingToolCallIds ??= new Set()).add(event.toolCallId);
-      return;
-    }
-    if (event.type === "tool_end") {
-      this.touchDelegationPhase(record, "waiting-model");
-      this.appendDelegationRow(record, envelope, this.toolRowFromEnvelope(envelope));
-      // The call is finished; its arguments are no longer needed.
-      this.delegateToolCalls.delete(event.toolCallId);
-      record.pendingToolCallIds?.delete(event.toolCallId);
-      return;
-    }
-    if (event.type === "message_end" && event.message.role === "assistant") {
-      this.appendDelegationRow(record, envelope, event.message);
-    }
-    if (
-      (event.type === "message_start" || event.type === "message_update") &&
-      event.message.role === "assistant"
-    ) {
-      const thinking = Boolean(
-        event.message.thinking?.trim() ||
-          (event.type === "message_update" && event.deltaThinking),
-      );
-      const text = Boolean(
-        event.message.content?.trim() ||
-          (event.type === "message_update" && event.deltaText),
-      );
-      if (thinking && !text) this.touchDelegationPhase(record, "thinking");
-    }
+  noteDelegationActivity(record: DelegationRecord, envelope: AgentEventEnvelope): void {
+    noteDelegationActivityImpl(this, record, envelope);
   }
 
-  /**
+/**
    * Keep `transcriptHistory` current with what a delegate produced, so a later
    * `Task.resume` in the same session replays the chain without waiting on
    * persistence (ADR 0276). A retried stream reuses the row id and appends once.
    */
-  private appendDelegationRow(
-    record: DelegationRecord,
-    envelope: AgentEventEnvelope,
-    row: UiMessage,
-  ): void {
-    const tagged: UiMessage = {
-      ...row,
-      parentToolCallId: envelope.parentToolCallId ?? row.parentToolCallId,
-      nestedParentToolCallId: envelope.nestedParentToolCallId ?? row.nestedParentToolCallId,
-      agentName: envelope.agentName ?? row.agentName,
-    };
-    const key =
-      tagged.role === "tool"
-        ? `tool:${tagged.toolCallId ?? ""}`
-        : `message:${tagged.id ?? ""}`;
-    if (key.endsWith(":")) return;
-    if (this.appendedDelegationRowIds.has(key)) return;
-    this.appendedDelegationRowIds.add(key);
-    this.transcriptHistory.push(tagged);
-    if (tagged.role === "tool" && isReadOnlyToolName(tagged.toolName ?? "")) {
-      const { files, lineCount } = extractReadFiles([tagged]);
-      this.delegationChains.noteReads(record.delegateSessionId, files, lineCount);
-    }
+  appendDelegationRow(record: DelegationRecord, envelope: AgentEventEnvelope, row: UiMessage): void {
+    appendDelegationRowImpl(this, record, envelope, row);
   }
 
-  private toolRowFromEnvelope(envelope: AgentEventEnvelope): UiMessage {
+
+  toolRowFromEnvelope(envelope: AgentEventEnvelope): UiMessage {
     const event = envelope.event as ToolEndEvent;
     const call = this.delegateToolCalls.get(event.toolCallId);
     const ts = new Date(envelope.ts ?? Date.now()).toISOString();
@@ -3112,55 +2927,22 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       agentName: envelope.agentName,
     };
   }
-
-  private touchDelegationPhase(
-    record: DelegationRecord,
-    phase: AgentActivityAgentPhase,
-    toolName?: string,
-  ): void {
-    const nextTool = toolName ?? record.lastToolName;
-    if (record.lastPhase === phase && record.lastToolName === nextTool) return;
-    record.lastPhase = phase;
-    if (toolName) record.lastToolName = toolName;
-    this.refreshDelegationWait();
+  touchDelegationPhase(record: DelegationRecord, phase: AgentActivityAgentPhase, toolName?: string): void {
+    touchDelegationPhaseImpl(this, record, phase, toolName);
   }
 
   beginDelegationWait(targets: DelegationRecord[]): void {
-    const running = targets.filter((record) => record.status === "running");
-    if (running.length === 0) return;
-    this.delegationWaitTargets = targets;
-    const since =
-      this.agentActivity?.phase === "waiting-subagents"
-        ? this.agentActivity.since
-        : Date.now();
-    this.setAgentActivity(waitingSubagentsActivity(targets, since));
+    beginDelegationWaitImpl(this, targets);
   }
 
-  private refreshDelegationWait(): void {
-    if (
-      !this.delegationWaitTargets ||
-      this.agentActivity?.phase !== "waiting-subagents"
-    ) {
-      return;
-    }
-    const running = this.delegationWaitTargets.filter(
-      (record) => record.status === "running",
-    );
-    if (running.length === 0) return;
-    this.setAgentActivity(
-      waitingSubagentsActivity(
-        this.delegationWaitTargets,
-        this.agentActivity.since,
-      ),
-    );
+  refreshDelegationWait(): void {
+    refreshDelegationWaitImpl(this);
   }
 
   endDelegationWait(): void {
-    this.delegationWaitTargets = undefined;
-    if (this.agentActivity?.phase === "waiting-subagents") {
-      this.clearAgentActivity();
-    }
+    endDelegationWaitImpl(this);
   }
+
 
   /**
    * Keep the parent turn open until running delegates finish, then feed their
@@ -3250,105 +3032,24 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   private buildSubagentWaitTool(): AgentTool {
     return buildSubagentWaitToolImpl(this);
   }
-
-
-  /**
+/**
    * Resolve once `targetCompleted` of the targets are settled, or the deadline
    * passes, or the calling run aborts. Returns true on timeout/abort.
    * `deadline` null waits until they settle (D328 auto-resume).
    */
-  waitForDelegations(
-    targets: DelegationRecord[],
-    targetCompleted: number,
-    deadline: number | null,
-    signal?: AbortSignal,
-  ): Promise<boolean> {
-    const settledCount = () =>
-      targets.filter((record) => record.status !== "running").length;
-    if (settledCount() >= targetCompleted) return Promise.resolve(false);
-    if (signal?.aborted) return Promise.resolve(true);
-    return new Promise<boolean>((resolve) => {
-      let done = false;
-      const finish = (timedOut: boolean) => {
-        if (done) return;
-        done = true;
-        if (timer !== undefined) clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
-        resolve(timedOut);
-      };
-      const check = () => {
-        if (settledCount() >= targetCompleted) finish(false);
-      };
-      for (const record of targets) {
-        if (record.status === "running") {
-          record.completion.then(check);
-        }
-      }
-      const onAbort = () => finish(true);
-      signal?.addEventListener("abort", onAbort, { once: true });
-      const timer =
-        deadline === null
-          ? undefined
-          : setTimeout(() => finish(true), Math.max(0, deadline - Date.now()));
-    });
+  waitForDelegations(targets: DelegationRecord[], targetCompleted: number, deadline: number | null, signal?: AbortSignal): Promise<boolean> {
+    return waitForDelegationsImpl(this, targets, targetCompleted, deadline, signal);
   }
+
 /** `TaskList`: report on the session's delegations (ADR 0089). */
   private buildSubagentListTool(): AgentTool {
     return buildSubagentListToolImpl(this);
   }
-
-
-  /** Shared cancellation path for TaskStop and explicit desktop controls. */
+/** Shared cancellation path for TaskStop and explicit desktop controls. */
   async stopSubagents(ids: string[] = []) {
-    const targets = ids.length
-      ? [...new Set(ids)]
-          .map((id) => this.delegations.get(id))
-          .filter(
-            (record): record is DelegationRecord =>
-              record !== undefined && record.status === "running",
-          )
-      : this.runningDelegations();
-    for (const record of targets) {
-      record.stopRequested = true;
-      record.abort();
-    }
-    // Cancellation is cooperative: bound the wait so a worker that ignores
-    // abort cannot wedge the caller. Still-running workers are
-    // explicitly returned as pending, never mislabeled as stopped.
-    let stopTimeout: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      Promise.all(targets.map((record) => record.completion)),
-      new Promise<void>((resolve) => {
-        stopTimeout = setTimeout(resolve, 5_000);
-      }),
-    ]);
-    if (stopTimeout !== undefined) clearTimeout(stopTimeout);
-    const pending = targets.filter((record) => record.status === "running");
-    const stopped = targets.filter((record) => record.status === "stopped");
-    const settled = targets.filter(
-      (record) => record.status !== "running" && record.status !== "stopped",
-    );
-    const text =
-      targets.length === 0
-        ? "No matching running subagents to stop."
-        : pending.length > 0
-          ? `Cancellation requested for ${targets.length} subagent${targets.length === 1 ? "" : "s"}; ${pending.length} have not confirmed termination and remain running.`
-          : settled.length > 0
-            ? `Cancellation settled for ${targets.length} subagent${targets.length === 1 ? "" : "s"}: ${stopped.length} stopped and ${settled.length} had already finished.`
-            : `Stopped ${stopped.length} subagent${stopped.length === 1 ? "" : "s"}.`;
-    return {
-      content: [{ type: "text" as const, text }],
-      details: {
-        stopped: stopped.map(delegationSummary),
-        ...(pending.length > 0
-          ? { stopPending: pending.map(delegationSummary) }
-          : {}),
-        ...(settled.length > 0
-          ? { settled: settled.map(delegationSummary) }
-          : {}),
-      },
-    };
+    return stopSubagentsImpl(this, ids);
   }
+
 /** `TaskStop`: stop running delegations (ADR 0089). */
   private buildSubagentStopTool(): AgentTool {
     return buildSubagentStopToolImpl(this);
@@ -3799,7 +3500,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     );
   }
 
-  private clearMutationRecovery(owner: string): void {
+  clearMutationRecovery(owner: string): void {
     const prefix = `${owner}\0`;
     for (const key of this.mutationFailureCounts.keys()) {
       if (key.startsWith(prefix)) this.mutationFailureCounts.delete(key);
@@ -5655,7 +5356,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return { accepted: true, turnId: this.turnId! };
   }
 
-  private retainPendingSteering(): void {
+  retainPendingSteering(): void {
     this.agent.clearSteeringQueue();
     for (const [message, pending] of this.pendingSteering) {
       if (!this.agent.state.messages.includes(message)) this.setAgentMessages([...this.agent.state.messages, message]);

@@ -34,6 +34,7 @@ const HOTSPOTS = [
   "packages/agent-runtime/src/runtime-compaction-checkpoint.ts",
   "packages/agent-runtime/src/runtime-subagent-tools.ts",
   "packages/agent-runtime/src/runtime-tool-definitions.ts",
+  "packages/agent-runtime/src/runtime-delegations.ts",
   "packages/agent-runtime/src/runtime.projection-transcript.test.ts",
   "packages/agent-runtime/src/runtime.configuration.test.ts",
   "packages/agent-runtime/src/runtime.plan-thinking.test.ts",
@@ -125,13 +126,13 @@ test("fails when an existing hotspot grows past its ceiling", () => {
     writeFile(
       dir,
       "packages/agent-runtime/src/runtime.ts",
-      "x\n".repeat(5_831),
+      "x\n".repeat(5_532),
     );
     const result = runCheck(dir);
     assert.equal(result.code, 1);
     assert.match(
       result.stderr,
-      /packages\/agent-runtime\/src\/runtime\.ts \(5831 LOC\) exceeds its frozen hotspot ceiling of 5830 LOC \(grew by 1\)/,
+      /packages\/agent-runtime\/src\/runtime\.ts \(5532 LOC\) exceeds its frozen hotspot ceiling of 5531 LOC \(grew by 1\)/,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
