@@ -88,22 +88,23 @@ export type { RuntimeProviderConfig } from "./provider-binding.js";
 
 import { AGENT_CORE_TOOL_NAMES, ASK_TOOL_NAME, CHAT_CORE_TOOL_NAMES, COMPACTION_FALLBACK_KEEP_RECENT_RATIO, COMPACTION_FALLBACK_MARKER, COMPACTION_FALLBACK_MAX_SUMMARY_CHARS, COMPACTION_FALLBACK_MIN_TAIL_SCALE, COMPACTION_FALLBACK_NOTICE_TOKENS, COMPACTION_FALLBACK_NO_SUMMARY, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_REPLY, CONTEXT_FALLBACK_REMINDER_TOKENS, CONTEXT_REMINDER_MAX_TOKENS, CONTEXT_REMINDER_MIN_TOKENS, CONTEXT_REMINDER_RATIO, CONTEXT_ROLLOVER_SUMMARY, DELEGATION_DEFAULT_MODEL_GUIDANCE, DELEGATION_MODEL_OPT_IN_GUIDANCE, DELEGATION_RESUME_PROMPT, ENTER_TOOL_NAMES, GOAL_REPORT_TOOL_NAME, MAX_ACCEPTED_COMMAND_TIMEOUT, MAX_COMMAND_TIMEOUT_SECONDS, MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES, MAX_RETAINED_DELEGATIONS, MAX_TOOL_SEARCH_RESULT_NAMES, MIN_COMMAND_TIMEOUT_SECONDS, MODE_TRANSITION_TOOL_NAMES, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS, PATH_MUTATING_TOOLS, PATH_SCOPED_INSTRUCTION_TOOLS, PROGRESS_TURN_NUDGE, PROVIDER_REQUEST_MAX_RETRIES, READ_ONLY_CORE_TOOLS, SILENT_TURN_NUDGE, SUBMIT_TOOL_NAMES, TASKWAIT_DEFAULT_TIMEOUT_SECONDS, TASKWAIT_MAX_TIMEOUT_SECONDS, TOOL_ABORT_GRACE_MS, TOOL_OUTPUT_UPDATE_THROTTLE_MS, TOOL_SEARCH_NAME, agentActivityEqual, aliasParam, appendToolProgress, boundedText, commandShellGuidance, commandShellToolDescription, commandTimeoutMs, compactionEnabled, contextBudgetReminder, contextFallbackReminder, delegateWorktreeNote, delegationSummary, emptyFileOps, enterToolKind, estimateToolTokenUsage, estimateVisibleResponseOutputTokens, formatDelegationHeartbeat, formatDelegationResults, formatScratchDirForShell, goalProgressReportFromUnknown, isMissingToolResultPlaceholder, isProgressOnlyAssistantTurn, isolatedWorkspaceGuidance, looksLikePseudoToolCall, messageRequestsTools, modeLabel, normalizeToolParams, pathInstructionScope, pathParam, promptContent, requireAliasedParams, resolveCompactionStrategy, retainedTailForContext, runtimeAttachmentFromMessage, safeJson, selectRetainedUserMessages, shellScratchVariable, stripCompactionFallbackNotice, submitToolKind, toolResultFromUi, toolSearchActivatedNames, trustedExtensionIds, turnAbortedError, waitingSubagentsActivity, withoutInlineBinary } from "./runtime-support.js";
 import type { AgentRuntimeDiagnostic, AgentRuntimeOptions, CheckpointBuild, CheckpointBuildSuccess, CheckpointPersistResult, CompactionFailureReason, CompactionRetentionMode, CompactionStrategy, DelegateWorktreeSettlement, DelegationRecord, PathInstructionResolution, PluginToolDef, RuntimeMatchConfig, RuntimePrompt, ShapedPreparation, ToolCatalogEntry, ToolEndEvent, ToolStartEvent } from "./runtime-support.js";
+import { afterToolCallImpl, extensionToolCallImpl, extensionToolResultImpl, extensionContextImpl, forwardAgentEventToExtensionsImpl, createExtensionBridgeImpl, extensionCwdImpl, extensionProviderForImpl, extensionModelRegistryImpl, setExtensionModelImpl, applyExtensionAgentImpl, activateTrustedExtensionAgentImpl, loadTrustedExtensionsImpl, loadTrustedExtensionsForSessionImpl, runTrustedExtensionCommandImpl, getTrustedExtensionReportsImpl, withExtensionProviderHooksImpl, extensionBeforeAgentStartImpl } from "./runtime-extensions.js";
 
 export { sessionReferenceBlock, TOOL_SEARCH_NAME, ASK_TOOL_NAME, COMPACTION_FALLBACK_MARKER, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS, looksLikePseudoToolCall, isProgressOnlyAssistantTurn, formatScratchDirForShell, commandShellGuidance, toolResultFromUi, delegateWorktreeNote, isolatedWorkspaceGuidance } from "./runtime-support.js";
 export type { RuntimePromptAttachment, RuntimePrompt, DelegationStatus, DelegationRecord, CompactionStrategy, PluginToolDef, AgentRuntimeOptions, AgentRuntimeDiagnostic, RuntimeMatchConfig, DelegateWorktreeSettlement } from "./runtime-support.js";
 
 export class DesktopAgentRuntime {
-  private agent: Agent;
-  private models: Models;
-  private model: Model<Api>;
+  agent: Agent;
+  models: Models;
+  model: Model<Api>;
   private turnId?: string;
-  private disposed = false;
+  disposed = false;
   private aborting?: Promise<void>;
   readonly sessionId: string;
-  private mode: Mode;
-  private provider: RuntimeProviderConfig;
-  private thinkingLevel: SessionThinkingLevel;
-  private host: RuntimeHost;
+  mode: Mode;
+  provider: RuntimeProviderConfig;
+  thinkingLevel: SessionThinkingLevel;
+  host: RuntimeHost;
   private onEvent: (envelope: AgentEventEnvelope) => void;
   private onDiagnostic: (diagnostic: AgentRuntimeDiagnostic) => void;
   private streamSink: StreamCoalescer;
@@ -115,13 +116,13 @@ export class DesktopAgentRuntime {
   private liveCommentary?: CommentaryTranscript;
   private pluginTools: PluginToolDef[];
   private pluginSkills: PluginSkillDef[];
-  private trustedExtensionSpecs: TrustedExtensionSpec[];
-  private extensionRunner?: TrustedExtensionRunner;
-  private trustedExtensionLoad?: Promise<void>;
-  private extensionSessionName?: string;
-  private extensionTurnIndex = 0;
+  trustedExtensionSpecs: TrustedExtensionSpec[];
+  extensionRunner?: TrustedExtensionRunner;
+  trustedExtensionLoad?: Promise<void>;
+  extensionSessionName?: string;
+  extensionTurnIndex = 0;
   /** Headers an extension edited in `before_provider_headers` for the current turn. */
-  private extensionProviderHeaders?: Record<string, string>;
+  extensionProviderHeaders?: Record<string, string>;
   /** Subagent definitions offered through the `Task` tool (ADR 0062). */
   private subagents: SubagentDefinition[];
   private subagentProviders: Record<string, RuntimeProviderConfig>;
@@ -151,7 +152,7 @@ export class DesktopAgentRuntime {
    * own prompt from a transient variant it must not clobber. */
   private composedSystemPrompt?: string;
   /** Set by `abort` / `dispose` so a finishing delegate cannot restart the parent. */
-  private runCancelled = false;
+  runCancelled = false;
   /**
    * Permission scope of the delegate currently executing one tool call,
    * keyed by tool call id (ADR 0089). The host reads it on `tools.execute` and
@@ -167,20 +168,20 @@ export class DesktopAgentRuntime {
   /** Orders one parallel batch's calls by the resources they claim. */
   private batchPlanner: BatchPlanner;
   /** Complete tool registry; only the active subset is sent to the provider. */
-  private toolCatalog = new Map<string, AgentTool>();
+  toolCatalog = new Map<string, AgentTool>();
   /** Tools intentionally omitted from the initial provider request. */
-  private deferredToolNames = new Set<string>();
+  deferredToolNames = new Set<string>();
   /** Deferred tools activated for this runtime and declaration epoch. */
-  private activeDeferredToolNames = new Set<string>();
+  activeDeferredToolNames = new Set<string>();
   private declarationPolicy?: ToolDeclarationPolicy;
   private trackToolActivation = false;
   private activationHydrated = false;
-  private scratchDir?: string;
+  scratchDir?: string;
   private visualizationsDir?: string;
-  private projectPath?: string;
-  private remoteWorkspace?: { hostKey: string; path: string };
+  projectPath?: string;
+  remoteWorkspace?: { hostKey: string; path: string };
   /** Set only for an isolated session; see `RuntimeConfig.workspaceRoot`. */
-  private workspaceRoot?: string;
+  workspaceRoot?: string;
   private commandShell: CommandShellOption;
   private baseProjectInstructions?: ProjectInstructions;
   private projectInstructions?: ProjectInstructions;
@@ -242,7 +243,7 @@ export class DesktopAgentRuntime {
   private providerRateLimitRetryAttempt = 0;
   /** Opt-in mode removes only the retry-count ceiling; abort and backoff stay intact. */
   private infiniteProviderRetry = false;
-  private fastMode = false;
+  fastMode = false;
   private jevApiKey?: string;
   private activeProviderRetryAttempt = 0;
   private providerRetryInProgress = false;
@@ -329,7 +330,7 @@ export class DesktopAgentRuntime {
   /** The in-flight checkpoint was cut short by Stop/dispose, not by a failure. */
   private compactionAborted = false;
   /** Set by the `new_context` tool, consumed at the next turn boundary. */
-  private pendingModelCompaction = false;
+  pendingModelCompaction = false;
   /** One-shot request to finish the current turn at the next boundary. */
   private gracefulStopRequested = false;
   /** Codex's `claim_*` flags: one of each reminder per context window. */
@@ -755,7 +756,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return false;
   }
 
-  private setAgentSystemPrompt(prompt: string): void {
+  setAgentSystemPrompt(prompt: string): void {
     if (!this.agentUsesTranscriptSystemMessages()) {
       (this.agent.state as unknown as { systemPrompt: string }).systemPrompt = prompt;
       return;
@@ -796,7 +797,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return { context: { ...context, messages, tools } };
   }
 
-  private setAgentTools(tools: AgentTool[]): void {
+  setAgentTools(tools: AgentTool[]): void {
     this.agent.state.tools = this.declarationPolicy?.tools ?? tools;
     if (this.trackToolActivation && this.declarationPolicy) {
       const section = toolActivationSection(this.declarationPolicy.key, this.activeDeferredToolNames);
@@ -812,7 +813,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       : this.agent.state.systemPrompt;
   }
 
-  private composeSystemPrompt(): string {
+  composeSystemPrompt(): string {
     const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
     const optionalToolsPrompt = this.optionalToolsPrompt();
@@ -842,7 +843,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * id while the call runs; this is where they reach pi's tool-error channel.
    * Subagents reuse it so a delegate's host failure behaves like the parent's.
    */
-  private resolveOwnToolOutcome({
+  resolveOwnToolOutcome({
     toolCall,
   }: AfterToolCallContext): SubagentToolOutcome | undefined {
     const terminate = this.terminatingToolCalls.delete(toolCall.id);
@@ -856,107 +857,34 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ...(error ? { error } : {}),
     };
   }
-
-  private async afterToolCall(
-    context: AfterToolCallContext,
-  ): Promise<AfterToolCallResult | undefined> {
-    const own = this.resolveOwnToolOutcome(context);
-    const fromExtensions = await this.extensionToolResult(context, own);
-    if (!fromExtensions) return own;
-    return { ...(own ?? {}), ...fromExtensions };
+  private async afterToolCall(context: AfterToolCallContext): Promise<AfterToolCallResult | undefined> {
+    return afterToolCallImpl(this, context);
   }
 
-  /** `tool_call` hook: an extension may block a call with a reason (spec 16 §6). */
-  private async extensionToolCall(
-    context: BeforeToolCallContext,
-  ): Promise<BeforeToolCallResult | undefined> {
-    const runner = this.extensionRunner;
-    if (!runner?.hasHandlers("tool_call")) return undefined;
-    const result = await runner.emit<BeforeToolCallResult>("tool_call", {
-      type: "tool_call",
-      toolName: context.toolCall.name,
-      toolCallId: context.toolCall.id,
-      input: context.args,
-    }, (acc, next) => (acc?.block ? acc : next));
-    if (!result?.block) return undefined;
-    return { block: true, reason: result.reason ?? "blocked by a trusted extension" };
+/** `tool_call` hook: an extension may block a call with a reason (spec 16 §6). */
+  private async extensionToolCall(context: BeforeToolCallContext): Promise<BeforeToolCallResult | undefined> {
+    return extensionToolCallImpl(this, context);
   }
 
-  /** `tool_result` hook: an extension may replace content, details, or the error flag. */
-  private async extensionToolResult(
-    context: AfterToolCallContext,
-    own: AfterToolCallResult | undefined,
-  ): Promise<AfterToolCallResult | undefined> {
-    const runner = this.extensionRunner;
-    if (!runner?.hasHandlers("tool_result")) return undefined;
-    const result = await runner.emit<AfterToolCallResult>("tool_result", {
-      type: "tool_result",
-      toolName: context.toolCall.name,
-      toolCallId: context.toolCall.id,
-      input: context.args,
-      content: context.result.content,
-      details: context.result.details,
-      isError: own?.isError ?? context.isError,
-    }, (acc, next) => ({ ...(acc ?? {}), ...next }));
-    if (!result) return undefined;
-    const out: AfterToolCallResult = {};
-    if (result.content !== undefined) out.content = result.content;
-    if (result.details !== undefined) out.details = result.details;
-    if (result.isError !== undefined) out.isError = result.isError;
-    return Object.keys(out).length ? out : undefined;
+/** `tool_result` hook: an extension may replace content, details, or the error flag. */
+  async extensionToolResult(context: AfterToolCallContext, own: AfterToolCallResult | undefined): Promise<AfterToolCallResult | undefined> {
+    return extensionToolResultImpl(this, context, own);
   }
 
-  /**
+/**
    * `context` hook: extensions may rewrite the message list of one provider
    * request. The replacement only shapes that request; the run's working
    * context and the transcript keep the original messages.
    */
   private async extensionContext(messages: AgentMessage[]): Promise<AgentMessage[]> {
-    const runner = this.extensionRunner;
-    if (!runner?.hasHandlers("context")) return messages;
-    const result = await runner.emit<{ messages?: AgentMessage[] }>(
-      "context",
-      { type: "context", messages },
-      (_acc, next) => next,
-    );
-    return Array.isArray(result?.messages) ? result.messages : messages;
+    return extensionContextImpl(this, messages);
   }
 
-  /** Mirror pi-agent-core events to extension handlers (spec 16 §6). */
+/** Mirror pi-agent-core events to extension handlers (spec 16 §6). */
   private forwardAgentEventToExtensions(event: AgentEvent): void {
-    const runner = this.extensionRunner;
-    if (!runner) return;
-    const payload: Record<string, unknown> | undefined = (() => {
-      switch (event.type) {
-        case "agent_start":
-          return { type: "agent_start" };
-        case "agent_end":
-          return { type: "agent_end", messages: (event as { messages?: unknown }).messages ?? [] };
-        case "turn_start":
-          this.extensionTurnIndex += 1;
-          return { type: "turn_start", turnIndex: this.extensionTurnIndex, timestamp: Date.now() };
-        case "turn_end":
-          return {
-            type: "turn_end",
-            turnIndex: this.extensionTurnIndex,
-            message: (event as { message?: unknown }).message,
-            toolResults: (event as { toolResults?: unknown }).toolResults ?? [],
-          };
-        case "message_start":
-        case "message_update":
-        case "message_end":
-          return { type: event.type, message: (event as { message?: unknown }).message };
-        case "tool_execution_start":
-        case "tool_execution_update":
-        case "tool_execution_end":
-          return { ...(event as unknown as Record<string, unknown>) };
-        default:
-          return undefined;
-      }
-    })();
-    if (!payload || !runner.hasHandlers(payload.type as string)) return;
-    void runner.emit(payload.type as any, payload);
+    forwardAgentEventToExtensionsImpl(this, event);
   }
+
 
   private async beforeToolCall(
     context: BeforeToolCallContext,
@@ -1119,287 +1047,66 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   matches(config: RuntimeMatchConfig): boolean {
     return this.firstMismatch(config) === null;
   }
-
-  /**
+/**
    * Load the enabled trusted extensions (D387). Called once by the sidecar
    * after construction; a failing entry is reported through diagnostics and
    * never fails the session.
    */
   async loadTrustedExtensions(): Promise<void> {
-    if (this.disposed || this.extensionRunner || this.trustedExtensionSpecs.length === 0) return;
-    if (this.trustedExtensionLoad) return this.trustedExtensionLoad;
-    const loading = this.loadTrustedExtensionsForSession();
-    this.trustedExtensionLoad = loading;
-    try {
-      await loading;
-    } finally {
-      if (this.trustedExtensionLoad === loading) this.trustedExtensionLoad = undefined;
-    }
+    return loadTrustedExtensionsImpl(this);
   }
 
-  private async loadTrustedExtensionsForSession(): Promise<void> {
-    const { TrustedExtensionRunner } = await import("./extensions/runner.js");
-    if (this.disposed || this.extensionRunner || this.trustedExtensionSpecs.length === 0) return;
-    const runner = new TrustedExtensionRunner({
-      specs: this.trustedExtensionSpecs,
-      bridge: this.createExtensionBridge(),
-      reservedToolNames: () => this.toolCatalog.keys(),
-    });
-    this.extensionRunner = runner;
-    await runner.load();
-    if (this.disposed) return;
-    this.rebuildToolCatalog();
-    this.setAgentTools(this.activeTools());
+  async loadTrustedExtensionsForSession(): Promise<void> {
+    return loadTrustedExtensionsForSessionImpl(this);
   }
 
-  /** Run a registered extension slash command in this session (spec 16 §8). */
+/** Run a registered extension slash command in this session (spec 16 §8). */
   async runTrustedExtensionCommand(name: string, args: string): Promise<{ handled: boolean }> {
-    if (!this.extensionRunner) return { handled: false };
-    return { handled: await this.extensionRunner.runCommand(name, args) };
+    return runTrustedExtensionCommandImpl(this, name, args);
   }
 
-  private extensionProviderFor(agent: RegisteredTrustedExtensionAgent, model: Model<Api>): RuntimeProviderConfig {
-    const supportedThinkingLevels: ThinkingLevel[] = model.reasoning
-      ? ["off", "low", "medium", "high"]
-      : ["off"];
-    return {
-      id: agent.providerId,
-      name: agent.name,
-      modelId: model.id,
-      apiKey: "",
-      authKind: "none",
-      extensionAgentKey: agent.key,
-      supportsReasoning: model.reasoning,
-      supportedThinkingLevels,
-      modelConfig: genericModelConfig(model.id, ""),
-    };
+  extensionProviderFor(agent: RegisteredTrustedExtensionAgent, model: Model<Api>): RuntimeProviderConfig {
+    return extensionProviderForImpl(this, agent, model);
   }
 
-  private applyExtensionAgent(agent: RegisteredTrustedExtensionAgent, model: Model<Api>): void {
-    // `/fast` was authorized for the model the session launched with: Main only
-    // sends it when that binding has `fastModeAllowed` (ADR 0334). An extension
-    // model has no such opt-in, so switching to it must not carry the priority
-    // tier along. The next launch re-applies the switch from the session's
-    // stored model through `setFastMode`.
-    this.fastMode = false;
-    this.provider = this.extensionProviderFor(agent, model);
-    this.model = model;
-    this.models = createExtensionAgentModels({
-      providerId: agent.providerId,
-      providerName: agent.name,
-      model,
-      stream: { stream: agent.stream, streamSimple: agent.stream },
-    });
-    this.thinkingLevel = clampThinkingLevel(this.provider, this.thinkingLevel);
-    this.agent.state.model = model;
-    this.agent.state.thinkingLevel = agentThinkingLevel(this.thinkingLevel);
+  applyExtensionAgent(agent: RegisteredTrustedExtensionAgent, model: Model<Api>): void {
+    applyExtensionAgentImpl(this, agent, model);
   }
 
   async activateTrustedExtensionAgent(agentKey: string, modelId: string): Promise<boolean> {
-    const found = this.extensionRunner?.findAgent(agentKey, modelId);
-    if (!found) return false;
-    this.applyExtensionAgent(found.agent, found.model);
-    return true;
+    return activateTrustedExtensionAgentImpl(this, agentKey, modelId);
   }
 
-  private async setExtensionModel(model: unknown, signal?: AbortSignal): Promise<boolean> {
-    if (!this.extensionRunner || !this.isIdle()) return false;
-    const agent = this.extensionRunner.findAgentModel(model);
-    if (!agent) return false;
-    const modelId = model && typeof model === "object" && typeof (model as { id?: unknown }).id === "string"
-      ? (model as { id: string }).id
-      : "";
-    const candidate = agent.models.find((item) => item.id === modelId);
-    if (!candidate) return false;
-    try {
-      const result = await this.host.call<{ ok?: boolean }>("extensions.model.configure", {
-        sessionId: this.sessionId,
-        mode: this.mode,
-        providerId: agent.providerId,
-        modelId: candidate.id,
-        thinkingLevel: this.thinkingLevel,
-      });
-      if (signal?.aborted || this.disposed || result?.ok === false) return false;
-      this.applyExtensionAgent(agent, candidate);
-      return true;
-    } catch {
-      return false;
-    }
+  async setExtensionModel(model: unknown, signal?: AbortSignal): Promise<boolean> {
+    return setExtensionModelImpl(this, model, signal);
   }
 
-  private isIdle(): boolean {
+
+  isIdle(): boolean {
     return !this.agent.state.isStreaming;
   }
-
-  private extensionModelRegistry(): Record<string, unknown> {
-    const getRunner = () => this.extensionRunner;
-    const models = () => [this.model, ...(getRunner()?.getAgentModels() ?? [])];
-    const hasConfiguredProvider = (providerId: string) =>
-      providerId === this.provider.id ||
-      providerId === this.model.provider ||
-      (getRunner()?.getAgents().some((agent) => agent.providerId === providerId) ?? false);
-    return {
-      getAll: () => [...new Map(models().map((model) => [`${model.provider}/${model.id}`, model])).values()],
-      getAvailable: () => [...new Map(models().map((model) => [`${model.provider}/${model.id}`, model])).values()],
-      find: (providerId: string, modelId: string) =>
-        models().find((model) => model.provider === providerId && model.id === modelId),
-      getProviderDisplayName: (providerId: string) =>
-        getRunner()?.getAgents().find((agent) => agent.providerId === providerId)?.name ??
-        (providerId === this.provider.id ? this.provider.name : providerId),
-      getProviderAuthStatus: (providerId: string) => ({
-        configured: hasConfiguredProvider(providerId),
-        source: "plugin",
-      }),
-      hasConfiguredAuth: (model: { provider?: string }) =>
-        typeof model.provider === "string" && hasConfiguredProvider(model.provider),
-    };
+  extensionModelRegistry(): Record<string, unknown> {
+    return extensionModelRegistryImpl(this);
   }
 
   getTrustedExtensionReports() {
-    return this.extensionRunner?.getLoadReports() ?? [];
+    return getTrustedExtensionReportsImpl(this);
   }
-  /**
+
+/**
    * The working directory extensions see: the project root, or the session
    * scratch for a temporary session. Scratch is otherwise created lazily by the
    * first host tool call (D114), so it is created here; a failure leaves the
    * path in place, because loading extensions must not fail the session.
    */
-  private extensionCwd(): string {
-    const root = this.workspaceRoot ?? this.projectPath;
-    if (root) return root;
-    if (!this.scratchDir) return process.cwd();
-    try {
-      mkdirSync(this.scratchDir, { recursive: true });
-    } catch {
-      // pi.exec reports the missing directory itself.
-    }
-    return this.scratchDir;
+  extensionCwd(): string {
+    return extensionCwdImpl(this);
   }
 
-  private createExtensionBridge(): TrustedExtensionBridge {
-    const runtime = this;
-    return {
-      sessionId: this.sessionId,
-      cwd: this.extensionCwd(),
-      remoteWorkspace: Boolean(this.remoteWorkspace),
-      getModel: () => runtime.model,
-      setModel: (model, signal) => runtime.setExtensionModel(model, signal),
-      modelRegistry: runtime.extensionModelRegistry(),
-      getThinkingLevel: () => agentThinkingLevel(runtime.thinkingLevel),
-      setThinkingLevel: (level) => {
-        runtime.thinkingLevel = clampThinkingLevel(runtime.provider, level as ThinkingLevel);
-        runtime.agent.state.thinkingLevel = agentThinkingLevel(runtime.thinkingLevel);
-      },
-      isIdle: () => !runtime.agent.state.isStreaming,
-      abort: () => {
-        void runtime.abort();
-      },
-      hasPendingMessages: () => false,
-      getContextUsage: () => {
-        const budget = runtime.contextBudget(runtime.agent.state.messages);
-        return {
-          tokens: budget.tokens,
-          contextWindow: budget.hardLimit,
-          percent: budget.hardLimit > 0 ? Math.round((budget.tokens / budget.hardLimit) * 100) : null,
-        };
-      },
-      compact: () => {
-        runtime.pendingModelCompaction = true;
-      },
-      getSystemPrompt: () => runtime.agent.state.systemPrompt,
-      getActiveTools: () => runtime.activeTools().map((tool) => tool.name),
-      getAllTools: () => {
-        const active = new Set(runtime.activeTools().map((tool) => tool.name));
-        return [...runtime.toolCatalog.values()].map((tool) => ({
-          name: tool.name,
-          description: tool.description,
-          active: active.has(tool.name),
-        }));
-      },
-      setActiveTools: (names) => {
-        const wanted = new Set(names);
-        for (const name of runtime.deferredToolNames) {
-          if (wanted.has(name)) runtime.activeDeferredToolNames.add(name);
-          else runtime.activeDeferredToolNames.delete(name);
-        }
-        runtime.setAgentTools(runtime.activeTools());
-      },
-      getSessionName: () => runtime.extensionSessionName,
-      setSessionName: async (name, signal) => {
-        await runtime.host.call("session.rename", { id: runtime.sessionId, title: name });
-        if (signal?.aborted || runtime.disposed) return;
-        runtime.extensionSessionName = name;
-        void runtime.extensionRunner?.emit("session_info_changed", {
-          type: "session_info_changed",
-          name,
-        });
-      },
-      sendUserMessage: async (content, options, signal) => {
-        const text = Array.isArray(content)
-          ? content
-              .map((part) => (isRecord(part) && typeof part.text === "string" ? part.text : ""))
-              .join("")
-          : String(content);
-        // Host-owned queue (D386): Electron main routes this to the Agent
-        // Host module, which drains it at the next turn boundary, or right
-        // away when the session is idle. `steer` moves it to the head.
-        const pushed = await runtime.host.call<{ id?: string }>("session.queuePush", {
-          sessionId: runtime.sessionId,
-          idempotencyKey: randomUUID(),
-          content: text,
-        });
-        if (!signal?.aborted && !runtime.disposed && options?.deliverAs === "steer" && pushed?.id) {
-          await runtime.host
-            .call("session.queuePrioritize", { sessionId: runtime.sessionId, id: pushed.id })
-            .catch(() => undefined);
-        }
-      },
-      waitForIdle: () => runtime.agent.waitForIdle(),
-      newSession: async () => {
-        try {
-          await runtime.host.call("session.create", {
-            projectPath: runtime.projectPath,
-            mode: runtime.mode,
-          });
-          return { cancelled: false };
-        } catch {
-          return { cancelled: true };
-        }
-      },
-      fork: async (entryId) => {
-        try {
-          await runtime.host.call("session.fork", {
-            sessionId: runtime.sessionId,
-            throughMessageId: entryId || undefined,
-          });
-          return { cancelled: false };
-        } catch {
-          return { cancelled: true };
-        }
-      },
-      requestUi: (extension, request, signal) => requestExtensionUi(
-        (envelope) => runtime.host.call<TrustedExtensionUiResponse>("extensions.ui.request", envelope), {
-          sessionId: runtime.sessionId,
-          extensionId: extension.id,
-          extensionLabel: extension.label,
-          request,
-        }, signal),
-      publishCommands: (commands: TrustedExtensionCommand[]) => {
-        void runtime.host
-          .call("extensions.commands.publish", { sessionId: runtime.sessionId, commands })
-          .catch(() => undefined);
-      },
-      publishDiagnostics: (diagnostics: TrustedExtensionDiagnostic[]) => {
-        void runtime.host
-          .call("extensions.diagnostics.publish", {
-            sessionId: runtime.sessionId,
-            diagnostics,
-            reports: runtime.extensionRunner?.getLoadReports() ?? [],
-          })
-          .catch(() => undefined);
-      },
-    };
+  createExtensionBridge(): TrustedExtensionBridge {
+    return createExtensionBridgeImpl(this);
   }
+
 
   /* Rebuild pi-ai messages from the persisted transcript, including tool
    * call/result pairs and hosted-search replay blocks. Tool rows persist
@@ -2509,7 +2216,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * declarations. Execution activation and Host permissions remain separate
    * from the provider-visible schemas.
    */
-  private rebuildToolCatalog(): void {
+  rebuildToolCatalog(): void {
     const catalog = new Map<string, AgentTool>();
     for (const tool of this.buildToolDefinitions()) {
       if (!this.isToolAllowedInMode(tool.name) && !retainModeToolDeclaration(tool.name)) continue;
@@ -2646,7 +2353,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     );
   }
 
-  private activeTools(): AgentTool[] {
+  activeTools(): AgentTool[] {
     return [...this.toolCatalog.entries()]
       .filter(
         ([name]) =>
@@ -5475,7 +5182,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.setAgentTools(this.activeTools());
   }
 
-  private contextBudget(messages: AgentMessage[]): ContextBudget {
+  contextBudget(messages: AgentMessage[]): ContextBudget {
     const budget = contextBudgetFor(this.model, messages);
     // Calibration learns from message usage; the output-cap estimator adds the
     // active system prompt and tool schemas that the provider also receives.
@@ -7876,65 +7583,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
     return { turnId: this.turnId };
   }
-
   private async extensionBeforeAgentStart(input: string | RuntimePrompt): Promise<void> {
-    const runner = this.extensionRunner;
-    if (!runner) return;
-    this.extensionProviderHeaders = undefined;
-    if (runner.hasHandlers("before_provider_headers")) {
-      // Handlers edit the headers object in place, as they do in the pi CLI.
-      const headers: Record<string, string> = { ...(this.provider.headers ?? {}) };
-      await runner.emit("before_provider_headers", { type: "before_provider_headers", headers });
-      if (this.runCancelled || this.disposed) return;
-      this.extensionProviderHeaders = { ...headers };
-    }
-    if (!runner.hasHandlers("before_agent_start")) return;
-    const base = this.composeSystemPrompt();
-    const prompt = await runner.emitBeforeAgentStart(
-      typeof input === "string" ? input : input.text,
-      base,
-    );
-    this.setAgentSystemPrompt(prompt ?? base);
+    return extensionBeforeAgentStartImpl(this, input);
   }
-  /**
+
+/**
    * `before_provider_request` rides pi-ai's `onPayload`, `after_provider_response`
    * its `onResponse`, and the per-turn `before_provider_headers` result merges
    * into the request headers (spec 16 §6).
    */
-  private withExtensionProviderHooks(
-    options: SimpleStreamOptions,
-    model: Model<any>,
-  ): SimpleStreamOptions {
-    const runner = this.extensionRunner;
-    if (!runner) return options;
-    const next: SimpleStreamOptions = { ...options };
-    if (this.extensionProviderHeaders) {
-      next.headers = mergeProviderHeaders(options.headers, this.extensionProviderHeaders);
-    }
-    if (runner.hasHandlers("before_provider_request")) {
-      next.onPayload = async (payload, payloadModel) => {
-        const base = await options.onPayload?.(payload, payloadModel);
-        const current = base ?? payload;
-        const replaced = await runner.emit<unknown>(
-          "before_provider_request",
-          { type: "before_provider_request", payload: current },
-          (_acc, value) => value,
-        );
-        return replaced ?? base;
-      };
-    }
-    if (runner.hasHandlers("after_provider_response")) {
-      next.onResponse = async (response, responseModel) => {
-        await options.onResponse?.(response, responseModel);
-        void runner.emit("after_provider_response", {
-          type: "after_provider_response",
-          response,
-          model: model as unknown,
-        });
-      };
-    }
-    return next;
+  private withExtensionProviderHooks(options: SimpleStreamOptions, model: Model<any>): SimpleStreamOptions {
+    return withExtensionProviderHooksImpl(this, options, model);
   }
+
 
   /**
    * Same rejection the sidecar gives a second `agent.prompt` while a turn is

@@ -29,6 +29,7 @@ const HOTSPOTS = [
   "apps/desktop/electron/main/omp/rpc-runtime.ts",
   "packages/agent-runtime/src/runtime.ts",
   "packages/agent-runtime/src/runtime-support.ts",
+  "packages/agent-runtime/src/runtime-extensions.ts",
   "packages/agent-runtime/src/runtime.projection-transcript.test.ts",
   "packages/agent-runtime/src/runtime.configuration.test.ts",
   "packages/agent-runtime/src/runtime.plan-thinking.test.ts",
@@ -120,13 +121,13 @@ test("fails when an existing hotspot grows past its ceiling", () => {
     writeFile(
       dir,
       "packages/agent-runtime/src/runtime.ts",
-      "x\n".repeat(8_160),
+      "x\n".repeat(7_821),
     );
     const result = runCheck(dir);
     assert.equal(result.code, 1);
     assert.match(
       result.stderr,
-      /packages\/agent-runtime\/src\/runtime\.ts \(8160 LOC\) exceeds its frozen hotspot ceiling of 8159 LOC \(grew by 1\)/,
+      /packages\/agent-runtime\/src\/runtime\.ts \(7821 LOC\) exceeds its frozen hotspot ceiling of 7820 LOC \(grew by 1\)/,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
