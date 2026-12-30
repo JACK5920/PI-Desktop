@@ -88,6 +88,7 @@ export type { RuntimeProviderConfig } from "./provider-binding.js";
 
 import { AGENT_CORE_TOOL_NAMES, ASK_TOOL_NAME, CHAT_CORE_TOOL_NAMES, COMPACTION_FALLBACK_KEEP_RECENT_RATIO, COMPACTION_FALLBACK_MARKER, COMPACTION_FALLBACK_MAX_SUMMARY_CHARS, COMPACTION_FALLBACK_MIN_TAIL_SCALE, COMPACTION_FALLBACK_NOTICE_TOKENS, COMPACTION_FALLBACK_NO_SUMMARY, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_REPLY, CONTEXT_FALLBACK_REMINDER_TOKENS, CONTEXT_REMINDER_MAX_TOKENS, CONTEXT_REMINDER_MIN_TOKENS, CONTEXT_REMINDER_RATIO, CONTEXT_ROLLOVER_SUMMARY, DELEGATION_DEFAULT_MODEL_GUIDANCE, DELEGATION_MODEL_OPT_IN_GUIDANCE, DELEGATION_RESUME_PROMPT, ENTER_TOOL_NAMES, GOAL_REPORT_TOOL_NAME, MAX_ACCEPTED_COMMAND_TIMEOUT, MAX_COMMAND_TIMEOUT_SECONDS, MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES, MAX_RETAINED_DELEGATIONS, MAX_TOOL_SEARCH_RESULT_NAMES, MIN_COMMAND_TIMEOUT_SECONDS, MODE_TRANSITION_TOOL_NAMES, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS, PATH_MUTATING_TOOLS, PATH_SCOPED_INSTRUCTION_TOOLS, PROGRESS_TURN_NUDGE, PROVIDER_REQUEST_MAX_RETRIES, READ_ONLY_CORE_TOOLS, SILENT_TURN_NUDGE, SUBMIT_TOOL_NAMES, TASKWAIT_DEFAULT_TIMEOUT_SECONDS, TASKWAIT_MAX_TIMEOUT_SECONDS, TOOL_ABORT_GRACE_MS, TOOL_OUTPUT_UPDATE_THROTTLE_MS, TOOL_SEARCH_NAME, agentActivityEqual, aliasParam, appendToolProgress, boundedText, commandShellGuidance, commandShellToolDescription, commandTimeoutMs, compactionEnabled, contextBudgetReminder, contextFallbackReminder, delegateWorktreeNote, delegationSummary, emptyFileOps, enterToolKind, estimateToolTokenUsage, estimateVisibleResponseOutputTokens, formatDelegationHeartbeat, formatDelegationResults, formatScratchDirForShell, goalProgressReportFromUnknown, isMissingToolResultPlaceholder, isProgressOnlyAssistantTurn, isolatedWorkspaceGuidance, looksLikePseudoToolCall, messageRequestsTools, modeLabel, normalizeToolParams, pathInstructionScope, pathParam, promptContent, requireAliasedParams, resolveCompactionStrategy, retainedTailForContext, runtimeAttachmentFromMessage, safeJson, selectRetainedUserMessages, shellScratchVariable, stripCompactionFallbackNotice, submitToolKind, toolResultFromUi, toolSearchActivatedNames, trustedExtensionIds, turnAbortedError, waitingSubagentsActivity, withoutInlineBinary } from "./runtime-support.js";
 import type { AgentRuntimeDiagnostic, AgentRuntimeOptions, CheckpointBuild, CheckpointBuildSuccess, CheckpointPersistResult, CompactionFailureReason, CompactionRetentionMode, CompactionStrategy, DelegateWorktreeSettlement, DelegationRecord, PathInstructionResolution, PluginToolDef, RuntimeMatchConfig, RuntimePrompt, ShapedPreparation, ToolCatalogEntry, ToolEndEvent, ToolStartEvent } from "./runtime-support.js";
+import { buildSubmitToolImpl, buildGoalReportToolImpl, buildToolSearchToolImpl, buildEnterModeToolImpl, buildContextCompactionToolImpl, waitForAskToolImpl, normalizeAskQuestionsImpl, resolvePendingAskToolsImpl, waitForBatchWritableDelegationsImpl, registerBatchCallImpl, preparePathToolCallImpl } from "./runtime-tool-definitions.js";
 import { buildSubagentToolImpl, buildSubagentWaitToolImpl, buildSubagentListToolImpl, buildSubagentStopToolImpl } from "./runtime-subagent-tools.js";
 import { buildCheckpointImpl, buildRolloverCheckpointImpl, createCheckpointImpl, checkpointDetailsWithGenerationImpl, checkpointDetailsImpl, persistCheckpointImpl, installCheckpointImpl, retainedReasoningForCheckpointImpl, reasoningReplayIdentityImpl, liveSessionContextImpl, entriesWithCompactionImpl } from "./runtime-compaction-checkpoint.js";
 import { runCompactionImpl, prepareCompactionInputImpl, generateCompactionImpl, generateChunkedCompactionImpl, performCompactionImpl, recoverCompactionFailureImpl, createFallbackCheckpointImpl, fallbackPreparationImpl, fallbackRetainedTailImpl, prepareFallbackCompactionInputImpl, fitSummaryInputToBudgetImpl, summaryInputLimitImpl, compactionSummaryWouldExceedBudgetImpl, planSummaryRequestsImpl, emitCompactionDiagnosticImpl, emitCompactionFailureImpl, emitCompactionFailureDiagnosticImpl, compactManuallyImpl, automaticCompactionNeededImpl, automaticCompactionWouldExceedHardLimitImpl, codexShapedPreparationImpl } from "./runtime-compaction.js";
@@ -189,7 +190,7 @@ export class DesktopAgentRuntime {
   private baseProjectInstructions?: ProjectInstructions;
   private projectInstructions?: ProjectInstructions;
   /** Weak argument identity binds preparation to the exact validated call, without retained IDs. */
-  private preparedPathToolArgs = new WeakMap<object, unknown>();
+  preparedPathToolArgs = new WeakMap<object, unknown>();
   builtinTools = new WeakSet<AgentTool>();
   private instructionExecution = new AsyncLocalStorage<(instructions: ProjectInstructions | undefined) => void>();
   private projectMemory?: string;
@@ -269,7 +270,7 @@ export class DesktopAgentRuntime {
   /** Autonomous plan/goal execution: one progress-only continue (#43). */
   private autonomousExecution = false;
   /** Set only during one host-approved Goal execution round. */
-  private activeGoalExecution?: PlanExecution;
+  activeGoalExecution?: PlanExecution;
   private activeApprovedExecution?: PlanExecution;
   private pendingProgressTurnRerun = false;
   private progressTurnRerunAttempted = false;
@@ -279,7 +280,7 @@ export class DesktopAgentRuntime {
     string,
     { toolName: string; args: unknown; startedAt: number }
   >();
-  private pendingAskTools = new Map<
+  pendingAskTools = new Map<
     string,
     {
       request: AskToolRequest;
@@ -294,7 +295,7 @@ export class DesktopAgentRuntime {
   /** `<failure key> <error code>` pairs that already spent their free retry. */
   private mutationRecoveryGraces = new Set<string>();
   /** Tool-call ownership keeps concurrent delegates' mutation budgets apart. */
-  private mutationOwners = new Map<string, string>();
+  mutationOwners = new Map<string, string>();
   /** Why the recovery guard ended the turn, pending its visible error row. */
   private pendingMutationTermination?: {
     kind: "edit" | "patch-command";
@@ -947,7 +948,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return undefined;
   }
 
-  private setPlanningState(
+  setPlanningState(
     state: PlanningState,
     details: {
       kind?: ProposalKind;
@@ -2376,85 +2377,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         return this.compactToolDescription(tool.description);
     }
   }
-
   private buildToolSearchTool(): AgentTool {
-    return {
-      name: TOOL_SEARCH_NAME,
-      label: "Tool Search",
-      description:
-        "Find and activate an on-demand tool by exact name or capability. Use this before calling an inactive tool listed under On-demand tools, even when its schema is already visible. Activation does not bypass approval or mode restrictions.",
-      parameters: Type.Object({
-        query: Type.String({
-          description:
-            "Exact tool name or a short capability description, for example `BrowserPreview` or `validate plugin`.",
-        }),
-      }),
-      execute: async (_toolCallId, params) => {
-        const query =
-          isRecord(params) && typeof params.query === "string"
-            ? params.query.trim()
-            : "";
-        const matches = this.findDeferredTools(query);
-        const activated = this.activateDeferredTools(matches);
-        const available = [...this.deferredToolNames];
-        const availablePreview = available.slice(0, MAX_TOOL_SEARCH_RESULT_NAMES);
-        const remaining = available.length - availablePreview.length;
-        const text =
-          activated.length > 0
-            ? `Activated on-demand tools: ${activated.join(", ")}. They are available on the next model turn.`
-            : matches.length > 0
-              ? `These tools are already active: ${matches.join(", ")}.`
-              : `No matching on-demand tool. Available names: ${availablePreview.join(", ")}${remaining > 0 ? `, and ${remaining} more` : ""}.`;
-        return {
-          content: [{ type: "text", text }],
-          details: {
-            query,
-            matches,
-            activated,
-            ...(activated.length > 0 ? { addedToolNames: activated } : {}),
-          },
-        };
-      },
-    };
+    return buildToolSearchToolImpl(this);
   }
 
   private buildEnterModeTool(kind: ProposalKind): AgentTool {
-    const name = ENTER_TOOL_NAMES[kind];
-    const label = modeLabel(kind);
-    return {
-      name,
-      label: `Enter ${label} Mode`,
-      description:
-        kind === "plan"
-          ? "Switch this same agent into Plan mode after the host confirms the durable session transition. Use when the user wants to agree on the implementation steps before any change is made."
-          : "Switch this same agent into Goal mode after the host confirms the durable session transition. Use when the user states an outcome and wants you to agree on the goal and its acceptance criteria, then reach it autonomously.",
-      parameters: Type.Object({}),
-      executionMode: "sequential",
-      execute: async (toolCallId) => {
-        await this.host.call("plans.enter", {
-          sessionId: this.sessionId,
-          turnId: this.turnId,
-          toolCallId,
-          kind,
-        });
-        // The host is authoritative. Rebuild the live prompt and tool set only
-        // after plans.enter has committed the new mode.
-        this.setMode(kind);
-        return {
-          content: [
-            {
-              type: "text",
-              text:
-                kind === "plan"
-                  ? "Plan mode is active. Inspect the workspace, formulate the plan, then call SubmitPlan for approval."
-                  : "Goal mode is active. Clarify the outcome and how it will be verified, then call SubmitGoal for approval.",
-            },
-          ],
-          details: { mode: kind, kind, planningState: "planning" },
-        };
-      },
-    };
+    return buildEnterModeToolImpl(this, kind);
   }
+
 
   /** Provider a delegate runs on: the definition's pin resolved by Electron
    * main, or the session's own provider when it pins nothing. */
@@ -3434,14 +3364,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     );
   }
 
-  private activateDeferredTools(names: readonly string[]): string[] {
+  activateDeferredTools(names: readonly string[]): string[] {
     const activated = names.filter(name => this.deferredToolNames.has(name)
       && !this.activeDeferredToolNames.has(name));
     for (const name of activated) this.activeDeferredToolNames.add(name);
     return activated;
   }
 
-  private findDeferredTools(query: string): string[] {
+  findDeferredTools(query: string): string[] {
     const normalizedQuery = query.toLowerCase();
     if (!normalizedQuery) return [];
     const terms = normalizedQuery.split(/[\s,;|/]+/).filter(Boolean);
@@ -3525,290 +3455,22 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       }
     }
   }
-
   private buildGoalReportTool(): AgentTool {
-    return {
-      name: GOAL_REPORT_TOOL_NAME,
-      label: "Report goal progress",
-      description:
-        "Record one durable checkpoint for the currently approved Goal. Call this only after the work and verification for this execution round are finished. Mark a criterion met only with concrete evidence; choose complete only when every criterion is met, continue when verified work remains, or blocked when a contract boundary or external dependency prevents progress. This call ends the current round; the Host may schedule the next bounded round.",
-      parameters: Type.Object({
-        outcome: Type.Union([
-          Type.Literal("continue"),
-          Type.Literal("complete"),
-          Type.Literal("blocked"),
-        ]),
-        summary: Type.String({
-          minLength: 1,
-          maxLength: 4_000,
-          description: "Concise progress summary or the reason work is blocked.",
-        }),
-        criteria: Type.Array(
-          Type.Object({
-            criterion: Type.String({
-              minLength: 1,
-              maxLength: 1_000,
-              description: "One acceptance criterion from the approved Goal.",
-            }),
-            status: Type.Union([Type.Literal("met"), Type.Literal("unmet")]),
-            evidence: Type.Array(
-              Type.String({
-                minLength: 1,
-                maxLength: 2_000,
-                description: "Observed command output, test result, or artifact/path that supports this status.",
-              }),
-              { minItems: 1, maxItems: 10 },
-            ),
-          }),
-          { minItems: 1, maxItems: 50 },
-        ),
-      }),
-      executionMode: "sequential",
-      execute: async (_toolCallId, params) => {
-        const execution = this.activeGoalExecution;
-        const report = goalProgressReportFromUnknown(params);
-        if (!execution || execution.kind !== "goal") {
-          return {
-            content: [{ type: "text", text: "No approved Goal execution is active." }],
-            details: { errorCode: "GOAL_EXECUTION_STALE" },
-            isError: true,
-            terminate: true,
-          };
-        }
-        if (!report) {
-          return {
-            content: [{ type: "text", text: "The Goal progress report is invalid; every acceptance criterion needs a status and completed criteria need evidence." }],
-            details: { errorCode: "GOAL_REPORT_INVALID" },
-            isError: true,
-            terminate: true,
-          };
-        }
-        try {
-          await this.host.call("goals.report", {
-            sessionId: this.sessionId,
-            proposalId: execution.proposalId,
-            executionId: execution.id,
-            turnId: this.turnId,
-            report,
-          });
-        } catch (error) {
-          const errorCode =
-            (error as { data?: { errorCode?: string } })?.data?.errorCode ??
-            "GOAL_REPORT_STALE";
-          return {
-            content: [{ type: "text", text: `The Goal checkpoint was not saved (${errorCode}); this round will stop for review.` }],
-            details: { errorCode },
-            isError: true,
-            terminate: true,
-          };
-        }
-        const criteria = report.criteria
-          .map((item) => {
-            const proof = item.evidence.map((entry) => `  - ${entry}`).join("\n");
-            return `- [${item.status}] ${item.criterion}${proof ? `\n${proof}` : ""}`;
-          })
-          .join("\n");
-        return {
-          content: [{
-            type: "text",
-            text: `Goal checkpoint saved (${report.outcome}). ${report.summary}\n${criteria}`,
-          }],
-          details: { goalReport: report },
-          terminate: true,
-        };
-      },
-    };
+    return buildGoalReportToolImpl(this);
   }
 
   private buildSubmitTool(kind: ProposalKind): AgentTool {
-    const name = SUBMIT_TOOL_NAMES[kind];
-    return {
-      name,
-      label: kind === "plan" ? "Submit plan" : "Submit goal",
-      description:
-        kind === "plan"
-          ? "Submit one new complete Markdown implementation plan for user approval. Prior submissions are immutable historical checkpoints; after a rejected, expired, or interrupted approval, revise the plan and submit a new full snapshot in this turn. Do not use this until the plan is concrete."
-          : "Submit one new complete Markdown goal contract for user approval: the outcome to reach, the acceptance criteria that prove it, and the boundaries you must not cross. Prior submissions are immutable historical checkpoints; after a rejected, expired, or interrupted approval, revise the contract and submit a new full snapshot in this turn. Do not use this until the goal is unambiguous and every criterion is checkable.",
-      parameters: Type.Object({
-        title: Type.String({
-          description:
-            kind === "plan"
-              ? "A concise title for the implementation plan."
-              : "A concise title naming the goal.",
-        }),
-        markdown: Type.String({
-          description:
-            kind === "plan"
-              ? "The exact Markdown implementation plan, including files, behavior, and validation."
-              : "The exact Markdown goal contract, with a Goal section, an Acceptance criteria section of objectively checkable items, and a Boundaries section. Describe outcomes, not implementation steps.",
-        }),
-        question: Type.String({
-          description:
-            kind === "plan"
-              ? "The question or decision the user should answer when approving this plan."
-              : "The question or decision the user should answer when approving this goal contract.",
-        }),
-      }),
-      executionMode: "sequential",
-      execute: async (toolCallId, params) => {
-        const title =
-          isRecord(params) && typeof params.title === "string"
-            ? params.title.trim()
-            : "";
-        const markdown =
-          isRecord(params) && typeof params.markdown === "string"
-            ? params.markdown
-            : "";
-        const question =
-          isRecord(params) && typeof params.question === "string"
-            ? params.question.trim()
-            : "";
-        if (!title || !markdown.trim() || !question) {
-          return {
-            content: [
-              {
-                type: "text",
-                text: `${name} requires non-empty title, markdown, and question.`,
-              },
-            ],
-            details: { errorCode: "PLAN_INVALID_ARGUMENT" },
-            isError: true,
-          };
-        }
-        let result: { status?: string; proposal?: PlanProposal };
-        try {
-          result = await this.host.call("plans.submit", {
-            sessionId: this.sessionId,
-            // This is the durable host turn ID passed into the runtime for the
-            // current prompt, not a newly generated provider-side identifier.
-            turnId: this.turnId,
-            toolCallId,
-            kind,
-            title,
-            markdown,
-            question,
-          });
-        } catch (error) {
-          const recovery = planWorkspaceRequiredResult(error);
-          if (recovery) return recovery;
-          const errorCode =
-            (error as { data?: { errorCode?: string } })?.data?.errorCode ??
-            "PLAN_SUBMIT_FAILED";
-          return {
-            content: [
-              {
-                type: "text",
-                text: `${modeLabel(kind)} submission failed: ${errorCode}`,
-              },
-            ],
-            details: { errorCode },
-            isError: true,
-            terminate: true,
-          };
-        }
-
-        const proposal = result.proposal;
-        if (
-          result.status !== "pending" ||
-          !proposal ||
-          typeof proposal.id !== "string" ||
-          !proposal.artifact ||
-          typeof proposal.artifact.relativePath !== "string" ||
-          typeof proposal.artifact.sha256 !== "string" ||
-          typeof proposal.artifact.sizeBytes !== "number"
-        ) {
-          return {
-            content: [
-              {
-                type: "text",
-                text: `${modeLabel(kind)} submission returned an invalid proposal.`,
-              },
-            ],
-            details: { errorCode: "PLAN_SUBMIT_FAILED" },
-            isError: true,
-            terminate: true,
-          };
-        }
-
-        this.setPlanningState("awaiting_approval", {
-          kind,
-          proposalId: proposal.id,
-          title: proposal.title || title,
-          markdown: proposal.markdown || markdown,
-          question: proposal.question || question,
-          artifact: proposal.artifact,
-          version: proposal.version,
-          plan: proposal.markdown || markdown,
-          executionId: proposal.executionId,
-          executionState: proposal.executionState,
-          proposal,
-        });
-        return {
-          content: [
-            {
-              type: "text",
-              text:
-                kind === "plan"
-                  ? "Plan submitted for approval. Execution will begin only after approval."
-                  : "Goal contract submitted for approval. Autonomous execution will begin only after approval.",
-            },
-          ],
-          details: { proposal },
-          terminate: true,
-        };
-      },
-    };
+    return buildSubmitToolImpl(this, kind);
   }
 
   private normalizeAskQuestions(params: unknown): AskToolQuestion[] | undefined {
-    if (!isRecord(params) || !Array.isArray(params.questions)) return undefined;
-    const questions: AskToolQuestion[] = [];
-    for (const raw of params.questions) {
-      if (!isRecord(raw)) return undefined;
-      const question = typeof raw.question === "string" ? raw.question.trim() : "";
-      if (!question || !isAskToolQuestionWithinLimit(question)) return undefined;
-      const options: AskToolQuestion["options"] = [];
-      const seenLabels = new Set<string>();
-      if (Array.isArray(raw.options)) {
-        for (const rawOption of raw.options) {
-          const option = normalizeAskToolOption(rawOption);
-          if (!option) continue;
-          const label = askToolOptionLabel(option);
-          if (seenLabels.has(label)) continue;
-          seenLabels.add(label);
-          options.push(option);
-        }
-      }
-      if (options.length === 0) return undefined;
-      questions.push({
-        question,
-        options,
-        ...(raw.multiSelect === true ? { multiSelect: true } : {}),
-      });
-    }
-    return questions.length > 0 && questions.length <= 20 ? questions : undefined;
+    return normalizeAskQuestionsImpl(this, params);
   }
 
-  private waitForAskTool(
-    request: AskToolRequest,
-    signal?: AbortSignal,
-  ): Promise<Array<string[] | null>> {
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (answers: Array<string[] | null>) => {
-        if (settled) return;
-        settled = true;
-        signal?.removeEventListener("abort", abort);
-        this.pendingAskTools.delete(request.requestId);
-        resolve(answers);
-      };
-      const abort = () => finish(request.questions.map(() => null));
-      this.pendingAskTools.set(request.requestId, { request, resolve: finish });
-      this.emit({ type: "asktool_request", request });
-      if (signal?.aborted) abort();
-      else signal?.addEventListener("abort", abort, { once: true });
-    });
+  private waitForAskTool(request: AskToolRequest, signal?: AbortSignal): Promise<Array<string[] | null>> {
+    return waitForAskToolImpl(this, request, signal);
   }
+
 
   resolveAskTool(resolution: AskToolResolution): { ok: boolean } {
     if (resolution.sessionId !== this.sessionId) {
@@ -3848,14 +3510,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     pending.resolve(answers);
     return { ok: true };
   }
-
   private resolvePendingAskTools(): void {
-    const pending = [...this.pendingAskTools.values()];
-    this.pendingAskTools.clear();
-    for (const entry of pending) {
-      entry.resolve(entry.request.questions.map(() => null));
-    }
+    resolvePendingAskToolsImpl(this);
   }
+
 
   private pathLockKey(toolCallId: string, params: unknown): string {
     const rawPath = isRecord(params) ? String(params.path ?? "") : "";
@@ -3863,115 +3521,32 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const worktreeKey = this.delegateWorktrees.get(toolCallId);
     return worktreeKey ? `${worktreeKey}\0${rawPath}` : rawPath;
   }
-
-  /**
+/**
    * When a parent assistant message mixes `Task` with `Read`/`Glob`/`Grep`, any
    * read ordered after a writable `Task` in that same message waits for the
    * preceding writable delegation(s) from that message to settle before reading
    * the workspace, while `Task` itself still returns its ADR 0089 started state.
    */
-  private async waitForBatchWritableDelegations(
-    toolCallId: string,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    if (!toolCallId || this.mutationOwners.has(toolCallId)) return;
-    const messages = this.agent?.state.messages ?? [];
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const message = messages[index];
-      if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
-      const toolCalls = message.content.filter(
-        (block): block is Extract<AssistantMessage["content"][number], { type: "toolCall" }> =>
-          block.type === "toolCall",
-      );
-      const currentIndex = toolCalls.findIndex((call) => call.id === toolCallId);
-      if (currentIndex < 0) continue;
-      if (currentIndex === 0) return;
-      const precedingTaskIds = new Set(
-        toolCalls
-          .slice(0, currentIndex)
-          .filter((call) => call.name === SUBAGENT_TOOL_NAME)
-          .map((call) => call.id),
-      );
-      if (precedingTaskIds.size === 0) return;
-      const running = [...this.delegations.values()].filter(
-        (record) =>
-          record.status === "running" &&
-          record.writable === true &&
-          record.parentToolCallId !== undefined &&
-          precedingTaskIds.has(record.parentToolCallId),
-      );
-      if (running.length === 0) return;
-      const completions = Promise.all(running.map((record) => record.completion));
-      if (!signal) {
-        await completions;
-        return;
-      }
-      if (signal.aborted) return;
-      await new Promise<void>((resolve) => {
-        const onAbort = () => resolve();
-        signal.addEventListener("abort", onAbort, { once: true });
-        void completions.finally(() => {
-          signal.removeEventListener("abort", onAbort);
-          resolve();
-        });
-      });
-      return;
-    }
+  async waitForBatchWritableDelegations(toolCallId: string, signal?: AbortSignal): Promise<void> {
+    return waitForBatchWritableDelegationsImpl(this, toolCallId, signal);
   }
 
-  /**
+/**
    * Records what a prepared builtin call will touch so the batch can order it
    * (`withBatchTurn`). Runs after every check that can block the call. Tools
    * without claims are sequential, or Task, whose mixed batches pi already
    * runs sequentially.
    */
-  async registerBatchCall(
-    context: BeforeToolCallContext,
-    builtinToolNames?: ReadonlySet<string>,
-    delegationId?: string,
-  ): Promise<void> {
-    const name = context.toolCall.name;
-    if (!this.batchPlanner.supported || !TOOL_EXECUTION_SPECS[name]?.file) return;
-    // pi prepares/executes sequential batches one call at a time. They must
-    // not seal a partial registration and later try to append to it.
-    const calls = context.assistantMessage.content.filter((block) => block.type === "toolCall");
-    if (resolveBatchExecutionMode(context.assistantMessage) === "sequential"
-      || calls.some((call) => context.context?.tools?.find((tool) => tool.name === call.name)?.executionMode !== "parallel")) return;
-    const selected = context.context?.tools?.find((tool) => tool.name === name);
-    const builtin = builtinToolNames ? builtinToolNames.has(name) : selected && this.builtinTools.has(selected);
-    const batch: unknown = context.assistantMessage;
-    if (!builtin || !isRecord(context.args) || !isRecord(batch)) return;
-    await this.batchPlanner.register(
-      batch,
-      context.args,
-      { toolName: name, toolCallId: context.toolCall.id,
-        ordinal: context.assistantMessage.content.findIndex((block) => block.type === "toolCall" && block.id === context.toolCall.id),
-        args: normalizeToolParams(name, context.args), delegationId },
-    );
+  async registerBatchCall(context: BeforeToolCallContext, builtinToolNames?: ReadonlySet<string>, delegationId?: string): Promise<void> {
+    return registerBatchCallImpl(this, context, builtinToolNames, delegationId);
   }
 
-  async preparePathToolCall(
-    context: BeforeToolCallContext,
-    apply?: (instructions: ProjectInstructions | undefined) => void,
-    builtinToolNames?: ReadonlySet<string>,
-  ): Promise<void> {
-    const name = context.toolCall.name;
-    const selected = context.context?.tools?.find((tool) => tool.name === name);
-    const builtin = builtinToolNames ? builtinToolNames.has(name) : selected && this.builtinTools.has(selected);
-    if (!builtin) return;
-    if (!builtinToolNames && READ_ONLY_CORE_TOOLS.has(name)) {
-      await this.waitForBatchWritableDelegations(context.toolCall.id);
-    }
-    if (!PATH_SCOPED_INSTRUCTION_TOOLS.has(name)) return;
-    const params = normalizeToolParams(name, context.args);
-    requireAliasedParams(name, params);
-    await this.loadPathInstructions(name, params, apply);
-    if (typeof context.args === "object" && context.args !== null) {
-      this.preparedPathToolArgs.set(context.args, params);
-    }
+  async preparePathToolCall(context: BeforeToolCallContext, apply?: (instructions: ProjectInstructions | undefined) => void, builtinToolNames?: ReadonlySet<string>): Promise<void> {
+    return preparePathToolCallImpl(this, context, apply, builtinToolNames);
   }
 
-  private async loadPathInstructions(
+
+  async loadPathInstructions(
     toolName: string,
     params: unknown,
     apply?: (instructions: ProjectInstructions | undefined) => void,
@@ -4019,33 +3594,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.projectInstructions = resolved;
     this.setAgentSystemPrompt(this.composeSystemPrompt());
   }
-
-  /**
+/**
    * The model side of compaction, copied from Codex: a parameterless request
    * for a new context window. It only records the request — compaction happens
    * at the next turn boundary, where the host already owns it, so a model that
    * calls this mid-batch does not lose the results it is still holding.
    */
   private buildContextCompactionTool(): AgentTool {
-    return {
-      name: CONTEXT_COMPACTION_TOOL_NAME,
-      label: "New Context",
-      description: CONTEXT_COMPACTION_TOOL_DESCRIPTION,
-      parameters: Type.Object({}),
-      execute: async () => {
-        this.pendingModelCompaction = true;
-        return {
-          content: [
-            {
-              type: "text",
-              text: CONTEXT_COMPACTION_TOOL_REPLY[this.compactionStrategy],
-            },
-          ],
-          details: { queued: true },
-        };
-      },
-    };
+    return buildContextCompactionToolImpl(this);
   }
+
 
   emit(event: AgentEventEnvelope["event"], turnId?: string, ts = Date.now()) {
     // Runtime/business state keeps answer-only text. The transcript event
