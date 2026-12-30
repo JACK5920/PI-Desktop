@@ -202,6 +202,10 @@ function scanUrlEnd(
   return { end: index, overflow: false, exhausted: false };
 }
 
+// Consume plain identifier runs in bounded chunks. Neither path markers nor
+// whitespace, delimiters or surrogate pairs can be swallowed by this alphabet.
+const IDENTIFIER_RUN = /[A-Za-z0-9_-]{32,256}/y;
+
 function hasPathMarker(
   text: string,
   start: number,
@@ -209,6 +213,15 @@ function hasPathMarker(
   stats: ChatLinkScanStats,
 ): { found: boolean; end: number; exhausted: boolean } {
   for (let index = start; index < text.length;) {
+    if (text.length - index >= 32 && CHAT_LINK_SCAN_LIMITS.maxScanWorkCodeUnits - budget.workCodeUnits >= 256) {
+      IDENTIFIER_RUN.lastIndex = index;
+      if (IDENTIFIER_RUN.test(text)) {
+        const end = IDENTIFIER_RUN.lastIndex;
+        spend(budget, stats, end - index, "scan");
+        index = end;
+        continue;
+      }
+    }
     const code = text.charCodeAt(index);
     if (isWhitespace(code) || isHardBoundary(code)) {
       return { found: false, end: index, exhausted: false };

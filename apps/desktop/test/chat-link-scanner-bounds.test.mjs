@@ -69,3 +69,17 @@ test("CRLF and Unicode source survive bounded linkification unchanged", () => {
   assert.deepEqual(targets(linked).map((segment) => segment.text), ["报告.pdf", "docs/规范/架构.md"]);
   assert.equal(linked.map((segment) => segment.text).join(""), source);
 });
+
+test("long identifier runs spend the shared budget exactly and never consume path markers", () => {
+  for (const length of [31, 32, 255, 256, 257, 509]) {
+    const token = "x".repeat(length);
+    const budget = createChatLinkScanBudget();
+    const { stats } = scanChatLinkCandidates(token, budget, assert.fail, assert.fail);
+    assert.equal(stats.workCodeUnits, length);
+    assert.equal(budget.workCodeUnits, length);
+    assert.equal(targets(splitChatText(token + ".ts", ROOT))[0]?.text, token + ".ts");
+  }
+  const budget = { ...createChatLinkScanBudget(), workCodeUnits: 131_072 - 270 };
+  const { stats } = scanChatLinkCandidates("x".repeat(400), budget, assert.fail, assert.fail);
+  assert.equal(stats.workCodeUnits, 270);
+});
