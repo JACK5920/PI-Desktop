@@ -56,6 +56,9 @@ jobs:
       - name: Check text hygiene
         run: node scripts/check-text-hygiene.mjs
 
+      - name: Check agent policy sync
+        run: node scripts/check-agent-policy-sync.mjs
+
       - name: Unit-test the repository checks
         run: node --test scripts/check-text-hygiene.test.mjs scripts/check-architecture.test.mjs scripts/check-release-artifacts.test.mjs
 
@@ -64,6 +67,20 @@ jobs:
 
       - name: Unit tests
         run: pnpm -r --if-present test
+
+      - name: Coverage baseline (non-blocking)
+        # Baseline only: reports the current agent-runtime coverage without a
+        # threshold yet. A known environment-only test failure must not fail CI.
+        continue-on-error: true
+        run: pnpm --filter @pi-desktop/agent-runtime test:coverage
+
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: agent-runtime-coverage
+          path: packages/agent-runtime/coverage
+          retention-days: 14
 
   rust:
     name: Rust host-core format / lint / test

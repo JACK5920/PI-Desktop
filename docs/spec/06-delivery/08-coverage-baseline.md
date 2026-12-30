@@ -52,6 +52,15 @@ nor `cargo-llvm-cov` is installed, and the only network path is a local proxy
 the time budget. Re-run the three commands above when a faster mirror or
 network is available; no source change is required.
 
+### CI (`.github/workflows/ci.yml`)
+
+The `js` job runs `pnpm --filter @pi-desktop/agent-runtime test:coverage` with
+`continue-on-error: true` and uploads `packages/agent-runtime/coverage` as the
+`agent-runtime-coverage` artifact. This is a non-blocking baseline report; no
+coverage threshold is enforced yet. The same job also gates
+`node scripts/check-agent-policy-sync.mjs` next to the existing architecture
+and text-hygiene checks.
+
 ## Baseline (2026-12-30)
 
 ### Vitest: `@pi-desktop/agent-runtime` (`src/**`)
