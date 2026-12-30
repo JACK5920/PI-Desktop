@@ -88,6 +88,7 @@ export type { RuntimeProviderConfig } from "./provider-binding.js";
 
 import { AGENT_CORE_TOOL_NAMES, ASK_TOOL_NAME, CHAT_CORE_TOOL_NAMES, COMPACTION_FALLBACK_KEEP_RECENT_RATIO, COMPACTION_FALLBACK_MARKER, COMPACTION_FALLBACK_MAX_SUMMARY_CHARS, COMPACTION_FALLBACK_MIN_TAIL_SCALE, COMPACTION_FALLBACK_NOTICE_TOKENS, COMPACTION_FALLBACK_NO_SUMMARY, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_REPLY, CONTEXT_FALLBACK_REMINDER_TOKENS, CONTEXT_REMINDER_MAX_TOKENS, CONTEXT_REMINDER_MIN_TOKENS, CONTEXT_REMINDER_RATIO, CONTEXT_ROLLOVER_SUMMARY, DELEGATION_DEFAULT_MODEL_GUIDANCE, DELEGATION_MODEL_OPT_IN_GUIDANCE, DELEGATION_RESUME_PROMPT, ENTER_TOOL_NAMES, GOAL_REPORT_TOOL_NAME, MAX_ACCEPTED_COMMAND_TIMEOUT, MAX_COMMAND_TIMEOUT_SECONDS, MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES, MAX_RETAINED_DELEGATIONS, MAX_TOOL_SEARCH_RESULT_NAMES, MIN_COMMAND_TIMEOUT_SECONDS, MODE_TRANSITION_TOOL_NAMES, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS, PATH_MUTATING_TOOLS, PATH_SCOPED_INSTRUCTION_TOOLS, PROGRESS_TURN_NUDGE, PROVIDER_REQUEST_MAX_RETRIES, READ_ONLY_CORE_TOOLS, SILENT_TURN_NUDGE, SUBMIT_TOOL_NAMES, TASKWAIT_DEFAULT_TIMEOUT_SECONDS, TASKWAIT_MAX_TIMEOUT_SECONDS, TOOL_ABORT_GRACE_MS, TOOL_OUTPUT_UPDATE_THROTTLE_MS, TOOL_SEARCH_NAME, agentActivityEqual, aliasParam, appendToolProgress, boundedText, commandShellGuidance, commandShellToolDescription, commandTimeoutMs, compactionEnabled, contextBudgetReminder, contextFallbackReminder, delegateWorktreeNote, delegationSummary, emptyFileOps, enterToolKind, estimateToolTokenUsage, estimateVisibleResponseOutputTokens, formatDelegationHeartbeat, formatDelegationResults, formatScratchDirForShell, goalProgressReportFromUnknown, isMissingToolResultPlaceholder, isProgressOnlyAssistantTurn, isolatedWorkspaceGuidance, looksLikePseudoToolCall, messageRequestsTools, modeLabel, normalizeToolParams, pathInstructionScope, pathParam, promptContent, requireAliasedParams, resolveCompactionStrategy, retainedTailForContext, runtimeAttachmentFromMessage, safeJson, selectRetainedUserMessages, shellScratchVariable, stripCompactionFallbackNotice, submitToolKind, toolResultFromUi, toolSearchActivatedNames, trustedExtensionIds, turnAbortedError, waitingSubagentsActivity, withoutInlineBinary } from "./runtime-support.js";
 import type { AgentRuntimeDiagnostic, AgentRuntimeOptions, CheckpointBuild, CheckpointBuildSuccess, CheckpointPersistResult, CompactionFailureReason, CompactionRetentionMode, CompactionStrategy, DelegateWorktreeSettlement, DelegationRecord, PathInstructionResolution, PluginToolDef, RuntimeMatchConfig, RuntimePrompt, ShapedPreparation, ToolCatalogEntry, ToolEndEvent, ToolStartEvent } from "./runtime-support.js";
+import { buildSubagentToolImpl, buildSubagentWaitToolImpl, buildSubagentListToolImpl, buildSubagentStopToolImpl } from "./runtime-subagent-tools.js";
 import { buildCheckpointImpl, buildRolloverCheckpointImpl, createCheckpointImpl, checkpointDetailsWithGenerationImpl, checkpointDetailsImpl, persistCheckpointImpl, installCheckpointImpl, retainedReasoningForCheckpointImpl, reasoningReplayIdentityImpl, liveSessionContextImpl, entriesWithCompactionImpl } from "./runtime-compaction-checkpoint.js";
 import { runCompactionImpl, prepareCompactionInputImpl, generateCompactionImpl, generateChunkedCompactionImpl, performCompactionImpl, recoverCompactionFailureImpl, createFallbackCheckpointImpl, fallbackPreparationImpl, fallbackRetainedTailImpl, prepareFallbackCompactionInputImpl, fitSummaryInputToBudgetImpl, summaryInputLimitImpl, compactionSummaryWouldExceedBudgetImpl, planSummaryRequestsImpl, emitCompactionDiagnosticImpl, emitCompactionFailureImpl, emitCompactionFailureDiagnosticImpl, compactManuallyImpl, automaticCompactionNeededImpl, automaticCompactionWouldExceedHardLimitImpl, codexShapedPreparationImpl } from "./runtime-compaction.js";
 import { afterToolCallImpl, extensionToolCallImpl, extensionToolResultImpl, extensionContextImpl, forwardAgentEventToExtensionsImpl, createExtensionBridgeImpl, extensionCwdImpl, extensionProviderForImpl, extensionModelRegistryImpl, setExtensionModelImpl, applyExtensionAgentImpl, activateTrustedExtensionAgentImpl, loadTrustedExtensionsImpl, loadTrustedExtensionsForSessionImpl, runTrustedExtensionCommandImpl, getTrustedExtensionReportsImpl, withExtensionProviderHooksImpl, extensionBeforeAgentStartImpl } from "./runtime-extensions.js";
@@ -107,7 +108,7 @@ export class DesktopAgentRuntime {
   provider: RuntimeProviderConfig;
   thinkingLevel: SessionThinkingLevel;
   host: RuntimeHost;
-  private onEvent: (envelope: AgentEventEnvelope) => void;
+  onEvent: (envelope: AgentEventEnvelope) => void;
   onDiagnostic: (diagnostic: AgentRuntimeDiagnostic) => void;
   private streamSink: StreamCoalescer;
   private baseSystemPrompt: string;
@@ -126,18 +127,18 @@ export class DesktopAgentRuntime {
   /** Headers an extension edited in `before_provider_headers` for the current turn. */
   extensionProviderHeaders?: Record<string, string>;
   /** Subagent definitions offered through the `Task` tool (ADR 0062). */
-  private subagents: SubagentDefinition[];
-  private subagentProviders: Record<string, RuntimeProviderConfig>;
-  private subagentModelKeys: Set<string>;
+  subagents: SubagentDefinition[];
+  subagentProviders: Record<string, RuntimeProviderConfig>;
+  subagentModelKeys: Set<string>;
   /** On-demand Task.model grants; never mixed into launch opt-in matching. */
-  private subagentOverrideProviders: Record<string, RuntimeProviderConfig>;
+  subagentOverrideProviders: Record<string, RuntimeProviderConfig>;
   /**
    * Background delegations of this session (ADR 0089). `Task` starts one and
    * returns; `TaskWait`/`TaskList`/`TaskStop` drive it afterwards.
    */
-  private delegations = new Map<string, DelegationRecord>();
+  delegations = new Map<string, DelegationRecord>();
   /** Resumable chains rebuilt from the transcript and updated as Task settles. */
-  private readonly delegationChains = new DelegationChainRegistry();
+  readonly delegationChains = new DelegationChainRegistry();
   /** Transcript rows used to rebuild a resumed delegate's context (ADR 0279):
    * the seed history at launch plus every row this session's delegates emit. */
   private readonly transcriptHistory: UiMessage[];
@@ -168,7 +169,7 @@ export class DesktopAgentRuntime {
   /** Serializes same-path mutations across the parent and its delegates. */
   private writeLocks = new PathMutex();
   /** Orders one parallel batch's calls by the resources they claim. */
-  private batchPlanner: BatchPlanner;
+  batchPlanner: BatchPlanner;
   /** Complete tool registry; only the active subset is sent to the provider. */
   toolCatalog = new Map<string, AgentTool>();
   /** Tools intentionally omitted from the initial provider request. */
@@ -189,7 +190,7 @@ export class DesktopAgentRuntime {
   private projectInstructions?: ProjectInstructions;
   /** Weak argument identity binds preparation to the exact validated call, without retained IDs. */
   private preparedPathToolArgs = new WeakMap<object, unknown>();
-  private builtinTools = new WeakSet<AgentTool>();
+  builtinTools = new WeakSet<AgentTool>();
   private instructionExecution = new AsyncLocalStorage<(instructions: ProjectInstructions | undefined) => void>();
   private projectMemory?: string;
   /** Per-prompt claims prevent repeated path-resolution RPCs for one directory. */
@@ -244,7 +245,7 @@ export class DesktopAgentRuntime {
   /** Shared OpenCode-style 429 retry count across setup and stream phases. */
   private providerRateLimitRetryAttempt = 0;
   /** Opt-in mode removes only the retry-count ceiling; abort and backoff stay intact. */
-  private infiniteProviderRetry = false;
+  infiniteProviderRetry = false;
   fastMode = false;
   private jevApiKey?: string;
   private activeProviderRetryAttempt = 0;
@@ -314,15 +315,15 @@ export class DesktopAgentRuntime {
   private pendingUserMessageId?: string;
   private acceptingSteering = false;
   private steeringContinuation = false;
-  private steeringWaitAbort?: AbortController;
-  private pendingSteering = new Map<AgentMessage, { id: string; toolNames: string[] }>();
+  steeringWaitAbort?: AbortController;
+  pendingSteering = new Map<AgentMessage, { id: string; toolNames: string[] }>();
   private pendingOverflow = false;
   private overflowRecoveryAttempted = false;
   private overflowRecoveryInProgress = false;
   private suppressOverflowRunEnd = false;
-  private turnHadError = false;
+  turnHadError = false;
   /** Bumped at the start of each parent `prompt()` / `executeApprovedPlan()`. */
-  private turnEpoch = 0;
+  turnEpoch = 0;
   compactionAbort?: AbortController;
   compactionInProgress = false;
   /** Why the latest automatic checkpoint failed, for the blocked turn error. */
@@ -2457,7 +2458,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   /** Provider a delegate runs on: the definition's pin resolved by Electron
    * main, or the session's own provider when it pins nothing. */
-  private subagentProvider(
+  subagentProvider(
     definition: SubagentDefinition,
   ): RuntimeProviderConfig | undefined {
     if (!definition.model) return this.provider;
@@ -2471,7 +2472,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * exact inheritance case avoids turning that harmless echo into a false
    * "model is not available" tool error while keeping other overrides gated.
    */
-  private isSessionModelOverride(key: string): boolean {
+  isSessionModelOverride(key: string): boolean {
     const slash = key.indexOf("/");
     if (slash < 1) return false;
     const requestedProvider = key
@@ -2496,7 +2497,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * Repeating the target definition's own pin is omit, not an override. The
    * Task catalog prints that key, and models copy it back into `model`.
    */
-  private isDefinitionPinOverride(
+  isDefinitionPinOverride(
     definition: SubagentDefinition,
     key: string,
   ): boolean {
@@ -2528,7 +2529,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * rewrite definition pins or change launch-time reuse matching. Each new
    * parent turn replaces the cache so revoked grants must be authorized again.
    */
-  private async resolveSubagentModel(
+  async resolveSubagentModel(
     key: string,
     signal?: AbortSignal,
   ): Promise<RuntimeProviderConfig | undefined> {
@@ -2583,7 +2584,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * Keys explicitly enabled for Task.model at launch or authorized by main
    * on demand. A binding resolved only for a definition pin is not an opt-in.
    */
-  private availableSubagentModelKeys(): string[] {
+  availableSubagentModelKeys(): string[] {
     const keys = new Set<string>();
     for (const key of this.subagentModelKeys) {
       if (this.subagentProviders[key] || this.subagentOverrideProviders[key]) {
@@ -2635,7 +2636,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * collaboration rules are deliberately left out — a delegate has no user to
    * talk to, and its report format is set by `composeSubagentSystemPrompt`.
    */
-  private subagentGuidance(definition: SubagentDefinition, instructions: ProjectInstructions | null | undefined = this.projectInstructions): string[] {
+  subagentGuidance(definition: SubagentDefinition, instructions: ProjectInstructions | null | undefined = this.projectInstructions): string[] {
     const tools = new Set(
       resolveSubagentToolNames(definition, [...this.toolCatalog.keys()]),
     );
@@ -2673,7 +2674,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * the failure is registered the same way host tool failures are, and throwing
    * is avoided to keep the explanation in the result the model reads.
    */
-  private subagentToolError(
+  subagentToolError(
     toolCallId: string,
     text: string,
   ): AgentToolResult<unknown> {
@@ -2685,7 +2686,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   /** Every delegation still working; a resume of one is a queueing attempt. */
-  private runningDelegationIds(): Set<string> {
+  runningDelegationIds(): Set<string> {
     return new Set(
       this.runningDelegations().map((record) => record.delegationId),
     );
@@ -2696,7 +2697,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * the model how to proceed (ADR 0276). The parent only ever sees
    * `delegationId`; the chain identity behind it stays internal.
    */
-  private resolveResumeChain(
+  resolveResumeChain(
     resume: string,
     agentName: string,
   ):
@@ -2751,7 +2752,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * A chain resolved but has nothing to replay. The caller drops it first, so
    * the id can never be advertised as reusable in its own error (ADR 0279 §4).
    */
-  private noHistoryResumeMessage(resume: string): string {
+  noHistoryResumeMessage(resume: string): string {
     return this.delegationChains.noHistoryResumeError(
       resume,
       this.delegationChains.resumableList({
@@ -2766,7 +2767,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * rebuilt from the transcript only knows the model id. Both paths are limited
    * to this definition's pins, session inheritance, and current override grants.
    */
-  private async resumedChainProvider(
+  async resumedChainProvider(
     chain: DelegationChain,
     definition: SubagentDefinition,
   ): Promise<RuntimeProviderConfig | undefined> {
@@ -2795,7 +2796,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   /** The delegation-model key a resolved binding is registered under, if any. */
-  private delegationModelKeyFor(
+  delegationModelKeyFor(
     provider: RuntimeProviderConfig,
   ): string | undefined {
     for (const [key, candidate] of Object.entries(this.subagentProviders)) {
@@ -2814,7 +2815,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * rows carry `parentToolCallId` for exactly the chain's `Task` calls, so the
    * replay never picks up the parent's own rows or a sibling delegate's.
    */
-  private seedResumedDelegate(
+  seedResumedDelegate(
     chain: DelegationChain,
     provider: RuntimeProviderConfig,
   ): AgentMessage[] | undefined {
@@ -2836,8 +2837,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       budget: contextBudgetLimitsFor(model),
     });
   }
-
-  /**
+/**
    * `Task`: delegate one bounded piece of work to a subagent (ADR 0062).
    *
    * The catalog of definitions rides in this tool's description rather than in
@@ -2845,433 +2845,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * agent file changes the tool, and nothing else about the prompt.
    */
   private buildSubagentTool(): AgentTool {
-    const names = this.subagents.map((definition) => definition.name);
-    const catalog = this.subagents
-      .map((definition) => {
-        const defaultModel = definition.model
-          ? `${subagentModelKey(definition.model)}; omit model or repeat this key to keep this default.`
-          : "inherits the session.";
-        return `- ${definition.name} (tools: ${subagentToolsLabel(definition)}): ${definition.description} Default model: ${defaultModel}`;
-      })
-      .join("\n");
-    return {
-      name: SUBAGENT_TOOL_NAME,
-      label: "Task",
-      description: [
-        "Start one subagent in the background and return immediately. Use TaskWait when you need its report.",
-        "Respect the user's choice of whether to delegate and which role to use. If the requested role is unavailable, say so rather than silently substituting another.",
-        "A subagent cannot ask the user questions or propose a plan on your behalf. Handle clarification and approval yourself.",
-        ...(this.availableSubagentModelKeys().length
-          ? [
-              "Only pass `model` when deliberately overriding the definition default with a listed delegation model; otherwise omit it. Repeating the definition's own Default model key, or the exact parent provider/model, is the same as omitting `model`.",
-            ]
-          : [
-              `No delegation model overrides are configured. ${DELEGATION_DEFAULT_MODEL_GUIDANCE} ${DELEGATION_MODEL_OPT_IN_GUIDANCE}`,
-            ]),
-        "`task` is the delegate's only instruction. It cannot see this conversation, and you cannot correct it while it runs, so state the goal, the paths and facts it cannot infer, and exactly what to report back.",
-        "To run delegates concurrently, emit several Task calls in one assistant message. A message that mixes Task with any other tool runs one call at a time. You may keep working or talk to the user while they run; the runtime delivers their reports when they finish. Call TaskStop only to cancel.",
-        "To continue a previous subagent, pass its `resume` id (the `delegationId` returned by Task). Saying \"reuse\" in prose is not enough. Do not pass `model` when resuming; start a new delegation to change models.",
-        `Available subagents:\n${catalog}`,
-      ].join("\n\n"),
-      parameters: Type.Object({
-        agent: Type.String({
-          description: `Name of the subagent to run: ${names.join(", ")}.`,
-        }),
-        task: Type.String({
-          description:
-            "The complete brief: goal, context the delegate cannot infer, and the exact report you want back.",
-        }),
-        description: Type.Optional(
-          Type.String({
-            description:
-              "Short label for this delegation (3-6 words), shown to the user.",
-          }),
-        ),
-        model: Type.Optional(
-          Type.String({
-            description:
-              "Override the delegate's model for this run, e.g. 'anthropic/claude-sonnet-4-20250514'. Omit to use the subagent's default. Repeating the definition's own Default model key is the same as omitting this parameter. Only choose a different override from the available delegation model catalog. Forbidden when `resume` is set.",
-          }),
-        ),
-        resume: Type.Optional(
-          Type.String({
-            description:
-              "delegationId of a settled subagent in this conversation to continue. Omit to start a new session.",
-          }),
-        ),
-      }),
-      // Set in `rebuildToolCatalog`, which owns every execution mode; repeated
-      // here so the intent survives a tool built outside that path.
-      executionMode: "parallel",
-      execute: async (toolCallId, params, signal) => {
-        signal?.throwIfAborted();
-        const requested = isRecord(params) ? String(params.agent ?? "") : "";
-        const definition = this.subagents.find(
-          (candidate) => candidate.name === normalizeSubagentName(requested),
-        );
-        if (!definition) {
-          return this.subagentToolError(
-            toolCallId,
-            `Unknown subagent "${requested}". Available: ${names.join(", ")}.`,
-          );
-        }
-        const task =
-          isRecord(params) && typeof params.task === "string"
-            ? params.task.trim()
-            : "";
-        const resume =
-          isRecord(params) && typeof params.resume === "string"
-            ? params.resume.trim()
-            : "";
-        // Model override: Task.model > definition.model pin > session model.
-        const modelOverride =
-          isRecord(params) && typeof params.model === "string"
-            ? params.model.trim()
-            : "";
-        // Resume keeps the chain's model; a new delegation is the way to switch.
-        if (resume && modelOverride) {
-          return this.subagentToolError(
-            toolCallId,
-            `Resuming a subagent cannot change its model. Omit \`model\` to continue ${resume}, or start a new delegation to pick a different model.`,
-          );
-        }
-        if (!task) {
-          return this.subagentToolError(
-            toolCallId,
-            `Delegating to ${definition.name} needs a non-empty \`task\` brief.`,
-          );
-        }
-        let provider: RuntimeProviderConfig | undefined;
-        if (modelOverride) {
-          if (this.isDefinitionPinOverride(definition, modelOverride)) {
-            provider = this.subagentProvider(definition);
-            if (!provider) {
-              return this.subagentToolError(
-                toolCallId,
-                `The ${definition.name} subagent pins ${definition.model?.providerId}/${definition.model?.modelId}, which is not configured in PI-Desktop. Do this work yourself or delegate to another subagent.`,
-              );
-            }
-          } else if (this.isSessionModelOverride(modelOverride)) {
-            provider = this.provider;
-          } else {
-            provider = this.subagentModelKeys.has(modelOverride)
-              ? this.subagentProviders[modelOverride]
-              : this.subagentOverrideProviders[modelOverride];
-            if (!provider) {
-              try {
-                provider = await this.resolveSubagentModel(modelOverride, signal);
-              } catch {
-                signal?.throwIfAborted();
-                // Resolution failed; fall through to the error below.
-              }
-            }
-          }
-          if (!provider) {
-            const available = this.availableSubagentModelKeys();
-            const hint = available.length
-              ? ` Available: ${available.join(", ")}.`
-              : ` No delegation model overrides are configured. ${DELEGATION_DEFAULT_MODEL_GUIDANCE} ${DELEGATION_MODEL_OPT_IN_GUIDANCE}`;
-            return this.subagentToolError(
-              toolCallId,
-              `Model "${modelOverride}" is not available for delegation.${hint}`,
-            );
-          }
-        } else {
-          provider = this.subagentProvider(definition);
-          if (!provider) {
-            return this.subagentToolError(
-              toolCallId,
-              `The ${definition.name} subagent pins ${definition.model?.providerId}/${definition.model?.modelId}, which is not configured in PI-Desktop. Do this work yourself or delegate to another subagent.`,
-            );
-          }
-        }
-        signal?.throwIfAborted();
-        const declaredToolNames = resolveSubagentToolNames(
-          definition,
-          [...this.toolCatalog.keys()],
-        );
-        const tools = declaredToolNames
-          .map((name) => this.toolCatalog.get(name))
-          .filter((tool): tool is AgentTool => tool !== undefined);
-        if (tools.length === 0) {
-          return this.subagentToolError(
-            toolCallId,
-            `The ${definition.name} subagent declares no tool available in this session.`,
-          );
-        }
-        const startedAt = Date.now();
-        // The delegate runs in the background (ADR 0089): `Task` returns
-        // immediately with a delegation id, and TaskWait converges later.
-        const resumeLookup = resume
-          ? this.resolveResumeChain(resume, definition.name)
-          : undefined;
-        if (resume && resumeLookup && !resumeLookup.ok) {
-          return this.subagentToolError(toolCallId, resumeLookup.message);
-        }
-        const resumedChain = resumeLookup?.ok ? resumeLookup.chain : undefined;
-        // A resume keeps the chain's own binding (ADR 0279 §4): changing the
-        // parent's session model must not strand a chain, and a delegate must
-        // never swap models by accident. When the recorded binding is gone the
-        // run continues on the definition's current one and says so in its
-        // lifecycle details, because refusing would strand the chain forever.
-        const resumeEpoch = this.turnEpoch;
-        const resumedProvider = resumedChain
-          ? await this.resumedChainProvider(resumedChain, definition)
-          : undefined;
-        if (this.disposed || this.runCancelled || this.turnHadError || resumeEpoch !== this.turnEpoch) {
-          return this.subagentToolError(toolCallId, "The parent turn ended before delegation could resume.");
-        }
-        // Authorization may yield while a parallel Task starts this chain.
-        if (resume) {
-          const current = this.resolveResumeChain(resume, definition.name);
-          if (!current.ok) return this.subagentToolError(toolCallId, current.message);
-        }
-        if (this.runningDelegations().length >= MAX_SUBAGENT_CONCURRENCY) {
-          return this.subagentToolError(
-            toolCallId,
-            `${MAX_SUBAGENT_CONCURRENCY} subagents are already running for this session. Wait for some with TaskWait or stop them with TaskStop before delegating more.`,
-          );
-        }
-        if (resumedProvider) provider = resumedProvider;
-        const modelChangedFrom =
-          resumedChain?.latestModelId && !resumedProvider
-            ? resumedChain.latestModelId
-            : undefined;
-        const initialMessages = resumedChain
-          ? this.seedResumedDelegate(resumedChain, provider)
-          : undefined;
-        if (resume && !initialMessages) {
-          // The chain resolved but has nothing left to replay. Drop it so it
-          // stops being advertised as reusable, and report the drop without
-          // listing that same id as reusable.
-          if (resumedChain) this.delegationChains.drop(resumedChain.delegateSessionId);
-          return this.subagentToolError(
-            toolCallId,
-            this.noHistoryResumeMessage(resume),
-          );
-        }
-        const delegationId = randomUUID();
-        // ADR 0329: in an isolated session a delegate that can write files gets
-        // its own worktree, keyed by its chain so a resume reuses it.
-        const worktreeKey = this.delegateNeedsWorktree(declaredToolNames)
-          ? resumedChain?.delegateSessionId ?? delegationId
-          : undefined;
-        if (worktreeKey) {
-          try {
-            await this.host.call("worktree.delegate.create", {
-              sessionId: this.sessionId,
-              delegationId: worktreeKey,
-            });
-          } catch (error) {
-            return this.subagentToolError(
-              toolCallId,
-              `Could not prepare an isolated worktree for the ${definition.name} subagent: ${
-                error instanceof Error ? error.message : String(error)
-              }. No work was started.`,
-            );
-          }
-          if (this.disposed || this.runCancelled || this.turnHadError || resumeEpoch !== this.turnEpoch) {
-            void this.settleDelegateWorktree(worktreeKey, false, delegationId);
-            return this.subagentToolError(toolCallId, "The parent turn ended before delegation could start.");
-          }
-        }
-        const controller = new AbortController();
-        const thinkingLevel: SubagentThinkingLevel =
-          definition.thinkingLevel === "omit"
-            ? "omit"
-            : clampThinkingLevel(
-                provider,
-                definition.thinkingLevel ?? this.thinkingLevel,
-              );
-        // Only TaskStop, user Stop, dispose, and a parent fatal error abort a
-        // delegate (D328 / D352). The Task tool call returns immediately; tying
-        // the background run to that call's signal would kill it when the parent
-        // loop idled.
-        const abortSignal = controller.signal;
-        let resolveCompletion: () => void = () => {};
-        const completion = new Promise<void>((resolve) => {
-          resolveCompletion = resolve;
-        });
-        const objective =
-          isRecord(params) && typeof params.description === "string"
-            ? params.description.trim()
-            : task;
-        const providerKey = this.delegationModelKeyFor(provider);
-        const chain = this.delegationChains.start({
-          delegateSessionId: resumedChain?.delegateSessionId ?? delegationId,
-          delegationId,
-          toolCallId,
-          agentName: definition.name,
-          originalTask: resumedChain?.originalTask ?? task,
-          objective,
-          latestModelId: provider.modelId,
-          ...(providerKey ? { latestModelKey: providerKey } : {}),
-          resumedFrom: resumedChain,
-        });
-        const record: DelegationRecord = {
-          delegationId,
-          parentToolCallId: toolCallId,
-          writable: declaredToolNames.some((name) => PATH_MUTATING_TOOLS.has(name)),
-          taskTurnId: this.turnId,
-          agentName: definition.name,
-          modelId: provider.modelId,
-          thinkingLevel,
-          status: "running",
-          startedAt,
-          completion,
-          resolveCompletion,
-          abort: () => controller.abort(),
-          stopRequested: false,
-          turns: 0,
-          toolCalls: 0,
-          lastActivityAt: startedAt,
-          lastPhase: "waiting-model",
-          startedEpoch: this.turnEpoch,
-          reportDelivered: false,
-          delegateSessionId: chain.delegateSessionId,
-          ...(worktreeKey ? { worktreeKey } : {}),
-          ...(resumedChain ? { resumedFrom: resume } : {}),
-          ...(modelChangedFrom ? { modelChangedFrom } : {}),
-        };
-        this.delegations.set(delegationId, record);
-        let subagentRun: SubagentRun;
-        try {
-          const delegatePrompt = (instructions: ProjectInstructions | undefined) => composeSubagentSystemPrompt({
-            definition,
-            guidance: this.subagentGuidance(definition, instructions ?? null),
-            toolNames: declaredToolNames,
-          });
-          const applyInstructions = (instructions: ProjectInstructions | undefined) => {
-            subagentRun.setSystemPrompt(delegatePrompt(instructions));
-          };
-          const builtinToolNames = new Set(tools.filter((tool) => this.builtinTools.has(tool)).map((tool) => tool.name));
-          const scopedTools = this.scopeDelegateTools(tools, definition, delegationId, worktreeKey, applyInstructions);
-          subagentRun = new SubagentRun({
-            definition,
-            sessionId: this.sessionId,
-            turnId: this.turnId,
-            parentToolCallId: toolCallId,
-            delegationId: record.delegationId,
-            scratchDir: this.scratchDir,
-            task,
-            provider,
-            infiniteProviderRetry: this.infiniteProviderRetry,
-            thinkingLevel,
-            fallbackModels: (definition.fallbackModels ?? []).map((pin) => ({
-              key: subagentModelKey(pin),
-              provider: this.subagentProviders[subagentModelKey(pin)],
-            })),
-            inheritedThinkingLevel: this.thinkingLevel,
-            onModelChange: (next, level) => {
-              record.modelId = next.modelId;
-              record.thinkingLevel = level;
-              this.delegationChains.retarget(record.delegateSessionId, {
-                modelKey: this.delegationModelKeyFor(next),
-                modelId: next.modelId,
-              });
-              this.publishDelegationSettlement(record);
-            },
-            systemPrompt: composeSubagentSystemPrompt({
-              definition,
-              guidance: this.subagentGuidance(definition),
-              toolNames: declaredToolNames,
-            }),
-            tools: scopedTools,
-            beforeToolCall: async (context) => {
-              await this.preparePathToolCall(context, applyInstructions, builtinToolNames);
-              await this.registerBatchCall(context, builtinToolNames, worktreeKey);
-              return undefined;
-            },
-            onTurnEnd: (message) => this.batchPlanner.settleBatch(message),
-            onEvent: (envelope) => {
-              this.noteDelegationActivity(record, envelope);
-              this.onEvent(envelope);
-            },
-            // A host failure inside a delegate reaches its tool-error channel
-            // through the same bookkeeping the parent uses.
-            resolveToolOutcome: (context) => this.resolveOwnToolOutcome(context),
-            signal: abortSignal,
-            // A resumed run replays its chain before this turn's `task` (ADR 0276).
-            ...(initialMessages ? { initialMessages } : {}),
-          });
-        } catch {
-          // A constructor/scope failure happens after registry allocation. Make
-          // it terminal before returning or idle auto-resume will await a
-          // completion promise for a worker that never existed.
-          record.reportDelivered = true;
-          if (worktreeKey) void this.settleDelegateWorktree(worktreeKey, false, delegationId);
-          this.settleDelegation(record, {
-            agentName: definition.name,
-            modelId: provider.modelId,
-            thinkingLevel,
-            status: "failed",
-            report: "",
-            turns: 0,
-            toolCalls: 0,
-            error: {
-              code: "SUBAGENT_INITIALIZATION_FAILED",
-              message: "The subagent runtime could not be initialized.",
-            },
-          });
-          return this.subagentToolError(
-            toolCallId,
-            `Could not initialize the ${definition.name} subagent. No work was started.`,
-          );
-        }
-
-        let runPromise: Promise<SubagentRunResult>;
-        try {
-          runPromise = subagentRun.run();
-        } catch (error) {
-          runPromise = Promise.reject(error);
-        }
-        void runPromise
-          .then((result) => this.finishDelegation(record, result))
-          .catch((error: unknown) => {
-            void this.finishDelegation(record, {
-              agentName: definition.name,
-              modelId: provider.modelId,
-              thinkingLevel,
-              status: "failed",
-              report: "",
-              turns: 0,
-              toolCalls: 0,
-              error: {
-                code: "UNEXPECTED_DELEGATION_REJECTION",
-                message:
-                  error instanceof Error ? error.message : "unknown error",
-              },
-            });
-          });
-
-        const label =
-          isRecord(params) && typeof params.description === "string"
-            ? params.description.trim()
-            : "";
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Delegation ${delegationId} started: the ${definition.name} subagent is working in the background${label ? ` (${label})` : ""}. Continue your own independent work, then call TaskWait with this delegationId to converge, or TaskStop to stop it. Job reference: ${JSON.stringify({ kind: "delegation", id: delegationId })}.`,
-            },
-          ],
-          details: {
-            delegationId,
-            job: { kind: "delegation", id: delegationId },
-            agent: definition.name,
-            status: "running",
-            startedAt,
-            modelId: provider.modelId,
-            thinkingLevel,
-            ...(resumedChain ? { resumedFrom: resume } : {}),
-          },
-        };
-      },
-    };
+    return buildSubagentToolImpl(this);
   }
 
+
   /** Wrap a delegate's tools with its permission and mutation-recovery scope. */
-  private scopeDelegateTools(
+  scopeDelegateTools(
     tools: AgentTool[],
     definition: SubagentDefinition,
     mutationOwner: string,
@@ -3310,7 +2889,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * files (Write/Edit); Bash-only and read-only delegates share the session
    * worktree (ADR 0329, Q11).
    */
-  private delegateNeedsWorktree(toolNames: readonly string[]): boolean {
+  delegateNeedsWorktree(toolNames: readonly string[]): boolean {
     return (
       this.workspaceRoot !== undefined &&
       toolNames.some((name) => name === "Write" || name === "Edit")
@@ -3322,7 +2901,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * run is merged back into the session worktree, anything else is kept for a
    * resume. The outcome is appended to the report the parent reads.
    */
-  private async finishDelegation(
+  async finishDelegation(
     record: DelegationRecord,
     result: SubagentRunResult,
   ): Promise<void> {
@@ -3338,7 +2917,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   /** Ask host-core to settle a delegate worktree; returns a report note. */
-  private async settleDelegateWorktree(
+  async settleDelegateWorktree(
     worktreeKey: string,
     merge: boolean,
     delegationId: string,
@@ -3358,7 +2937,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   /** Records a settled run and wakes every TaskWait waiting on it. */
-  private settleDelegation(
+  settleDelegation(
     record: DelegationRecord,
     result: SubagentRunResult,
   ): void {
@@ -3408,7 +2987,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
   }
 
-  private publishDelegationSettlement(record: DelegationRecord): void {
+  publishDelegationSettlement(record: DelegationRecord): void {
     if (!record.taskMessage) return;
     const original = record.taskMessage.toolResult;
     const details = isRecord(original) && isRecord(original.details) ? original.details : undefined;
@@ -3434,7 +3013,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
   }
 
-  private runningDelegations(): DelegationRecord[] {
+  runningDelegations(): DelegationRecord[] {
     return [...this.delegations.values()].filter(
       (record) => record.status === "running",
     );
@@ -3502,7 +3081,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     );
   }
 
-  private noteDelegationActivity(
+  noteDelegationActivity(
     record: DelegationRecord,
     envelope: AgentEventEnvelope,
   ): void {
@@ -3616,7 +3195,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.refreshDelegationWait();
   }
 
-  private beginDelegationWait(targets: DelegationRecord[]): void {
+  beginDelegationWait(targets: DelegationRecord[]): void {
     const running = targets.filter((record) => record.status === "running");
     if (running.length === 0) return;
     this.delegationWaitTargets = targets;
@@ -3646,7 +3225,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     );
   }
 
-  private endDelegationWait(): void {
+  endDelegationWait(): void {
     this.delegationWaitTargets = undefined;
     if (this.agentActivity?.phase === "waiting-subagents") {
       this.clearAgentActivity();
@@ -3737,169 +3316,18 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       }
     }
   }
-
-  /** `TaskWait`: converge on running delegations (ADR 0089). */
+/** `TaskWait`: converge on running delegations (ADR 0089). */
   private buildSubagentWaitTool(): AgentTool {
-    return {
-      name: SUBAGENT_WAIT_TOOL_NAME,
-      label: "Task Wait",
-      description:
-        "Wait for one or more subagents started by Task and return their reports. `delegationIds` defaults to every running subagent; use mode \"any\" with `minCompleted` to converge as soon as the first (or first N) finish. Settled delegations return immediately, so re-reading a report by id is cheap. New user input interrupts the wait without canceling delegates; handle it before waiting again. A wait timeout is not a failure: unfinished delegates keep working and the runtime delivers their reports when they finish.",
-      parameters: Type.Object({
-        delegationIds: Type.Optional(
-          Type.Array(
-            Type.String({ description: "Delegation ids returned by Task." }),
-            { description: "Defaults to all running subagents." },
-          ),
-        ),
-        mode: Type.Optional(
-          Type.Union([Type.Literal("all"), Type.Literal("any")], {
-            description: "Wait for every target (all) or the first to finish (any).",
-          }),
-        ),
-        minCompleted: Type.Optional(
-          Type.Number({
-            minimum: 1,
-            description: "With mode \"any\": wait until at least this many finished.",
-          }),
-        ),
-        timeoutSeconds: Type.Optional(
-          Type.Number({
-            minimum: 1,
-            maximum: TASKWAIT_MAX_TIMEOUT_SECONDS,
-            description: `Max seconds to wait; defaults to ${TASKWAIT_DEFAULT_TIMEOUT_SECONDS}.`,
-          }),
-        ),
-      }),
-      executionMode: "sequential",
-      execute: async (_toolCallId, params, signal) => {
-        const ids =
-          isRecord(params) && Array.isArray(params.delegationIds)
-            ? params.delegationIds.map(String)
-            : [];
-        const mode = isRecord(params) && params.mode === "any" ? "any" : "all";
-        const minCompleted =
-          isRecord(params) && typeof params.minCompleted === "number"
-            ? Math.max(1, Math.floor(params.minCompleted))
-            : 1;
-        const timeoutSeconds =
-          isRecord(params) && typeof params.timeoutSeconds === "number"
-            ? Math.min(
-                Math.max(1, Math.floor(params.timeoutSeconds)),
-                TASKWAIT_MAX_TIMEOUT_SECONDS,
-              )
-            : TASKWAIT_DEFAULT_TIMEOUT_SECONDS;
-
-        const targets = ids.length
-          ? ids
-              .map((id) => this.delegations.get(id))
-              .filter((record): record is DelegationRecord => record !== undefined)
-          : this.runningDelegations();
-        if (targets.length === 0) {
-          const text = ids.length
-            ? "None of the requested delegation ids exist in this session. Call TaskList to see them."
-            : "No subagents are currently running.";
-          return {
-            content: [{ type: "text", text }],
-            details: { delegations: [] },
-          };
-        }
-        const unknownIds = ids.filter((id) => !this.delegations.has(id));
-        const targetCompleted =
-          mode === "all"
-            ? targets.length
-            : Math.min(Math.max(minCompleted, 1), targets.length);
-        const deadline = Date.now() + timeoutSeconds * 1000;
-        this.beginDelegationWait(targets);
-        const waitAbort = new AbortController();
-        this.steeringWaitAbort = waitAbort;
-        let timedOut = false;
-        try {
-          if (!this.pendingSteering.size) {
-            timedOut = await this.waitForDelegations(
-              targets,
-              targetCompleted,
-              deadline,
-              signal ? AbortSignal.any([signal, waitAbort.signal]) : waitAbort.signal,
-            );
-          }
-        } finally {
-          if (this.steeringWaitAbort === waitAbort) this.steeringWaitAbort = undefined;
-          this.endDelegationWait();
-        }
-        const interrupted = this.pendingSteering.size > 0 && !signal?.aborted &&
-          !this.runCancelled && !this.disposed && !this.turnHadError;
-        // A settled report included in this bounded result reached the parent;
-        // the idle resume must not deliver it a second time. Omitted reports
-        // stay pending so the idle resume can deliver them later. Running
-        // delegates keep their shot: a timeout or early `any` convergence has
-        // not consumed it.
-        const results = targets.map((record) => ({
-          delegationId: record.delegationId,
-          agent: record.agentName,
-          status: record.status,
-          modelId: record.modelId,
-          thinkingLevel: record.thinkingLevel,
-          startedAt: record.startedAt,
-          ...(record.completedAt ? { completedAt: record.completedAt } : {}),
-          ...(record.result?.error ? { error: record.result.error } : {}),
-          ...(record.result?.scratchReportPath
-            ? { scratchReportPath: record.result.scratchReportPath }
-            : {}),
-          report:
-            record.status === "running"
-              ? formatDelegationHeartbeat(record)
-              : (record.result?.report ?? `(${record.status} without a report)`),
-        }));
-        const note = interrupted
-          ? "Interrupted by new user input. Unfinished subagents keep working; handle the user's message before waiting again."
-          : timedOut
-            ? `Still running after ${timeoutSeconds}s: ${results.filter((r) => r.status !== "running").length}/${targets.length} finished. This is not a failure — unfinished delegates keep working and the runtime will deliver their reports when they finish. Call TaskStop only to cancel.\n${targets
-                .filter((record) => record.status === "running")
-                .map(formatDelegationHeartbeat)
-                .join("\n")}`
-            : mode === "any"
-              ? `Converged after ${results.filter((r) => r.status !== "running").length} of ${targets.length} finished.`
-              : undefined;
-        const unknownNote =
-          unknownIds.length > 0
-            ? `Unknown delegation ids (not found in this session): ${unknownIds.join(", ")}.`
-            : undefined;
-        const formatted = formatDelegationResults(
-          results,
-          [note, unknownNote].filter(Boolean).join("\n") || undefined,
-        );
-        for (const record of targets) {
-          if (
-            record.status !== "running" &&
-            formatted.includedDelegationIds.has(record.delegationId)
-          ) {
-            record.reportDelivered = true;
-          }
-        }
-        return {
-          content: [
-            {
-              type: "text",
-              text: formatted.text,
-            },
-          ],
-          details: {
-            status: interrupted ? "interrupted" : timedOut ? "timeout" : "completed",
-            ...(unknownIds.length ? { unknownIds } : {}),
-            delegations: results,
-          },
-        };
-      },
-    };
+    return buildSubagentWaitToolImpl(this);
   }
+
 
   /**
    * Resolve once `targetCompleted` of the targets are settled, or the deadline
    * passes, or the calling run aborts. Returns true on timeout/abort.
    * `deadline` null waits until they settle (D328 auto-resume).
    */
-  private waitForDelegations(
+  waitForDelegations(
     targets: DelegationRecord[],
     targetCompleted: number,
     deadline: number | null,
@@ -3934,56 +3362,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           : setTimeout(() => finish(true), Math.max(0, deadline - Date.now()));
     });
   }
-
-  /** `TaskList`: report on the session's delegations (ADR 0089). */
+/** `TaskList`: report on the session's delegations (ADR 0089). */
   private buildSubagentListTool(): AgentTool {
-    return {
-      name: SUBAGENT_LIST_TOOL_NAME,
-      label: "Task List",
-      description:
-        "List the subagents started by Task in this session with their status, plus the subagent sessions that `Task(resume: ...)` can continue. Use it to check progress without waiting, to find a resumable delegation id, or before TaskStop to choose what to stop.",
-      parameters: Type.Object({}),
-      executionMode: "sequential",
-      execute: async () => {
-        const delegations = [...this.delegations.values()].sort(
-          (left, right) => left.startedAt - right.startedAt,
-        );
-        // Resumability is reported here rather than in the system prompt
-        // (ADR 0337): the list changes on every settlement, and rewriting the
-        // instructions mid-session invalidates the provider's cached request
-        // prefix. A result the model reads on demand costs nothing otherwise.
-        const runningDelegationIds = this.runningDelegationIds();
-        const resumable = this.delegationChains.resumableList({
-          runningDelegationIds,
-        });
-        const text = [
-          delegations.length === 0
-            ? "No subagents have been started in this session."
-            : delegations
-                .map((record) => `- ${formatDelegationHeartbeat(record)}; delegationIds=${JSON.stringify([record.delegationId])}`)
-                .join("\n"),
-          this.delegationChains.resumableBlock({ runningDelegationIds }),
-        ]
-          .filter((part) => part.trim())
-          .join("\n\n");
-        return {
-          content: [{ type: "text", text }],
-          details: {
-            delegations: delegations.map((record) => ({
-              ...delegationSummary(record),
-              job: { kind: "delegation", id: record.delegationId },
-            })),
-            resumable: resumable.map((chain) => ({
-              agent: chain.agentName,
-              delegationId: chain.latestDelegationId,
-              objective: chain.latestObjective,
-              ...listedReadFiles(chain.readFiles),
-            })),
-          },
-        };
-      },
-    };
+    return buildSubagentListToolImpl(this);
   }
+
 
   /** Shared cancellation path for TaskStop and explicit desktop controls. */
   async stopSubagents(ids: string[] = []) {
@@ -4036,32 +3419,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       },
     };
   }
-
-  /** `TaskStop`: stop running delegations (ADR 0089). */
+/** `TaskStop`: stop running delegations (ADR 0089). */
   private buildSubagentStopTool(): AgentTool {
-    return {
-      name: SUBAGENT_STOP_TOOL_NAME,
-      label: "Task Stop",
-      description:
-        "Request cancellation for one or more running subagents. `delegationIds` defaults to every running subagent. A subagent is reported as stopped only after it confirms termination; an unresponsive subagent remains running.",
-      parameters: Type.Object({
-        delegationIds: Type.Optional(
-          Type.Array(
-            Type.String({ description: "Delegation ids returned by Task." }),
-            { description: "Defaults to all running subagents." },
-          ),
-        ),
-      }),
-      executionMode: "sequential",
-      execute: async (_toolCallId, params) => {
-        const ids =
-          isRecord(params) && Array.isArray(params.delegationIds)
-            ? params.delegationIds.map(String)
-            : [];
-        return this.stopSubagents(ids);
-      },
-    };
+    return buildSubagentStopToolImpl(this);
   }
+
 
   private selectedMcpTools(input: string | RuntimePrompt): string[] {
     return resolveMcpToolSelection(
@@ -4563,7 +3925,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * without claims are sequential, or Task, whose mixed batches pi already
    * runs sequentially.
    */
-  private async registerBatchCall(
+  async registerBatchCall(
     context: BeforeToolCallContext,
     builtinToolNames?: ReadonlySet<string>,
     delegationId?: string,
@@ -4588,7 +3950,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     );
   }
 
-  private async preparePathToolCall(
+  async preparePathToolCall(
     context: BeforeToolCallContext,
     apply?: (instructions: ProjectInstructions | undefined) => void,
     builtinToolNames?: ReadonlySet<string>,
