@@ -25,6 +25,7 @@ function parseArgs() {
     sizes: [20, 150, 400],
     json: false,
     keep: false,
+    lockTiming: false,
   };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -44,6 +45,8 @@ function parseArgs() {
       options.json = true;
     } else if (arg === "--keep") {
       options.keep = true;
+    } else if (arg === "--lock-timing") {
+      options.lockTiming = true;
     }
   }
   if (!Number.isFinite(options.rounds) || options.rounds < 1) options.rounds = 12;
@@ -149,6 +152,7 @@ async function main() {
       PI_DESKTOP_TEST_API_KEY: "",
       PI_DESKTOP_TEST_BASE_URL: "",
       PI_DESKTOP_TEST_MODEL: "",
+      ...(options.lockTiming ? { PI_RPC_LOCK_TIMING: "1" } : {}),
     },
   });
   const report = {
@@ -159,6 +163,7 @@ async function main() {
     concurrency: options.concurrency,
     datasets: [],
     concurrent: null,
+    lockTiming: [],
   };
   try {
     await mkdir(workspace, { recursive: true });
@@ -187,6 +192,12 @@ async function main() {
       ...(await measureConcurrent(host, concurrentIds)),
     };
   } finally {
+    report.lockTiming = options.lockTiming
+      ? host.stderr
+          .split("\n")
+          .filter((line) => line.includes("pi.rpc.lock_timing"))
+          .slice(0, 50)
+      : [];
     await host.stop().catch(() => {});
     if (options.keep) {
       console.error("Kept fixture at " + temp);
@@ -241,6 +252,15 @@ async function main() {
         " · max: " +
         c.perRequest.maxMs.toFixed(2),
     );
+  }
+  if (options.lockTiming) {
+    console.log("");
+    console.log(
+      "Lock timing probe (PI_RPC_LOCK_TIMING=1, " + report.lockTiming.length + " lines captured)",
+    );
+    for (const line of report.lockTiming.slice(0, 5)) {
+      console.log("  " + line.trim());
+    }
   }
 }
 

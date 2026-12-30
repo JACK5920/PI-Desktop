@@ -2,12 +2,20 @@
 // so the main dispatch match stays readable. Behaviour is unchanged.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use serde_json::Value;
 use tokio::sync::Mutex;
 
 use super::*;
 use crate::state::AppState;
+
+/// A4 probe: set PI_RPC_LOCK_TIMING=1 to log the lock wait and the locked
+/// work for `session.get` to stderr. Disabled by default; the reply is
+/// unchanged, so the probe is safe to leave in production builds.
+fn lock_timing_enabled() -> bool {
+    matches!(std::env::var("PI_RPC_LOCK_TIMING"), Ok(value) if !value.is_empty() && value != "0")
+}
 
 pub(super) async fn handle(
     state: Arc<Mutex<AppState>>,
@@ -257,7 +265,9 @@ pub(super) async fn handle(
                     "INVALID_PARAMS",
                 ));
             }
+            let lock_started = Instant::now();
             let st = state.lock().await;
+            let locked_at = Instant::now();
             let session = sessions::get_session_with_options(
                 &st.db,
                 id,
@@ -269,11 +279,21 @@ pub(super) async fn handle(
                 },
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            let read_at = Instant::now();
             let session = remote_tools::decorate_session(
                 &st.db,
                 serde_json::to_value(session)
                     .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?,
             )?;
+            if lock_timing_enabled() {
+                eprintln!(
+                    "pi.rpc.lock_timing method=session.get wait_ms={:.3} read_ms={:.3} decorate_ms={:.3} total_ms={:.3}",
+                    (locked_at - lock_started).as_secs_f64() * 1000.0,
+                    (read_at - locked_at).as_secs_f64() * 1000.0,
+                    read_at.elapsed().as_secs_f64() * 1000.0,
+                    lock_started.elapsed().as_secs_f64() * 1000.0,
+                );
+            }
             Ok(json!({ "session": session }))
         }
         "session.configure" => {
