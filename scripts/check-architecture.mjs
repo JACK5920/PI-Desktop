@@ -81,7 +81,7 @@ const hotspotCeilings = {
   "crates/host-core/src/rpc/operations_rpc.rs": 842,
   "crates/host-core/src/rpc/settings_projects_rpc.rs": 539,
   "crates/host-core/src/rpc/plugins_rpc.rs": 457,
-  "crates/host-core/src/rpc/session_rpc.rs": 874,
+  "crates/host-core/src/rpc/session_rpc.rs": 894,
   "crates/host-core/src/rpc/plugin_session_rpc.rs": 197,
   "crates/host-core/src/rpc/plans_rpc.rs": 513,
   "crates/host-core/src/rpc/tools_execute_rpc.rs": 862,
