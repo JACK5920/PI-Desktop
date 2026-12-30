@@ -41,9 +41,10 @@ const limits = {
 // the budget. When one is split or renamed, update this list in the same
 // change so the protection follows the responsibility, not the old path.
 const hotspotCeilings = {
-  "packages/agent-runtime/src/runtime.ts": 7_282,
+  "packages/agent-runtime/src/runtime.ts": 6_910,
   "packages/agent-runtime/src/runtime-extensions.ts": 451,
   "packages/agent-runtime/src/runtime-compaction.ts": 667,
+  "packages/agent-runtime/src/runtime-compaction-checkpoint.ts": 451,
   "packages/agent-runtime/src/runtime-support.ts": 1_958,
   "apps/desktop/electron/main/plugin-runtime.ts": 5_498,
   "apps/desktop/electron/main/plugin-runtime-support.ts": 1_660,

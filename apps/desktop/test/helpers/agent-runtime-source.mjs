@@ -4,14 +4,21 @@ import { fileURLToPath } from "node:url";
 
 // The agent runtime source was split into runtime.ts (DesktopAgentRuntime),
 // runtime-support.ts (top-level helpers, constants and types),
-// runtime-extensions.ts (extension bridge hooks) and runtime-compaction.ts
-// (compaction execution). Source-contract tests read this merged view so they
+// runtime-extensions.ts (extension bridge hooks), runtime-compaction.ts
+// (compaction execution) and runtime-compaction-checkpoint.ts (checkpoint
+// build/persist/install). Source-contract tests read this merged view so they
 // keep covering the whole runtime module.
 const here = dirname(fileURLToPath(import.meta.url));
 const runtimeDir = join(here, "..", "..", "..", "..", "packages", "agent-runtime", "src");
 
 export function readAgentRuntimeSource() {
-  return ["runtime.ts", "runtime-support.ts", "runtime-extensions.ts", "runtime-compaction.ts"]
+  return [
+    "runtime.ts",
+    "runtime-support.ts",
+    "runtime-extensions.ts",
+    "runtime-compaction.ts",
+    "runtime-compaction-checkpoint.ts",
+  ]
     .map((name) => readFileSync(join(runtimeDir, name), "utf8"))
     .join("\n");
 }

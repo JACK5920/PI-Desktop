@@ -230,7 +230,7 @@ test("the no-summary rollover family stays an internal switch", () => {
   // selectable for development only, so it reaches neither settings nor i18n.
   assert.match(runtime, /type CompactionStrategy = "summary" \| "fresh_window"/);
   assert.match(runtime, /PI_DESKTOP_COMPACTION_STRATEGY === "fresh_window"/);
-  assert.match(runtime, /private buildRolloverCheckpoint\(/);
+  assert.match(runtime, /(?:private )?buildRolloverCheckpoint\(/);
   assert.match(runtime, /CONTEXT_ROLLOVER_SUMMARY/);
   assert.match(runtime, /strategy: "fresh_window" satisfies CompactionStrategy/);
   assert.match(runtime, /strategy: "summary" satisfies CompactionStrategy/);
@@ -336,8 +336,8 @@ test("a failed compaction checkpoint still restores a non-empty context", () => 
   );
   // Only a range the planner cannot split falls back at all; a prompt that is
   // merely too large is summarized in chunks (#827).
-  assert.match(runtime, /private planSummaryRequests\(/);
-  assert.match(runtime, /private async generateChunkedCompaction\(/);
+  assert.match(runtime, /(?:private )?planSummaryRequests\(/);
+  assert.match(runtime, /(?:private )?async generateChunkedCompaction\(/);
   assert.match(
     runtime,
     /fallback: "retained_tail" satisfies ContextCompactionFallback,/,
