@@ -2,7 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { extname, resolve } from "node:path";
+import { dirname, extname, resolve, sep } from "node:path";
 
 const root = process.cwd();
 const sourceRoots = ["apps", "packages", "crates", "scripts"];
@@ -41,7 +41,15 @@ const limits = {
 // the budget. When one is split or renamed, update this list in the same
 // change so the protection follows the responsibility, not the old path.
 const hotspotCeilings = {
-  "packages/agent-runtime/src/runtime.ts": 3_361,
+  "packages/agent-runtime/src/runtime-internal.ts": 281,
+  "apps/desktop/src/components/use-sidebar-resize.ts": 151,
+  "crates/host-core/src/rpc/session_read_timing.rs": 23,
+  "apps/desktop/electron/main/plugin-runtime-internal.ts": 130,
+  "apps/desktop/electron/main/plugin-runtime-dispatch.ts": 726,
+  "apps/desktop/electron/main/plugin-host-interface.ts": 490,
+  "apps/desktop/electron/main/plugin-host-files.ts": 506,
+  "apps/desktop/electron/main/plugin-host-system.ts": 301,
+  "packages/agent-runtime/src/runtime.ts": 3350,
   "packages/agent-runtime/src/runtime-extensions.ts": 451,
   "packages/agent-runtime/src/runtime-compaction.ts": 667,
   "packages/agent-runtime/src/runtime-compaction-checkpoint.ts": 451,
@@ -52,21 +60,21 @@ const hotspotCeilings = {
   "packages/agent-runtime/src/runtime-events.ts": 756,
   "packages/agent-runtime/src/runtime-recovery.ts": 424,
   "packages/agent-runtime/src/runtime-tool-catalog.ts": 772,
-  "packages/agent-runtime/src/runtime-tool-parameters.ts": 134,
+  "packages/agent-runtime/src/runtime-tool-parameters.ts": 133,
   "packages/agent-runtime/src/runtime-support.ts": 1_958,
-  "apps/desktop/electron/main/plugin-runtime.ts": 4_902,
+  "apps/desktop/electron/main/plugin-runtime.ts": 3006,
   "apps/desktop/electron/main/plugin-runtime-support.ts": 1_660,
   "apps/desktop/electron/main/plugin-runtime-lifecycle.ts": 717,
-  "apps/desktop/src/components/Sidebar.tsx": 2_816,
+  "apps/desktop/src/components/Sidebar.tsx": 2692,
   "apps/desktop/src/components/sidebar-helpers.ts": 112,
   "apps/desktop/src/components/Composer.tsx": 915,
   "apps/desktop/src/lib/api.ts": 14,
-  "apps/desktop/src/lib/api/shared.ts": 927,
-  "apps/desktop/src/lib/api/app-session.ts": 694,
-  "apps/desktop/src/lib/api/settings-engine.ts": 678,
-  "apps/desktop/src/lib/api/providers-projects.ts": 666,
-  "apps/desktop/src/lib/api/plugins-market.ts": 657,
-  "apps/desktop/src/lib/api/browser-window-events.ts": 636,
+  "apps/desktop/src/lib/api/shared.ts": 926,
+  "apps/desktop/src/lib/api/app-session.ts": 640,
+  "apps/desktop/src/lib/api/settings-engine.ts": 624,
+  "apps/desktop/src/lib/api/providers-projects.ts": 612,
+  "apps/desktop/src/lib/api/plugins-market.ts": 603,
+  "apps/desktop/src/lib/api/browser-window-events.ts": 582,
   "packages/agent-runtime/src/runtime.projection-transcript.test.ts": 1_666,
   "packages/agent-runtime/src/runtime.configuration.test.ts": 2_306,
   "packages/agent-runtime/src/runtime.plan-thinking.test.ts": 2_687,
@@ -81,15 +89,15 @@ const hotspotCeilings = {
   "crates/host-core/src/rpc/operations_rpc.rs": 842,
   "crates/host-core/src/rpc/settings_projects_rpc.rs": 539,
   "crates/host-core/src/rpc/plugins_rpc.rs": 457,
-  "crates/host-core/src/rpc/session_rpc.rs": 859,
+  "crates/host-core/src/rpc/session_rpc.rs": 849,
   "crates/host-core/src/rpc/session_read_params.rs": 60,
   "crates/host-core/src/rpc/plugin_session_rpc.rs": 197,
   "crates/host-core/src/rpc/plans_rpc.rs": 513,
   "crates/host-core/src/rpc/tools_execute_rpc.rs": 862,
   "crates/host-core/src/sessions.rs": 4_676,
   "crates/host-core/src/tools/mod.rs": 3_296,
-  "crates/host-core/src/rpc/tests.rs": 5_652,
-  "crates/host-core/src/sessions/tests.rs": 4_823,
+  "crates/host-core/src/rpc/tests.rs": 5651,
+  "crates/host-core/src/sessions/tests.rs": 4822,
   "crates/host-core/src/tools/tests.rs": 2_730,
   "crates/host-core/src/transcripts.rs": 2_912,
   "apps/desktop/electron/main/bootstrap/window.ts": 2_313,
@@ -146,12 +154,12 @@ function parseArgs() {
       index += 1;
     }
   }
-  return { base };
+  return { base, explicit: args.includes("--base") || Boolean(process.env.ARCHITECTURE_BASE) };
 }
 
 function revisionExists(revision) {
   try {
-    git(["rev-parse", "--verify", revision]);
+    git(["rev-parse", "--verify", "--end-of-options", revision + "^{commit}"]);
     return true;
   } catch {
     return false;
@@ -168,10 +176,8 @@ function fallbackBase() {
 
 function addedSourceFiles(base) {
   if (!base) return [];
-  return git(["diff", "--name-only", "--diff-filter=A", base + "...HEAD"])
-    .split("\n")
-    .filter(Boolean)
-    .filter(isSourcePath);
+  const previous = new Set(git(["ls-tree", "-r", "--name-only", base]).split("\n"));
+  return metrics.map(entry => entry.path).filter(path => !previous.has(path));
 }
 
 function readAllowlist() {
@@ -195,7 +201,11 @@ function formatEntry(entry) {
   return entry.path + " (" + entry.loc + " LOC)";
 }
 
-const { base: requestedBase } = parseArgs();
+const { base: requestedBase, explicit } = parseArgs();
+if (explicit && (!requestedBase || !revisionExists(requestedBase))) {
+  console.error("Architecture base " + requestedBase + " is unavailable");
+  process.exit(1);
+}
 const base = revisionExists(requestedBase) ? requestedBase : fallbackBase();
 if (requestedBase && requestedBase !== base) {
   console.warn(
@@ -211,6 +221,42 @@ const metrics = collectMetrics(trackedSourceFiles());
 const byPath = new Map(metrics.map((entry) => [entry.path, entry]));
 const allowlist = readAllowlist();
 const failures = [];
+
+// A merged shrink becomes the next ceiling, even if the number above is stale.
+if (base) {
+  const changes = git(["diff", "--no-renames", "--numstat", base, "--", ...Object.keys(hotspotCeilings)]);
+  const added = new Set(addedSourceFiles(base));
+  for (const row of changes.split("\n")) {
+    const [inserted, deleted, path] = row.split("\t");
+    if (!path || added.has(path) || !byPath.has(path)) continue;
+    if (Number(inserted) > Number(deleted)) {
+      failures.push(path + " grew above its baseline by " + (inserted - deleted) + " LOC");
+    }
+  }
+  const file = "docs/architecture/allowlist.json";
+  const before = git(["ls-tree", "--name-only", base, "--", file])
+    ? JSON.parse(git(["show", base + ":" + file])) : {};
+  for (const [language, entries] of Object.entries(allowlist)) {
+    for (const [path, value] of Object.entries(entries)) {
+      if (JSON.stringify(before[language]?.[path]) === JSON.stringify(value)) continue;
+      if (!Object.hasOwn(hotspotCeilings, path) || !allowlistReason(entries, path)?.trim()) {
+        failures.push(path + " adds or changes an unbounded exemption");
+      }
+    }
+  }
+}
+
+const renderer = resolve(root, "apps/desktop/src");
+for (const { path } of metrics) {
+  if (!path.startsWith("apps/desktop/electron/main/")) continue;
+  const text = readFileSync(resolve(root, path), "utf8");
+  for (const [, specifier] of text.matchAll(/(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)["']([^"']+)["']/g)) {
+    const imported = resolve(root, dirname(path), specifier);
+    if (imported === renderer || imported.startsWith(renderer + sep) || specifier.startsWith("@/")) {
+      failures.push(path + " imports renderer code: " + specifier);
+    }
+  }
+}
 
 const counts = new Map([
   [">500", metrics.filter((entry) => entry.loc > 500).length],

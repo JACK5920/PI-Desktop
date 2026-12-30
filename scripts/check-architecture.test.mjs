@@ -11,6 +11,14 @@ const script = fileURLToPath(new URL("./check-architecture.mjs", import.meta.url
 // Every frozen hotspot must exist for the check to pass; tests create them
 // empty and only grow the one under test.
 const HOTSPOTS = [
+  "packages/agent-runtime/src/runtime-internal.ts",
+  "apps/desktop/src/components/use-sidebar-resize.ts",
+  "crates/host-core/src/rpc/session_read_timing.rs",
+  "apps/desktop/electron/main/plugin-runtime-internal.ts",
+  "apps/desktop/electron/main/plugin-runtime-dispatch.ts",
+  "apps/desktop/electron/main/plugin-host-interface.ts",
+  "apps/desktop/electron/main/plugin-host-files.ts",
+  "apps/desktop/electron/main/plugin-host-system.ts",
   "apps/desktop/electron/main/index.ts",
   "apps/desktop/src/stores/app-store.ts",
   "apps/desktop/src/components/Composer.tsx",
@@ -135,13 +143,13 @@ test("fails when an existing hotspot grows past its ceiling", () => {
     writeFile(
       dir,
       "packages/agent-runtime/src/runtime.ts",
-      "x\n".repeat(3_362),
+      "x\n".repeat(3_351),
     );
     const result = runCheck(dir);
     assert.equal(result.code, 1);
     assert.match(
       result.stderr,
-      /packages\/agent-runtime\/src\/runtime\.ts \(3362 LOC\) exceeds its frozen hotspot ceiling of 3361 LOC \(grew by 1\)/,
+      /packages\/agent-runtime\/src\/runtime\.ts \(3351 LOC\) exceeds its frozen hotspot ceiling of 3350 LOC \(grew by 1\)/,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -187,4 +195,33 @@ test("still rejects a new TypeScript file above the 800 LOC budget", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("explicit invalid bases cannot silently fall back to another revision", () => {
+  const dir = initRepo();
+  try {
+    seedHotspots(dir);
+    const result = runCheck(dir, ["--base", "missing-base"]);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /base .*unavailable/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("ratchet the previous size and reject unbounded exemptions and renderer imports", () => {
+  const dir = initRepo();
+  try {
+    seedHotspots(dir);
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-m", "base"]);
+    writeFile(dir, "apps/desktop/src/components/Sidebar.tsx", "x\nx\n");
+    writeFile(dir, "apps/desktop/electron/main/test.ts", 'import { foo } from "../../src/lib/private";');
+    writeFile(dir, "docs/architecture/allowlist.json", JSON.stringify({ typescript: {
+      "apps/desktop/electron/main/test.ts": "temporary",
+    }}));
+    const result = runCheck(dir, ["--base", "HEAD"]);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Sidebar.tsx.*baseline/);
+    assert.match(result.stderr, /imports renderer/);
+    assert.match(result.stderr, /unbounded exemption/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
