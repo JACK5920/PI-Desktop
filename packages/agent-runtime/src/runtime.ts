@@ -88,6 +88,7 @@ export type { RuntimeProviderConfig } from "./provider-binding.js";
 
 import { AGENT_CORE_TOOL_NAMES, ASK_TOOL_NAME, CHAT_CORE_TOOL_NAMES, COMPACTION_FALLBACK_KEEP_RECENT_RATIO, COMPACTION_FALLBACK_MARKER, COMPACTION_FALLBACK_MAX_SUMMARY_CHARS, COMPACTION_FALLBACK_MIN_TAIL_SCALE, COMPACTION_FALLBACK_NOTICE_TOKENS, COMPACTION_FALLBACK_NO_SUMMARY, CONTEXT_COMPACTION_TOOL_DESCRIPTION, CONTEXT_COMPACTION_TOOL_NAME, CONTEXT_COMPACTION_TOOL_REPLY, CONTEXT_FALLBACK_REMINDER_TOKENS, CONTEXT_REMINDER_MAX_TOKENS, CONTEXT_REMINDER_MIN_TOKENS, CONTEXT_REMINDER_RATIO, CONTEXT_ROLLOVER_SUMMARY, DELEGATION_DEFAULT_MODEL_GUIDANCE, DELEGATION_MODEL_OPT_IN_GUIDANCE, DELEGATION_RESUME_PROMPT, ENTER_TOOL_NAMES, GOAL_REPORT_TOOL_NAME, MAX_ACCEPTED_COMMAND_TIMEOUT, MAX_COMMAND_TIMEOUT_SECONDS, MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES, MAX_RETAINED_DELEGATIONS, MAX_TOOL_SEARCH_RESULT_NAMES, MIN_COMMAND_TIMEOUT_SECONDS, MODE_TRANSITION_TOOL_NAMES, PATH_INSTRUCTION_RESOLUTION_TIMEOUT_MS, PATH_MUTATING_TOOLS, PATH_SCOPED_INSTRUCTION_TOOLS, PROGRESS_TURN_NUDGE, PROVIDER_REQUEST_MAX_RETRIES, READ_ONLY_CORE_TOOLS, SILENT_TURN_NUDGE, SUBMIT_TOOL_NAMES, TASKWAIT_DEFAULT_TIMEOUT_SECONDS, TASKWAIT_MAX_TIMEOUT_SECONDS, TOOL_ABORT_GRACE_MS, TOOL_OUTPUT_UPDATE_THROTTLE_MS, TOOL_SEARCH_NAME, agentActivityEqual, aliasParam, appendToolProgress, boundedText, commandShellGuidance, commandShellToolDescription, commandTimeoutMs, compactionEnabled, contextBudgetReminder, contextFallbackReminder, delegateWorktreeNote, delegationSummary, emptyFileOps, enterToolKind, estimateToolTokenUsage, estimateVisibleResponseOutputTokens, formatDelegationHeartbeat, formatDelegationResults, formatScratchDirForShell, goalProgressReportFromUnknown, isMissingToolResultPlaceholder, isProgressOnlyAssistantTurn, isolatedWorkspaceGuidance, looksLikePseudoToolCall, messageRequestsTools, modeLabel, normalizeToolParams, pathInstructionScope, pathParam, promptContent, requireAliasedParams, resolveCompactionStrategy, retainedTailForContext, runtimeAttachmentFromMessage, safeJson, selectRetainedUserMessages, shellScratchVariable, stripCompactionFallbackNotice, submitToolKind, toolResultFromUi, toolSearchActivatedNames, trustedExtensionIds, turnAbortedError, waitingSubagentsActivity, withoutInlineBinary } from "./runtime-support.js";
 import type { AgentRuntimeDiagnostic, AgentRuntimeOptions, CheckpointBuild, CheckpointBuildSuccess, CheckpointPersistResult, CompactionFailureReason, CompactionRetentionMode, CompactionStrategy, DelegateWorktreeSettlement, DelegationRecord, PathInstructionResolution, PluginToolDef, RuntimeMatchConfig, RuntimePrompt, ShapedPreparation, ToolCatalogEntry, ToolEndEvent, ToolStartEvent } from "./runtime-support.js";
+import { runPendingRecoveriesImpl, retryPendingProviderFailureImpl, providerErrorWithDiagnosticsImpl, claimProviderRetryImpl, resetRunRecoveryStateImpl, rerunSilentTurnImpl, rerunProgressOnlyTurnImpl, retryActivityErrorImpl, recoverProviderTransportImpl, clearMutationRecoveryImpl } from "./runtime-recovery.js";
 import { handleAgentEventImpl, finalizeCurrentAssistantImpl, appendLiveEntryImpl, applyHostedSearchImpl } from "./runtime-events.js";
 import { resolveResumeChainImpl, resumedChainProviderImpl, seedResumedDelegateImpl, isDefinitionPinOverrideImpl, isSessionModelOverrideImpl, resolveSubagentModelImpl, subagentModelSummaryImpl, availableSubagentModelKeysImpl, delegationModelKeyForImpl, subagentProviderImpl, subagentGuidanceImpl, scopeDelegateToolsImpl, subagentToolErrorImpl, noHistoryResumeMessageImpl, unknownResumeMessageImpl } from "./runtime-delegation-resume.js";
 import { settleDelegationImpl, stopSubagentsImpl, noteDelegationActivityImpl, appendDelegationRowImpl, publishDelegationSettlementImpl, finishDelegationImpl, settleDelegateWorktreeImpl, delegateNeedsWorktreeImpl, pruneFinishedDelegationsImpl, touchDelegationPhaseImpl, runningDelegationsImpl, currentTurnDelegationsImpl, abortDelegationsFromPreviousTurnsImpl, beginDelegationWaitImpl, endDelegationWaitImpl, refreshDelegationWaitImpl, keepTurnOpenForDelegatesImpl, terminateParentTurnImpl, pendingCurrentTurnDelegationsImpl, runningDelegationIdsImpl, abortRunningDelegationsImpl, waitForDelegationsImpl } from "./runtime-delegations.js";
@@ -213,14 +214,14 @@ export class DesktopAgentRuntime {
   /** Targets of the in-flight parent wait; live snapshots refresh this set. */
   delegationWaitTargets?: DelegationRecord[];
   providerResponseStatus?: number;
-  private providerRetryHeaders?: Record<string, string>;
+  providerRetryHeaders?: Record<string, string>;
   /**
    * Size and message count of the provider attempt in flight. A failed request
    * has to be correlatable with how much context it carried, and on a network
    * failure the request never returns a response to read it from (issue #234).
    */
-  private providerRequestBytes?: number;
-  private providerRequestMessages?: number;
+  providerRequestBytes?: number;
+  providerRequestMessages?: number;
   /**
    * The estimate that describes the provider attempt in flight, parked by
    * `streamFn` and consumed when that attempt settles with a usage report.
@@ -235,13 +236,13 @@ export class DesktopAgentRuntime {
    * gone before classification and `fetch failed` reaches the log as
    * `networkCategory: "unknown"` (issue #234).
    */
-  private providerFetchFailure?: ProviderFetchFailure;
+  providerFetchFailure?: ProviderFetchFailure;
   /**
    * Consecutive-failure policy for the shared undici pool. Rebuilding the pool
    * is a process-wide action, so the evidence stays per session and the pool is
    * rebuilt only when the same origin keeps failing unanswered (issue #234).
    */
-  private readonly providerTransportHealth: ProviderTransportHealth =
+  readonly providerTransportHealth: ProviderTransportHealth =
     createProviderTransportHealth();
   pendingProviderRetry?: ReturnType<typeof classifyAgentError>;
   /** Non-429 setup + stream failures since the last successful response. */
@@ -255,7 +256,7 @@ export class DesktopAgentRuntime {
   activeProviderRetryAttempt = 0;
   providerRetryInProgress = false;
   suppressProviderRetryRunEnd = false;
-  private providerRetryAbort?: AbortController;
+  providerRetryAbort?: AbortController;
   /* Silent-turn recovery: a turn that ends with no tool call and no visible
    * text is invisible to the user. 15 of 255 recorded sessions ended a turn
    * that way, and every one of them was followed by the user typing "继续".
@@ -294,13 +295,13 @@ export class DesktopAgentRuntime {
    * discarding the structured diagnostics returned in `details`. */
   failedHostToolCalls = new Set<string>();
   /** Per-prompt mutation failures provide one recovery attempt, then stop. */
-  private mutationFailureCounts = new Map<string, number>();
+  mutationFailureCounts = new Map<string, number>();
   /** `<failure key> <error code>` pairs that already spent their free retry. */
-  private mutationRecoveryGraces = new Set<string>();
+  mutationRecoveryGraces = new Set<string>();
   /** Tool-call ownership keeps concurrent delegates' mutation budgets apart. */
   mutationOwners = new Map<string, string>();
   /** Why the recovery guard ended the turn, pending its visible error row. */
-  private pendingMutationTermination?: {
+  pendingMutationTermination?: {
     kind: "edit" | "patch-command";
     target: string;
     lastErrorCode?: string;
@@ -814,7 +815,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
   }
 
-  private agentSystemPromptContent(): string {
+  agentSystemPromptContent(): string {
     return this.agentUsesTranscriptSystemMessages()
       ? systemPromptContent(this.agent.state.messages)
       : this.agent.state.systemPrompt;
@@ -3045,40 +3046,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.agentActivity = activity;
     this.emit({ type: "status", status: this.getStatus() });
   }
-
-  private retryActivityError(
-    error: ReturnType<typeof classifyAgentError>,
-  ): AgentActivityError {
-    const detailStatus = isRecord(error.details)
-      ? error.details.providerStatus
-      : undefined;
-    const detailNetworkCode = isRecord(error.details)
-      ? error.details.networkCode
-      : undefined;
-    const providerStatus =
-      typeof detailStatus === "number"
-        ? detailStatus
-        : this.providerResponseStatus;
-    return {
-      code: error.code,
-      message: error.message,
-      ...(typeof providerStatus === "number" ? { providerStatus } : {}),
-      // While the turn is still retrying, the transport errno is the only thing
-      // that tells a DNS failure from a TLS failure from a dropped socket; the
-      // localized summary cannot (issue #234).
-      ...(typeof detailNetworkCode === "string"
-        ? { networkCode: detailNetworkCode }
-        : {}),
-    };
+  retryActivityError(error: ReturnType<typeof classifyAgentError>): AgentActivityError {
+    return retryActivityErrorImpl(this, error);
   }
+
 
   clearAgentActivity(): void {
     if (!this.agentActivity) return;
     this.agentActivity = undefined;
     this.emit({ type: "status", status: this.getStatus() });
   }
-
-  /**
+/**
    * Claim a retry without exposing an intermediate error to the user. Rate
    * limits use one shared ten-retry budget across request setup and stream
    * recovery. Other transient failures — upstream gateway 5xx, dropped sockets,
@@ -3086,99 +3064,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * phases, so a flapping gateway is retried instead of surfacing an error
    * after a single attempt.
    */
-  claimProviderRetry(
-    error: ReturnType<typeof classifyAgentError>,
-    phase: "request" | "stream",
-  ): number | undefined {
-    if (!error.retriable || error.details?.origin === "local") return undefined;
-    const infinite = this.infiniteProviderRetry;
-    if (error.code === "PROVIDER_RATE_LIMITED") {
-      if (
-        !infinite &&
-        this.providerRateLimitRetryAttempt >=
-        PROVIDER_RATE_LIMIT_MAX_RETRIES
-      ) {
-        return undefined;
-      }
-      const attempt = ++this.providerRateLimitRetryAttempt;
-      this.activeProviderRetryAttempt = attempt;
-      return attempt;
-    }
-
-    // Request setup and stream delivery share this counter. An upstream
-    // gateway that fails before headers on one attempt and mid-stream on the
-    // next must not multiply the budget or reset it by changing phase.
-    void phase;
-    if (!isTransientProviderRetryCode(error.code)) return undefined;
-    if (
-      !infinite &&
-      this.providerTransientRetryAttempt >= PROVIDER_TRANSIENT_MAX_RETRIES
-    ) {
-      return undefined;
-    }
-    const attempt = ++this.providerTransientRetryAttempt;
-    this.activeProviderRetryAttempt = attempt;
-    return attempt;
+  claimProviderRetry(error: ReturnType<typeof classifyAgentError>, phase: "request" | "stream"): number | undefined {
+    return claimProviderRetryImpl(this, error, phase);
   }
 
-  providerErrorWithDiagnostics(
-    error: ReturnType<typeof classifyAgentError>,
-    phase: "request" | "stream",
-    providerWaitMs?: number,
-    streamMs?: number,
-  ): ReturnType<typeof classifyAgentError> {
-    // Local preparation never reached the provider: keep its phase and cause
-    // instead of attaching stale HTTP status or a synthetic stream phase.
-    if (error.details?.origin === "local") return error;
-    const explained = withProviderFetchFailure(error, this.providerFetchFailure);
-    const existingDetails = explained.details ?? {};
-    const retryAttempt = error.code === "PROVIDER_RATE_LIMITED"
-      ? this.providerRateLimitRetryAttempt
-      : isTransientProviderRetryCode(error.code) ? this.providerTransientRetryAttempt : 0;
-    // A capture exists only for an attempt that rejected before any response, so
-    // it is also the honest phase: whatever the message lifecycle that surfaced
-    // the failure looks like, this request never reached the provider, and
-    // pi-agent-core's synthetic `message_start` must not read as a started
-    // stream (issue #234).
-    const captured =
-      this.providerFetchFailure !== undefined &&
-      explainsProviderFetchFailure(error.code)
-        ? this.providerFetchFailure
-        : undefined;
-    return {
-      ...explained,
-      details: {
-        ...existingDetails,
-        phase: captured ? "request" : phase,
-        // Correlation for a failure that produced no response to inspect: how
-        // much context and how many bytes the attempt carried, and which
-        // compaction generation the session was on (issue #234). Counts, flags
-        // and sizes only — never message content.
-        ...(this.providerRequestMessages !== undefined
-          ? { requestMessages: this.providerRequestMessages }
-          : {}),
-        ...(this.providerRequestBytes !== undefined
-          ? { requestBytes: this.providerRequestBytes }
-          : {}),
-        ...(this.activeCompaction
-          ? {
-              compactionGeneration: checkpointGeneration(
-                this.activeCompaction.details,
-              ),
-            }
-          : {}),
-        ...(providerWaitMs !== undefined ? { providerWaitMs } : {}),
-        ...(streamMs !== undefined ? { streamMs } : {}),
-        ...(this.providerResponseStatus !== undefined &&
-        existingDetails.providerStatus === undefined
-          ? { providerStatus: this.providerResponseStatus }
-          : {}),
-        ...(retryAttempt > 0 ? { retryAttempt } : {}),
-      },
-    };
+  providerErrorWithDiagnostics(error: ReturnType<typeof classifyAgentError>, phase: "request" | "stream", providerWaitMs?: number, streamMs?: number): ReturnType<typeof classifyAgentError> {
+    return providerErrorWithDiagnosticsImpl(this, error, phase, providerWaitMs, streamMs);
   }
 
-  /**
+/**
    * Rebuild the shared provider transport once the same origin has failed
    * repeatedly without ever answering (issue #234).
    *
@@ -3194,26 +3088,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * still leaves an accurate record.
    */
   private recoverProviderTransport(failure: ProviderFetchFailure): void {
-    if (!this.providerTransportHealth.observeFailure(failure)) return;
-    const result = rebuildNodeNetworkTransport();
-    process.stderr.write(
-      `[agent-runtime] provider transport ${
-        result.rebuilt ? "rebuilt after" : "rebuild skipped within throttling for"
-      } a ${failure.category} failure (session=${this.sessionId} route=${result.route})\n`,
-    );
+    recoverProviderTransportImpl(this, failure);
   }
 
   clearMutationRecovery(owner: string): void {
-    const prefix = `${owner}\0`;
-    for (const key of this.mutationFailureCounts.keys()) {
-      if (key.startsWith(prefix)) this.mutationFailureCounts.delete(key);
-    }
-    for (const key of this.mutationRecoveryGraces) {
-      if (key.startsWith(prefix)) this.mutationRecoveryGraces.delete(key);
-    }
+    clearMutationRecoveryImpl(this, owner);
   }
 
-  /**
+/**
    * Clear the per-run recovery state that every entry point driving the agent
    * loop must start from. Each recovery arms itself mid-run by setting a
    * `pending*` flag and suppressing that run's end events; a flag left behind
@@ -3221,99 +3103,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * following turn ends invisibly even though nothing went wrong in it.
    */
   private resetRunRecoveryState(): void {
-    this.pendingOverflow = false;
-    this.overflowRecoveryAttempted = false;
-    this.overflowRecoveryInProgress = false;
-    this.suppressOverflowRunEnd = false;
-    this.pendingProviderRetry = undefined;
-    this.providerTransientRetryAttempt = 0;
-    this.providerRateLimitRetryAttempt = 0;
-    this.providerRetryHeaders = undefined;
-    this.providerFetchFailure = undefined;
-    this.providerTransportHealth.reset();
-    this.activeProviderRetryAttempt = 0;
-    this.providerRetryInProgress = false;
-    this.suppressProviderRetryRunEnd = false;
-    this.pendingSilentTurnRerun = false;
-    this.silentTurnRerunAttempted = false;
-    this.allowSilentCompletion = false;
-    this.silentTurnRerunInProgress = false;
-    this.suppressSilentTurnRunEnd = false;
-    this.pendingProgressTurnRerun = false;
-    this.progressTurnRerunAttempted = false;
-    this.progressTurnRerunInProgress = false;
-    this.suppressProgressTurnRunEnd = false;
-    this.providerRetryAbort?.abort();
-    this.providerRetryAbort = undefined;
-    this.clearMutationRecovery("parent");
-    this.pendingMutationTermination = undefined;
-    this.turnHadError = false;
+    resetRunRecoveryStateImpl(this);
   }
 
-  private async retryPendingProviderFailure(): Promise<void> {
-    if (!this.pendingProviderRetry) return;
-    const retryError = this.pendingProviderRetry;
-    // Fall back to the budget the error actually draws from. Hardcoding 1 here
-    // under-reported `retryAttempt` once non-429 failures gained a multi-attempt
-    // budget, so a third 502 was diagnosed as if it were the first.
-    const retryAttempt =
-      this.activeProviderRetryAttempt ||
-      (retryError.code === "PROVIDER_RATE_LIMITED"
-        ? this.providerRateLimitRetryAttempt
-        : this.providerTransientRetryAttempt || 1);
-    this.activeProviderRetryAttempt = retryAttempt;
-    this.pendingProviderRetry = undefined;
-
-    // A failed stream can be represented by more than one trailing assistant
-    // message after a tool round. Compaction may already have replaced the
-    // failed assistant with a summary or retained user message, so an
-    // assistant tail is optional. Remove any failed suffix before continuing;
-    // pi-agent-core rejects an assistant-terminated transcript.
-    const messages = removeTrailingAssistantMessages(this.agent.state.messages);
-    this.setAgentMessages(messages);
-
-    this.providerRetryInProgress = true;
-    this.requestStartedAt = Date.now();
-    this.providerRetryAbort = new AbortController();
-    try {
-      const delayMs =
-        retryError.code === "PROVIDER_RATE_LIMITED"
-          ? providerRateLimitDelayMs(
-              retryAttempt || this.providerRateLimitRetryAttempt,
-              this.providerRetryHeaders,
-            )
-          : // The same 1s/2s/4s/8s schedule as a setup retry, so a fault that
-            // moves between phases keeps one predictable rhythm. A
-            // server-stated delay still wins outright.
-            providerSetupRetryDelayMs(
-              retryAttempt,
-              undefined,
-              this.providerRetryHeaders,
-            );
-      this.setAgentActivity({
-        phase: "retrying",
-        since: Date.now(),
-        attempt: retryAttempt,
-        ...(this.infiniteProviderRetry ? { infinite: true } : {}),
-        retryDelayMs: delayMs,
-        error: this.retryActivityError(retryError),
-      });
-      await delayWithAbort(delayMs, this.providerRetryAbort.signal);
-      if (this.disposed) throw new Error("runtime disposed");
-      // The failed attempt has already finished. Only its lifecycle events
-      // are suppressed; the retry must close the visible run normally.
-      this.suppressProviderRetryRunEnd = false;
-      await this.agent.continue();
-      await this.waitForIdleAndSteering();
-    } finally {
-      this.providerRetryAbort = undefined;
-      this.activeProviderRetryAttempt = 0;
-      this.providerRetryInProgress = false;
-      this.suppressProviderRetryRunEnd = false;
-    }
+  async retryPendingProviderFailure(): Promise<void> {
+    return retryPendingProviderFailureImpl(this);
   }
 
-  /**
+/**
    * Re-run the request that came back silent, once, with SILENT_TURN_NUDGE
    * appended. The nudge goes on `agent.state.systemPrompt` rather than through
    * `prepareNextTurn`, because that hook only shapes turns inside a live run
@@ -3321,36 +3118,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * state. It is restored afterwards unless a path-scoped instruction reload
    * rewrote the prompt in the meantime — that rebuild is newer, so it wins.
    */
-  private async rerunSilentTurn(): Promise<void> {
-    if (!this.pendingSilentTurnRerun) return;
-    this.pendingSilentTurnRerun = false;
-    this.suppressSilentTurnRunEnd = false;
-
-    // agentLoopContinue refuses a transcript ending in an assistant message,
-    // and this one carries nothing worth resending anyway.
-    const messages = removeTrailingAssistantMessages(this.agent.state.messages);
-    this.setAgentMessages(messages);
-
-    const promptBefore = this.agentSystemPromptContent();
-    const promptWithNudge = `${promptBefore}\n\n${SILENT_TURN_NUDGE}`;
-    this.setAgentSystemPrompt(promptWithNudge);
-    this.silentTurnRerunInProgress = true;
-    this.requestStartedAt = Date.now();
-    this.setAgentActivity({ phase: "recovering", since: Date.now() });
-    try {
-      if (this.disposed) throw new Error("runtime disposed");
-      await this.agent.continue();
-      await this.waitForIdleAndSteering();
-    } finally {
-      if (this.agentSystemPromptContent() === promptWithNudge) {
-        this.setAgentSystemPrompt(promptBefore);
-      }
-      this.silentTurnRerunInProgress = false;
-      this.suppressSilentTurnRunEnd = false;
-    }
+  async rerunSilentTurn(): Promise<void> {
+    return rerunSilentTurnImpl(this);
   }
 
-  /**
+/**
    * Run whatever recovery the finished loop armed for itself. Overflow, a
    * retriable provider stream failure, a silent turn, and an autonomous
    * progress-only turn all suppress their run's `turn_end` / `agent_end`
@@ -3363,102 +3135,18 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * caller must stop; the error event is already emitted.
    */
   private async runPendingRecoveries(): Promise<boolean> {
-    while (
-      this.pendingProviderRetry ||
-      this.pendingOverflow ||
-      this.pendingSilentTurnRerun ||
-      this.pendingProgressTurnRerun
-    ) {
-      if (this.pendingProviderRetry) {
-        await this.retryPendingProviderFailure();
-        continue;
-      }
-      if (this.pendingOverflow) {
-        this.pendingOverflow = false;
-        this.suppressOverflowRunEnd = false;
-        this.overflowRecoveryAttempted = true;
-        this.overflowRecoveryInProgress = true;
-        try {
-          const messages = removeTrailingAssistantMessages(this.agent.state.messages);
-          this.setAgentMessages(messages);
-          const compacted = await this.runCompaction(
-            "overflow",
-            true,
-            "active_turn",
-          );
-          if (!compacted) {
-            this.terminateParentTurn();
-            if (this.compactionAborted) {
-              // The user stopped the turn while the checkpoint was being written.
-              // That is an aborted turn, not a compaction failure: close it the
-              // way a stopped stream closes, with no error row.
-              this.finalizeCurrentAssistant("aborted");
-              this.emit({ type: "turn_end" });
-              this.emit({ type: "agent_end", messageIds: [] });
-              return false;
-            }
-            const error = {
-              code: "CONTEXT_COMPACTION_FAILED",
-              message: "Context overflow recovery could not create a checkpoint",
-              retriable: false,
-            } satisfies ReturnType<typeof classifyAgentError>;
-            this.finalizeCurrentAssistant("error", error);
-            this.emit({ type: "error", error });
-            return false;
-          }
-          this.turnHadError = false;
-          this.requestStartedAt = Date.now();
-          await this.agent.continue();
-          await this.waitForIdleAndSteering();
-        } finally {
-          this.overflowRecoveryInProgress = false;
-        }
-        continue;
-      }
-      if (this.pendingSilentTurnRerun) {
-        await this.rerunSilentTurn();
-        continue;
-      }
-      await this.rerunProgressOnlyTurn();
-    }
-    return true;
+    return runPendingRecoveriesImpl(this);
   }
 
-  /**
+/**
    * Continue once after an autonomous progress-only assistant message
    * (text, no toolCall). Mirrors `rerunSilentTurn` but keeps the visible
    * text and only appends PROGRESS_TURN_NUDGE (#43).
    */
-  private async rerunProgressOnlyTurn(): Promise<void> {
-    if (!this.pendingProgressTurnRerun) return;
-    this.pendingProgressTurnRerun = false;
-    this.suppressProgressTurnRunEnd = false;
-
-    // pi-agent-core refuses `continue()` when the transcript ends in an
-    // assistant message. The progress text is already visible in the reused
-    // bubble, so it must not be sent back as model context.
-    const messages = removeTrailingAssistantMessages(this.agent.state.messages);
-    this.setAgentMessages(messages);
-
-    const promptBefore = this.agentSystemPromptContent();
-    const promptWithNudge = `${promptBefore}\n\n${PROGRESS_TURN_NUDGE}`;
-    this.setAgentSystemPrompt(promptWithNudge);
-    this.progressTurnRerunInProgress = true;
-    this.requestStartedAt = Date.now();
-    this.setAgentActivity({ phase: "recovering", since: Date.now() });
-    try {
-      if (this.disposed) throw new Error("runtime disposed");
-      this.suppressProgressTurnRunEnd = false;
-      await this.agent.continue();
-      await this.waitForIdleAndSteering();
-    } finally {
-      if (this.agentSystemPromptContent() === promptWithNudge) {
-        this.setAgentSystemPrompt(promptBefore);
-      }
-      this.progressTurnRerunInProgress = false;
-      this.suppressProgressTurnRunEnd = false;
-    }
+  async rerunProgressOnlyTurn(): Promise<void> {
+    return rerunProgressOnlyTurnImpl(this);
   }
+
 
   private cleanupActiveToolProgress(): void {
     for (const cleanup of [...this.activeToolProgressCleanups]) cleanup(false);
@@ -3968,7 +3656,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 /** Resolve a bubble left in "streaming" when the run dies without a
    * message_end (rejected prompt), so the transcript never sticks mid-stream. */
-  private finalizeCurrentAssistant(status: "error" | "aborted", error?: ReturnType<typeof classifyAgentError>) {
+  finalizeCurrentAssistant(status: "error" | "aborted", error?: ReturnType<typeof classifyAgentError>) {
     return finalizeCurrentAssistantImpl(this, status, error);
   }
 
@@ -4368,7 +4056,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.pendingSteering.clear();
 
   }
-  private async waitForIdleAndSteering(): Promise<void> {
+  async waitForIdleAndSteering(): Promise<void> {
     await this.agent.waitForIdle();
     if (!this.acceptingSteering || this.runCancelled || this.turnHadError) {
       this.retainPendingSteering();
