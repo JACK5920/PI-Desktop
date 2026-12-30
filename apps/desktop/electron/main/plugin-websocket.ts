@@ -220,8 +220,9 @@ export class PluginWebSocketRegistry {
       timer = setTimeout(() => {
         reject(new PluginSocketError("TIMEOUT", `connection timed out after ${timeoutMs}ms`));
       }, timeoutMs);
-      // A pending connect must not keep the app alive or leave a live handle.
-      timer.unref?.();
+      // Keep the timeout timer referenced: a pending connect must still time
+      // out when it is the only outstanding work (e.g. a standalone host or a
+      // test), and the `finally` below always clears it once the race settles.
     });
 
     try {
