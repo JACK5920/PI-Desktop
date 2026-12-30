@@ -173,7 +173,7 @@ test("only PluginCheck is available outside agent mode", () => {
   const builderStart = agentRuntimeSrc.lastIndexOf("const tools =", builderEnd);
   assert.ok(builderStart >= 0 && builderEnd > builderStart);
   const builder = agentRuntimeSrc.slice(builderStart, builderEnd);
-  const agentBranchStart = builder.indexOf('if (this.mode === "agent")');
+  const agentBranchStart = builder.search(/if \((?:this|rtHost)\.mode === "agent"\)/);
   assert.ok(agentBranchStart >= 0);
   const nonAgentBranch = builder.slice(0, agentBranchStart);
   assert.match(nonAgentBranch, /"PluginCheck"/);
