@@ -9,5 +9,13 @@ export default defineConfig({
       "**/cypress/**",
       "**/.{idea,cache,output,temp}/**",
     ],
+    coverage: {
+      provider: "v8",
+      reporter: ["text-summary", "json-summary", "lcov"],
+      reportsDirectory: "./coverage",
+      reportOnFailure: true,
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.test.ts", "src/**/test-helpers/**", "src/**/fixtures/**"],
+    },
   },
 });
