@@ -6,12 +6,13 @@ import {
   composerDropItems,
   hasComposerFileDrag,
 } from "../src/lib/composer-drop.ts";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
 const [composer, api, preload, styles] = await Promise.all([
   readComposerSource(),
-  read("../src/lib/api.ts"),
+  readApiSource(),
   read("../electron/preload/index.ts"),
   read("../src/styles/composer.css"),
 ]);

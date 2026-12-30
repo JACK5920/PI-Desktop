@@ -15,6 +15,8 @@ import {
   promptFallbackSessionTitle,
   untitledTaskTitle,
 } from "../src/lib/session-title-utils.ts";
+import { readApiSource } from "./helpers/api-source.mjs";
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 
 // The helper reads the app's i18n singleton, so initialize it with the real
 // English catalog instead of leaving `t()` returning keys.
@@ -24,9 +26,9 @@ await i18n.init({
 });
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const [api, protocol, host, rpc, queueSlice, main, store] = await Promise.all([
-  read("../src/lib/api.ts"),
+  readApiSource(),
   read("../../../packages/shared/src/protocol.ts"),
-  read("../../../crates/host-core/src/sessions.rs"),
+  readHostCoreSource("sessions.rs"),
   read("../../../crates/host-core/src/rpc/mod.rs"),
   read("../src/stores/slices/queue-slice.ts"),
   readMainSource(),

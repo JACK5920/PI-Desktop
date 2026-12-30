@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const [
@@ -19,7 +20,7 @@ const [
     read("../src/components/Sidebar.tsx"),
     read("../src/pages/ProjectsPage.tsx"),
     read("../src/components/ProjectEditDialog.tsx"),
-    read("../src/lib/api.ts"),
+    readApiSource(),
     read("../../../packages/shared/src/protocol.ts"),
     read("../../../crates/host-core/src/rpc/mod.rs"),
     read("../electron/main/ipc/workspace-ipc.ts"),

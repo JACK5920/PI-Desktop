@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
@@ -23,7 +24,7 @@ test("scenic extensions are host-rendered, accessible, and have no iframe canvas
 test("scenic blur persists only after the host-owned Apply action", () => {
   const ipc = read("electron/main/ipc/plugin-ui-ipc.ts");
   const protocol = read("../../packages/shared/src/protocol.ts");
-  const api = read("src/lib/api.ts");
+  const api = readApiSource();
   const component = read("src/components/settings/PluginScenicThemesDestination.tsx");
   assert.match(protocol, /pluginScenicThemesSetBlur/);
   assert.match(ipc, /pluginScenicThemesSetBlur/);

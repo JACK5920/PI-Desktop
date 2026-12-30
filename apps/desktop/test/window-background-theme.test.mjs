@@ -2,16 +2,14 @@ import { readAppSource, readMainSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const protocolSource = await readFile(
   new URL("../../../packages/shared/src/protocol.ts", import.meta.url),
   "utf8",
 );
 const mainSource = await readMainSource();
-const apiSource = await readFile(
-  new URL("../src/lib/api.ts", import.meta.url),
-  "utf8",
-);
+const apiSource = await readApiSource();
 const appSource = await readAppSource();
 
 test("theme changes synchronize the native window background on every platform", () => {

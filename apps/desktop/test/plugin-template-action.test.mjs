@@ -5,13 +5,14 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadStylesSync } from "./helpers/styles.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
 const repoRoot = join(desktopRoot, "../..");
 
 const mainSrc = readMainSourceSync();
-const apiSrc = readFileSync(join(desktopRoot, "src/lib/api.ts"), "utf8");
+const apiSrc = readApiSource();
 const pageSrc = readPluginsSourceSync();
 const stylesSrc = loadStylesSync();
 const protocolSrc = readFileSync(

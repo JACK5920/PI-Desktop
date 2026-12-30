@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { matchesActiveComputerUseRun } from "../electron/main/computer-use/stop-policy.ts";
 import { searchSettings, visibleSettingsNav } from "../src/lib/settings-search.ts";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const root = join(fileURLToPath(new URL("..", import.meta.url)), "src");
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -59,7 +60,7 @@ test("Computer Use settings give dense controls a wide responsive content column
 test("Computer Use status control listens to host grant state and stops only its owner", () => {
   const indicator = read("features/computer-use/ComputerUseWidget.tsx");
   const widgetWindow = read("../electron/main/computer-use/widget-window.ts");
-  const api = read("lib/api.ts");
+  const api = readApiSource();
   assert.match(indicator, /onComputerGrantChanged/);
   assert.match(indicator, /computerGrantRevoke/);
   assert.match(indicator, /sessionId/);

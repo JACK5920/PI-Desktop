@@ -2,13 +2,14 @@ import { readTranscriptSource, readMainSource } from "./helpers/source-contracts
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
 const [transcript, markdown, api, main, panel, protocol, hook] = await Promise.all([
   readTranscriptSource(),
   read("../src/components/Markdown.tsx"),
-  read("../src/lib/api.ts"),
+  readApiSource(),
   readMainSource(),
   read("../../../packages/host-runtime/src/workspace-files.ts"),
   read("../../../packages/shared/src/protocol.ts"),

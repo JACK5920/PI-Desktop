@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
@@ -40,7 +41,7 @@ test("settings extension surfaces are cleaned up by the renderer lifecycle", () 
 test("scenic settings metadata is host-validated before it reaches the renderer", () => {
   const ipc = read("electron/main/ipc/plugin-ui-ipc.ts");
   const protocol = read("../../packages/shared/src/protocol.ts");
-  const api = read("src/lib/api.ts");
+  const api = readApiSource();
 
   assert.match(protocol, /pluginScenicThemesDestinations/);
   assert.match(ipc, /pluginScenicThemesDestinations/);

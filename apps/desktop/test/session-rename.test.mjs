@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const [
@@ -22,8 +24,8 @@ const [
   read("../src/features/projects/ProjectDetailPanel.tsx"),
   read("../src/components/SessionRenameDialog.tsx"),
   readStoreSource(),
-  read("../src/lib/api.ts"),
-  read("../../../crates/host-core/src/sessions.rs"),
+  readApiSource(),
+  readHostCoreSource("sessions.rs"),
   read("../../../crates/host-core/src/rpc/mod.rs"),
   loadStyles(),
 ]);

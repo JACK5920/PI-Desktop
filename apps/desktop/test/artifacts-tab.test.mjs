@@ -1,13 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
 
 test("Artifacts exposes recorded outputs with session-scoped preview and recovery actions", async () => {
   const component = await read("src/components/workpanel/ArtifactsTab.tsx");
-  const api = await read("src/lib/api.ts");
+  const api = await readApiSource();
   const ipc = await read("electron/main/ipc/artifacts-ipc.ts");
   const remoteSafety = await read("src/lib/remote-ipc-safety.ts");
   const protocol = await read("../../packages/shared/src/protocol.ts");

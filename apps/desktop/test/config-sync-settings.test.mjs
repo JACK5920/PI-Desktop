@@ -6,6 +6,7 @@ import {
   DEFAULT_RPC_TIMEOUT_MS,
   rpcTimeoutMs,
 } from "@pi-desktop/shared";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (relativePath) =>
   readFile(new URL(relativePath, import.meta.url), "utf8");
@@ -22,7 +23,7 @@ const styles = await loadStyles();
 const syncProtocol = await read("../../../packages/shared/src/protocol.ts");
 const rpcTimeouts = await read("../../../packages/shared/src/rpc-timeouts.ts");
 const hostRuntime = await read("../electron/main/runtime/host.ts");
-const api = await read("../src/lib/api.ts");
+const api = await readApiSource();
 const progressModel = await read(
   "../src/features/settings/config-sync-progress.ts",
 );

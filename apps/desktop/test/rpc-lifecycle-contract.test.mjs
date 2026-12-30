@@ -2,6 +2,7 @@ import { readMainModule, readMainSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const sidecarSource = await readFile(
   new URL("../../../packages/host-runtime/src/agent-sidecar.ts", import.meta.url),
@@ -44,10 +45,7 @@ const codexImporterSource = await readFile(
   new URL("../electron/main/importers/codex.ts", import.meta.url),
   "utf8",
 );
-const apiSource = await readFile(
-  new URL("../src/lib/api.ts", import.meta.url),
-  "utf8",
-);
+const apiSource = await readApiSource();
 
 test("stdio RPC readers split frames on LF only", () => {
   for (const [name, source] of [

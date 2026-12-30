@@ -6,13 +6,14 @@ import {
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("session fork is wired through protocol, main, API, store, and sidebar", () => {
   const protocol = read("../../../packages/shared/src/protocol.ts");
   const main = readMainSourceSync();
-  const api = read("../src/lib/api.ts");
+  const api = readApiSource();
   const store = [
     readStoreModuleSync("slices/session-slice.ts"),
     readStoreModuleSync("runtime/session-coordination.ts"),

@@ -5,6 +5,7 @@ import {
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -21,7 +22,7 @@ const [
   readTranscriptSource(),
   read("../src/styles/chat-links.css"),
   read("../src/hooks/use-preview-target.ts"),
-  read("../src/lib/api.ts"),
+  readApiSource(),
   read("../src/components/ToolDetails.tsx"),
   readTranscriptModule("ToolRow.tsx"),
   read("../src/components/workpanel/FilesTab.tsx"),

@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -37,7 +38,7 @@ const [
   read("../electron/main/updater.ts"),
   readMainSource(),
   read("../electron/main/application-menu.ts"),
-  read("../src/lib/api.ts"),
+  readApiSource(),
   read("../src/components/UpdateBanner.tsx"),
   read("../src/components/ReleaseNotesDialog.tsx"),
   readSettingsSource(),

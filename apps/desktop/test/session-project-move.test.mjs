@@ -2,6 +2,7 @@ import { readStoreSourceSync, readComposerSourceSync, readMainSourceSync } from 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -10,7 +11,7 @@ const sessions = read("../../../crates/host-core/src/sessions.rs");
 const rpc = read("../../../crates/host-core/src/rpc/mod.rs");
 const main = readMainSourceSync();
 const mcpControl = read("../electron/main/mcp-control.ts");
-const api = read("../src/lib/api.ts");
+const api = readApiSource();
 const store = readStoreSourceSync();
 const sidebar = read("../src/components/Sidebar.tsx");
 const sidebarPreferences = read("../src/lib/sidebar-preferences.ts");

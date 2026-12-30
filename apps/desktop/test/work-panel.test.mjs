@@ -11,12 +11,10 @@ import {
   WORK_PANEL_DEFAULT_WIDTH,
   WORK_PANEL_MIN_WIDTH,
 } from "../src/lib/work-panel-resize.ts";
+import { readApiSource } from "./helpers/api-source.mjs";
 const appSource = await readAppSource();
 const mainSource = await readMainSource();
-const apiSource = await readFile(
-  new URL("../src/lib/api.ts", import.meta.url),
-  "utf8",
-);
+const apiSource = await readApiSource();
 const protocolSource = await readFile(
   new URL("../../../packages/shared/src/protocol.ts", import.meta.url),
   "utf8",

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -21,7 +22,7 @@ const [sessionRuntime, sessionSlice, sessionCoordination, events, sidebar, chatS
     read("../src/components/SessionPane.tsx"),
     read("../src/lib/session-panes.ts"),
     readTranscriptSource(),
-    read("../src/lib/api.ts"),
+    readApiSource(),
     readMainModule("ipc/session-ipc.ts"),
     loadStyles(),
   ]);

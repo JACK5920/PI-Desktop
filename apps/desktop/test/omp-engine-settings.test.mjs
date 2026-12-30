@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const manager = await readFile(new URL("../src/components/settings/OmpEngineManager.tsx", import.meta.url), "utf8");
 const customPanel = await readFile(new URL("../src/components/settings/OmpCustomModelPanel.tsx", import.meta.url), "utf8");
@@ -32,7 +33,7 @@ test("OMP updates survive settings remounts, reuse verified cached releases, and
   const ipc = await readFile(new URL("../electron/main/ipc/settings-ipc.ts", import.meta.url), "utf8");
   const registration = await readFile(new URL("../electron/main/ipc/register.ts", import.meta.url), "utf8");
   const protocol = await readFile(new URL("../../../packages/shared/src/protocol.ts", import.meta.url), "utf8");
-  const api = await readFile(new URL("../src/lib/api.ts", import.meta.url), "utf8");
+  const api = await readApiSource();
 
   assert.match(engine, /private currentOperation: OmpEngineOperation \| null/);
   assert.match(engine, /operation: this\.getOperationSnapshot\(\)/);
@@ -58,7 +59,7 @@ test("OMP settings open only the managed engine versions folder through a path-f
   const ipc = await readFile(new URL("../electron/main/ipc/settings-ipc.ts", import.meta.url), "utf8");
   const registration = await readFile(new URL("../electron/main/ipc/register.ts", import.meta.url), "utf8");
   const protocol = await readFile(new URL("../../../packages/shared/src/protocol.ts", import.meta.url), "utf8");
-  const api = await readFile(new URL("../src/lib/api.ts", import.meta.url), "utf8");
+  const api = await readApiSource();
 
   assert.match(manager, /settings\.omp\.openEngineFolder/);
   assert.match(manager, /api\.openOmpEngineStorageFolder\(\)/);

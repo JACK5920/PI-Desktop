@@ -4,6 +4,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
@@ -11,7 +12,7 @@ const protocol = readFileSync(
   join(desktopRoot, "../../packages/shared/src/protocol.ts"),
   "utf8",
 );
-const api = readFileSync(join(desktopRoot, "src/lib/api.ts"), "utf8");
+const api = readApiSource();
 const app = readAppSourceSync();
 const main = readMainSourceSync();
 

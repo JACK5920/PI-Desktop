@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 /*
  * Background tasks: the Bash tool gains runInBackground, the registry lives in
@@ -34,7 +35,7 @@ const controller = await readFile(
   new URL("../src/features/chat/background-tasks/useBackgroundTasks.ts", import.meta.url),
   "utf8",
 );
-const api = await readFile(new URL("../src/lib/api.ts", import.meta.url), "utf8");
+const api = await readApiSource();
 const composer = await readFile(
   new URL("../src/components/Composer.tsx", import.meta.url),
   "utf8",

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { readMainSource } from "./helpers/main-source.mjs";
 import { readStoreSource } from "./helpers/store-source.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (relativePath) => readFile(new URL(relativePath, import.meta.url), "utf8");
 
@@ -10,7 +11,7 @@ const [dialogSource, editDialog, store, api, protocol, main, styles] = await Pro
   read("../src/components/ProjectCreateDialog.tsx"),
   read("../src/components/ProjectEditDialog.tsx"),
   readStoreSource(),
-  read("../src/lib/api.ts"),
+  readApiSource(),
   read("../../../packages/shared/src/protocol.ts"),
   readMainSource(),
   read("../src/styles/project-create-dialog.css"),

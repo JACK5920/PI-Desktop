@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const readDesktop = (relativePath) =>
   readFile(new URL(`../${relativePath}`, import.meta.url), "utf8");
@@ -18,7 +19,7 @@ const [approvalBar, approvalPreferences, apiSource, storeSource, settingsPage, s
   await Promise.all([
     readDesktop("src/components/PlanApprovalBar.tsx"),
     readDesktop("src/lib/plan-approval-preferences.ts"),
-    readDesktop("src/lib/api.ts"),
+    readApiSource(),
     readStoreSourceSync(),
     readSettingsSourceSync(),
     readDesktop("src/lib/settings-search.ts"),

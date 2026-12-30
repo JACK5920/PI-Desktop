@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -40,7 +41,7 @@ const [
   read("../../../packages/shared/src/protocol.ts"),
   readSharedTypesSource(),
   readMainSource(),
-  read("../src/lib/api.ts"),
+  readApiSource(),
   readStoreSource(),
   readStoreModule("slices/events-slice.ts"),
   read("../../../packages/agent-runtime/src/runtime.ts"),

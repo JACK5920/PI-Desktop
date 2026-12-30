@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadStyles } from "./helpers/styles.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const srcDir = join(here, "../src");
@@ -330,7 +331,7 @@ test("row actions stay quiet until the row is engaged, but not on touch", () => 
 });
 
 test("revealing a skill carries the level so project skills resolve", () => {
-  const api = read("../src/lib/api.ts");
+  const api = readApiSource();
   assert.match(api, /revealUserSkill:\s*\(id: string, query\?: Partial<AgentCapabilityQuery>\)/);
   assert.match(api, /IPC\.invoke\.skillReveal, \{ id, \.\.\.query \}/);
   const handler = skillImport.slice(skillImport.indexOf("IPC.invoke.skillReveal"));
@@ -385,7 +386,7 @@ test("all capability paths are agents roots, not legacy capability directories",
 });
 
 test("Settings lists shipped builtin subagents with a switch of their own", () => {
-  const api = read("../src/lib/api.ts");
+  const api = readApiSource();
   assert.match(subagentSettings, /api\.subagentCatalog/);
   assert.match(subagentSettings, /item\.source === "builtin"/);
   assert.match(subagentSettings, /fallbackBuiltinDefinitions/);
@@ -426,7 +427,7 @@ test("Settings lists shipped builtin subagents with a switch of their own", () =
 });
 
 test("a capability can be moved between the global and a project level", () => {
-  const api = read("../src/lib/api.ts");
+  const api = readApiSource();
   const protocol = read("../../../packages/shared/src/protocol.ts");
   const sharedTypes = read("../../../packages/shared/src/types/capabilities.ts");
   const mcpIpc = readMainModuleSync("ipc/mcp-ipc.ts");

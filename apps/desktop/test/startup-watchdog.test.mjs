@@ -17,6 +17,7 @@ import {
   createStartupWatchdog,
 } from "../src/lib/startup-watchdog.ts";
 import { loadStyles } from "./helpers/styles.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -37,7 +38,7 @@ const [
   read("../src/features/app/useStartupWatchdog.ts"),
   read("../src/stores/app-store.ts"),
   read("../src/components/StartupRecovery.tsx"),
-  read("../src/lib/api.ts"),
+  readApiSource(),
   read("../electron/main/ipc/app-ipc.ts"),
   read("../../../packages/shared/src/protocol.ts"),
   loadStyles(),

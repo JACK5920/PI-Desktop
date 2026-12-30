@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const root = repositoryRoot();
 const { build } = createRequire(join(root, "packages/agent-runtime/package.json"))("esbuild");
@@ -21,7 +22,7 @@ const { build } = createRequire(join(root, "packages/agent-runtime/package.json"
 test("the search channel runs main's listing search and leaves remote sessions on their snapshot", async () => {
   const [protocol, api, workspaceIpc] = await Promise.all([
     readFile(join(root, "packages/shared/src/protocol.ts"), "utf8"),
-    readFile(join(root, "apps/desktop/src/lib/api.ts"), "utf8"),
+    readApiSource(),
     readFile(join(root, "apps/desktop/electron/main/ipc/workspace-ipc.ts"), "utf8"),
   ]);
   assert.match(protocol, /fsSearch: "pi-desktop\/fs\/search"/);

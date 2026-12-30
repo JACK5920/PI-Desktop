@@ -8,6 +8,7 @@ import {
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -24,7 +25,7 @@ const [
   await Promise.all([
     read("../../../packages/shared/src/protocol.ts"),
     readMainSource(),
-    read("../src/lib/api.ts"),
+    readApiSource(),
     readStoreSource(),
     readAppSource(),
     read("../src/features/app/useAppShellRuntime.tsx"),

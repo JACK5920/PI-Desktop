@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { readMainSource } from "./helpers/main-source.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (relativePath) => readFile(new URL(relativePath, import.meta.url), "utf8");
 
 const [dialog, page, api, protocol, main, runtime, sidecar, db, groups, rpc] = await Promise.all([
   read("../src/components/ProjectMemoryDialog.tsx"),
   read("../src/pages/ProjectsPage.tsx"),
-  read("../src/lib/api.ts"),
+  readApiSource(),
   read("../../../packages/shared/src/protocol.ts"),
   readMainSource(),
   read("../../../packages/agent-runtime/src/runtime.ts"),

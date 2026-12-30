@@ -8,6 +8,7 @@ import { catalogs } from "@pi-desktop/i18n";
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const NOW = Date.parse("2026-01-02T12:00:00Z");
 
@@ -466,7 +467,7 @@ test("the task column reads one newest run per task, not a global window", async
     "the column's state is named for what it holds",
   );
 
-  const api = await readFile(new URL("../src/lib/api.ts", import.meta.url), "utf8");
+  const api = await readApiSource();
   assert.match(api, /latestPerTask\?: boolean/);
 });
 

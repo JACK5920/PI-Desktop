@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { register } from "node:module";
 import { pathToFileURL } from "node:url";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
@@ -27,7 +28,7 @@ const pluginIpc = readMainModuleSync("ipc/plugin-ipc.ts");
 const workspaceIpc = readMainModuleSync("ipc/workspace-ipc.ts");
 const extensionIpc = readMainModuleSync("agent-extensions-ipc.ts");
 const app = readAppSourceSync();
-const api = readFileSync(join(desktopRoot, "src/lib/api.ts"), "utf8");
+const api = readApiSource();
 const protocol = readFileSync(
   join(desktopRoot, "../../packages/shared/src/protocol.ts"),
   "utf8",

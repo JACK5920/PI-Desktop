@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import test from "node:test";
 import { readComposerSource } from "./helpers/composer-source.mjs";
 import { readMainSource } from "./helpers/main-source.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
 const [composer, api, main, attachments, saver, protocol, history, picker] = await Promise.all([
   readComposerSource(),
-  read("../src/lib/api.ts"),
+  readApiSource(),
   readMainSource(),
   read("../electron/main/prompt-attachments.ts"),
   read("../electron/main/composer-paste.ts"),

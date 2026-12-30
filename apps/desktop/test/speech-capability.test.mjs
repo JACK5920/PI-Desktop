@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
@@ -15,7 +16,7 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 test("speech IPC is on the typed whitelist and renderer API", async () => {
   const [protocol, api, registerSrc] = await Promise.all([
     read("../../../packages/shared/src/protocol.ts"),
-    read("../src/lib/api.ts"),
+    readApiSource(),
     read("../electron/main/ipc/register.ts"),
   ]);
   assert.match(protocol, /speechTranscribe: "pi-desktop\/speech\/transcribe"/);

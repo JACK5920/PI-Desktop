@@ -12,6 +12,7 @@ import { register } from "node:module";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { normalizeApiStyle } = await import("@pi-desktop/shared");
@@ -30,7 +31,7 @@ const pickerSource = await read("../src/components/settings/ModelSelectionPanes.
 const fieldsSource = await read("../src/components/settings/ProviderConnectionFields.tsx");
 const filterSource = await read("../src/components/settings/model-chosen-filter.ts");
 const vendorAccountsSource = await read("../src/components/settings/useVendorAccounts.ts");
-const apiSource = await read("../src/lib/api.ts");
+const apiSource = await readApiSource();
 const catalogContractSource = await read("../../../packages/shared/src/model-catalog.ts");
 const styles = await loadStyles();
 

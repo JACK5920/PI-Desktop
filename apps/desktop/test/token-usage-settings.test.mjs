@@ -4,13 +4,14 @@ import { access } from "node:fs/promises";
 import { constants } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const search = await readFile(
   new URL("../src/lib/settings-search.ts", import.meta.url),
   "utf8",
 );
 const settingsPage = await readSettingsSource();
-const api = await readFile(new URL("../src/lib/api.ts", import.meta.url), "utf8");
+const api = await readApiSource();
 
 test("settings has no usage destination; host token history stays available", () => {
   assert.doesNotMatch(search, /id: "usage"/);

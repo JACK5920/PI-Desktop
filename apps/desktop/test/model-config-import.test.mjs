@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
@@ -95,7 +96,7 @@ test("model settings embeds the model-config importer while retaining its protoc
     new URL("../src/features/settings/imports/ModelConfigImportPanel.tsx", import.meta.url),
     "utf8",
   );
-  const apiSource = await readFile(new URL("../src/lib/api.ts", import.meta.url), "utf8");
+  const apiSource = await readApiSource();
   const protocol = await readFile(
     new URL("../../../packages/shared/src/protocol.ts", import.meta.url),
     "utf8",

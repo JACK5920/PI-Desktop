@@ -6,6 +6,7 @@ import {
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -95,7 +96,7 @@ test("the switch is macOS-only and says when a restart is needed", async () => {
 });
 
 test("both settings write paths reject a non-boolean translucency value", async () => {
-  const rendererApi = await read("../src/lib/api.ts");
+  const rendererApi = await readApiSource();
   const mainCatalog = await readMainModule("runtime/provider-catalog.ts");
   const booleanKeys = rendererApi.match(/for \(const key of \[([\s\S]*?)\] as const\) \{/)?.[1];
   assert.match(booleanKeys ?? "", /"macosWindowTranslucency"/);

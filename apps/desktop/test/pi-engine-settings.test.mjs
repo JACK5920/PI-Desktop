@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -8,7 +9,7 @@ test("Agent engine settings expose a dedicated PI runtime management tab", async
   const [settingsPage, manager, api, ipc, protocol, register, en, zhCN, zhTW] = await Promise.all([
     read("../src/features/settings/SettingsPage.tsx"),
     read("../src/components/settings/PiEngineManager.tsx"),
-    read("../src/lib/api.ts"),
+    readApiSource(),
     read("../electron/main/ipc/settings-ipc.ts"),
     read("../../../packages/shared/src/protocol.ts"),
     read("../electron/main/ipc/register.ts"),

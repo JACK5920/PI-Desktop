@@ -2,6 +2,7 @@ import { readMainSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { readApiSource } from "./helpers/api-source.mjs";
 
 const read = (relativePath) =>
   readFile(new URL(relativePath, import.meta.url), "utf8");
@@ -9,7 +10,7 @@ const read = (relativePath) =>
 const [protocolSource, apiSource, mainSource, sidebarSource, english, chinese] =
   await Promise.all([
     read("../../../packages/shared/src/protocol.ts"),
-    read("../src/lib/api.ts"),
+    readApiSource(),
     readMainSource(),
     read("../src/components/Sidebar.tsx"),
     read("../../../packages/i18n/src/locales/en/index.ts"),
