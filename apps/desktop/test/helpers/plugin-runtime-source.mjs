@@ -10,7 +10,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const electronMain = join(here, "..", "..", "electron", "main");
 
 export function readPluginRuntimeSource() {
-  return ["plugin-runtime.ts", "plugin-runtime-support.ts", "plugin-runtime-lifecycle.ts"]
+  return ["plugin-runtime.ts", "plugin-runtime-support.ts", "plugin-runtime-lifecycle.ts",
+    "plugin-runtime-dispatch.ts", "plugin-host-interface.ts", "plugin-host-files.ts", "plugin-host-system.ts"]
     .map((name) => readFileSync(join(electronMain, name), "utf8"))
     .join("\n");
 }

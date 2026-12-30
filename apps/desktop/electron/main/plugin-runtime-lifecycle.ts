@@ -1,8 +1,8 @@
-// Extracted from DesktopAgentRuntime (runtime.ts).
+// Extracted from PluginRuntime (plugin-runtime.ts).
 // The functions receive the runtime as their first argument so the class keeps
 // a single owner of state while this module owns one cohesive responsibility.
 
-import type { PluginRuntime } from "./plugin-runtime";
+import type { RuntimeInternals } from "./plugin-runtime-internal";
 import { readFileSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -14,7 +14,7 @@ import { migrateLegacyPromptEnhancementSettings, PROMPT_ENHANCEMENT_PLUGIN_ID } 
 import { MAX_SERVICES_PER_PLUGIN, MAX_SERVICE_RESTARTS, PLUGIN_DISPOSE_ALL_TIMEOUT_MS, PLUGIN_HOOK_TIMEOUT_MS, PLUGIN_LOAD_TIMEOUT_MS, PLUGIN_SHUTDOWN_HOOK_TIMEOUT_MS, PLUGIN_UNLOAD_HOOK_TIMEOUT_MS, SERVICE_RESTART_BASE_MS, SERVICE_RESTART_MAX_DELAY_MS, SERVICE_START_TIMEOUT_MS, apiError, childExitHex, childExitLabel, childExitUnsigned, pluginCallErrorCode, readDeclaredAccess, resolveInsidePlugin, serviceStateKey, spawnUtilityProcess, widenedFsScope } from "./plugin-runtime-support";
 import type { LoadedPlugin, PluginApiError } from "./plugin-runtime-support";
 
-type RuntimeHost = Pick<PluginRuntime, "devPlugins" | "loaded" | "mcpCalls" | "reloading" | "restarting" | "restarts" | "serviceStates" | "services" | "toolInvocations" | "watcher" | "cancelRestarts" | "clearContributions" | "declaredServices" | "dispatchHostCall" | "disposePlugin" | "disposeWatchers" | "handleChildExit" | "handleChildMessage" | "loadFromPath" | "markServices" | "pluginDataDir" | "registerAgentExtensions" | "registerDeclaredShortcuts" | "registerMcpServers" | "registerSkills" | "registerThemes" | "rejectPending" | "restartAfterCrash" | "scheduleHealthyReset" | "sendToChild" | "setServiceState" | "startServices" | "stopServices" | "superviseCrash" | "unload">;
+type RuntimeHost = Pick<RuntimeInternals, "devPlugins" | "loaded" | "mcpCalls" | "reloading" | "restarting" | "restarts" | "serviceStates" | "services" | "toolInvocations" | "watcher" | "cancelRestarts" | "clearContributions" | "declaredServices" | "dispatchHostCall" | "disposePlugin" | "disposeWatchers" | "handleChildExit" | "handleChildMessage" | "loadFromPath" | "markServices" | "pluginDataDir" | "registerAgentExtensions" | "registerDeclaredShortcuts" | "registerMcpServers" | "registerSkills" | "registerThemes" | "rejectPending" | "restartAfterCrash" | "scheduleHealthyReset" | "sendToChild" | "setServiceState" | "startServices" | "stopServices" | "superviseCrash" | "unload">;
 
 /**
    * Start the plugin's resident services once `onLoad` returned, so the plugin
@@ -100,7 +100,7 @@ export async function startServicesImpl(rtHost: RuntimeHost, loaded: LoadedPlugi
     }
     // Surviving the grace window means the backoff can start from zero again.
     if (restarts > 0) rtHost.scheduleHealthyReset(pluginId);
-  
+
 }
 
 /** Ask the child to stop its services, then forget them: the plugin is going. */
@@ -131,7 +131,7 @@ export async function stopServicesImpl(rtHost: RuntimeHost, loaded: LoadedPlugin
         ts: Date.now(),
       });
     }
-  
+
 }
 
 export function markServicesImpl(rtHost: RuntimeHost, loaded: LoadedPlugin, state: PluginServiceStatus["state"], restarts: number, message?: string): void {
@@ -145,7 +145,7 @@ export function markServicesImpl(rtHost: RuntimeHost, loaded: LoadedPlugin, stat
         ...(message ? { message } : {}),
       });
     }
-  
+
 }
 
 /**
@@ -197,7 +197,7 @@ export function superviseCrashImpl(rtHost: RuntimeHost, loaded: LoadedPlugin, co
       record.timer = undefined;
       void rtHost.restartAfterCrash(loaded, record.attempts);
     }, delayMs);
-  
+
 }
 
 export async function restartAfterCrashImpl(rtHost: RuntimeHost, loaded: LoadedPlugin, attempt: number): Promise<void> {
@@ -228,7 +228,7 @@ export async function restartAfterCrashImpl(rtHost: RuntimeHost, loaded: LoadedP
     } finally {
       rtHost.restarting.delete(pluginId);
     }
-  
+
 }
 
 export function handleChildExitImpl(rtHost: RuntimeHost, loaded: LoadedPlugin, code: number): void {
@@ -271,7 +271,7 @@ export function handleChildExitImpl(rtHost: RuntimeHost, loaded: LoadedPlugin, c
       ...(exitCodeHex ? { exitCodeHex } : {}),
     });
     rtHost.superviseCrash(loaded, code);
-  
+
 }
 
 export function handleChildMessageImpl(rtHost: RuntimeHost, loaded: LoadedPlugin, message: any): void {
@@ -317,7 +317,7 @@ export function handleChildMessageImpl(rtHost: RuntimeHost, loaded: LoadedPlugin
           }),
         );
     }
-  
+
 }
 
 // --- plugin host process plumbing -------------------------------------
@@ -368,7 +368,7 @@ export function sendToChildImpl(rtHost: RuntimeHost, loaded: LoadedPlugin, messa
         loaded.pending.get(id)?.reject(error instanceof Error ? error : new Error(String(error)));
       }
     });
-  
+
 }
 
 /**
@@ -410,7 +410,7 @@ export async function disposeAllImpl(rtHost: RuntimeHost): Promise<void> {
     }
     rtHost.loaded.clear();
     rtHost.serviceStates.clear();
-  
+
 }
 
 /** Stop one plugin's services and run its unload hook, for `disposeAll`. */
@@ -433,7 +433,7 @@ export async function disposePluginImpl(rtHost: RuntimeHost, loaded: LoadedPlugi
     loaded.agentSubscriptions.clear();
     rtHost.rejectPending(loaded, apiError("PLUGIN_UNLOADED", `plugin unloaded: ${pluginId}`));
     rtHost.clearContributions(pluginId);
-  
+
 }
 
 /** Deregister contributions, run `onUnload` in the child, then stop it. */
@@ -481,7 +481,7 @@ export async function unloadImpl(rtHost: RuntimeHost, pluginId: string): Promise
     if (loaded) {
       rtHost.services.audit?.({ pluginId, api: "plugin.unload", ok: true, ts: Date.now() });
     }
-  
+
 }
 
 /**
@@ -536,7 +536,7 @@ export async function reloadDevPluginImpl(rtHost: RuntimeHost, pluginId: string)
     } finally {
       rtHost.reloading.delete(pluginId);
     }
-  
+
 }
 
 /**
@@ -555,7 +555,7 @@ export function watchDevPluginImpl(rtHost: RuntimeHost, pluginId: string): void 
       fs: loaded.fsPolicy,
     });
     rtHost.watcher.add(pluginId, loaded.path);
-  
+
 }
 
 /**
@@ -713,5 +713,5 @@ export async function loadFromPathImpl(rtHost: RuntimeHost, pluginPath: string, 
       ts: Date.now(),
     });
     return manifest;
-  
+
 }

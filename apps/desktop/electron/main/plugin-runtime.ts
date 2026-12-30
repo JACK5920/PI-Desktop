@@ -1,21 +1,13 @@
-// PluginRuntime orchestrates plugin runtime behaviour on top of the
-// helpers in plugin-runtime-support.ts. Top-level helpers, constants and types live
-// there and are re-exported here so existing imports keep working.
-
-import { createPluginSecretsApi } from "./plugin-secrets";
-import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync, realpathSync, statSync, rmSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, writeFileSync, realpathSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
-import { open as openFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { pluginNetFetch, parseFetchRedirect } from "./plugin-net-fetch";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { LoadedSkillDocument } from "./skill-document";
 import { assertLocalPluginRoot, pluginFsReadOptions, readRemotePluginFiles } from "./plugin-remote-files";
-import { getModuleDirectory } from "./module-path";
 import { SESSION_WRITE_GRANTS, resolveSessionScope, type SessionAccessScope, type SessionAccessVerb, type SessionWriteApi } from "./plugin-session-access";
-import { busTopicAllowed, isDeniedFsPath, isFsPathInScope, isValidBusTopic, isValidBusTopicPattern, isNetSocketUrlAllowedWithGrant, isNetUrlAllowedWithGrant, matchesBusTopic, matchFsGlob, normalizeFsPath, parseNetDomains, parseSkillFrontmatter, PLUGIN_FS_LIST_MAX_ENTRIES, pluginMcpToolKey, pluginSkillId, pluginThemeId, pluginToolName, resolveFsAccess, resolveMcpRefs, isExternalThemeAssetPath, normalizeThemeAssetPath, sanitizeThemeCss, skillIdFromPath, themeAssetUrl, formatPluginThemeVariables, normalizePluginThemeVariableValues, validatePluginThemeVariables, THEME_ASSET_MAX_BYTES, THEME_CSS_MAX_BYTES, resolvePluginLocalizedString, validateManifest, validateMcpServer, type PluginActiveSession, type PluginCompleteInput, type PluginCompleteResult, type PluginFsMode, type PluginFsPolicy, type PluginFsRule, type PluginFsReadOptions, type PluginLlmContext, type PluginManifest, type PluginNativeNotificationInput, type PluginNetEgressGrant, type PluginProviderOAuthEvent, type PluginProviderOAuthPrompt, type PluginProviderOAuthRequest, type PluginProviderContrib, type PluginRevealViewInput, type PluginServiceContrib, type PluginSettingContrib, type PluginComposerTransformInput, type PluginComposerSuggestInput, type PluginComposerSuggestResult, type PluginComposerClearSuggestionInput, type PluginModelContextInput, type PluginSkillContrib, type PluginThemeVariableContrib } from "@pi-desktop/plugin-sdk";
-import { isAllowedKeybinding, isReservedKeybinding, normalizeKeybinding, type PluginRendererDescriptor, type PluginServiceStatus, type PluginSettingDefinition, type PluginComposerTransformMeta, BUILTIN_SPEECH_PROTOCOL_IDS } from "@pi-desktop/shared";
-import { previewFile, resolveRealPathForCreateWithinRoot, resolveRealPathWithinRoot, resolveWithinRoot } from "@pi-desktop/host-runtime";
+import { busTopicAllowed, isDeniedFsPath, isFsPathInScope, isValidBusTopic, isValidBusTopicPattern, isNetSocketUrlAllowedWithGrant, isNetUrlAllowedWithGrant, matchesBusTopic, normalizeFsPath, parseNetDomains, parseSkillFrontmatter, pluginMcpToolKey, pluginSkillId, pluginThemeId, pluginToolName, resolveMcpRefs, isExternalThemeAssetPath, normalizeThemeAssetPath, sanitizeThemeCss, skillIdFromPath, themeAssetUrl, formatPluginThemeVariables, normalizePluginThemeVariableValues, THEME_ASSET_MAX_BYTES, THEME_CSS_MAX_BYTES, resolvePluginLocalizedString, validateManifest, validateMcpServer, type PluginActiveSession, type PluginCompleteInput, type PluginCompleteResult, type PluginFsMode, type PluginFsPolicy, type PluginFsRule, type PluginFsReadOptions, type PluginLlmContext, type PluginManifest, type PluginNetEgressGrant, type PluginProviderOAuthRequest, type PluginProviderContrib, type PluginRevealViewInput, type PluginServiceContrib, type PluginSettingContrib, type PluginComposerTransformInput, type PluginComposerSuggestInput, type PluginComposerSuggestResult, type PluginComposerClearSuggestionInput, type PluginModelContextInput, type PluginSkillContrib, type PluginThemeVariableContrib } from "@pi-desktop/plugin-sdk";
+import { isAllowedKeybinding, isReservedKeybinding, normalizeKeybinding, type PluginRendererDescriptor, type PluginServiceStatus, type PluginSettingDefinition, type PluginComposerTransformMeta } from "@pi-desktop/shared";
+import { resolveRealPathForCreateWithinRoot, resolveRealPathWithinRoot, resolveWithinRoot } from "@pi-desktop/host-runtime";
 import { readThemeAssetBytes, resolveAbsoluteThemeAssetPath, resolvePackageThemeAssetPath, themeAssetGroupWithinBudget } from "./plugin-theme-assets.js";
 import { desktopDataDir } from "./data-paths";
 import { McpServerClient } from "./plugin-mcp";
@@ -24,22 +16,32 @@ import { pluginWorkspaceForCall, pluginWorkspacePath } from "./plugin-workspace-
 import { McpCallRegistry } from "./mcp-call-registry";
 import { RendererCallRelay, rendererDescriptorFor, resolveRendererSourcePath } from "./plugin-renderer-extension";
 import { DevPluginWatcher, type DevPluginWatcherDeps } from "./plugin-watcher";
-import { parseAllowedExternalUrl } from "./safe-open-external";
-import { managedPresentationEvent } from "./plugin-managed-events";
-import type { McpControlInvokeInput } from "./mcp-control";
-import { PluginSocketError, type PluginSocketEvent } from "./plugin-websocket";
+import { type PluginSocketEvent } from "./plugin-websocket";
 import { PluginShortcutError, type PluginShortcutEntry } from "./plugin-shortcut-registry";
-import { repairImportedExtensionWrapper } from "./imported-plugin-wrapper";
-import { migrateLegacyPromptEnhancementSettings, PROMPT_ENHANCEMENT_PLUGIN_ID } from "./plugin-prompt-enhancement-migration";
-
-import { AUDIO_PLAYBACK_APIS, BUS_RATE_WINDOW_MS, COMPLETE_RATE_WINDOW_MS, DELETE_RATE_WINDOW_MS, GLOB_SKIP_DIRS, HOST_API_ALLOWLIST, MAX_BUS_PAYLOAD_BYTES, MAX_BUS_PUBLISH_PER_WINDOW, MAX_BUS_SUBSCRIPTIONS_PER_PLUGIN, MAX_COMPLETES_PER_WINDOW, MAX_COMPLETE_MESSAGE_CHARS, MAX_COMPLETE_SYSTEM_CHARS, MAX_COMPOSER_TRANSFORM_TEXT_LENGTH, MAX_DELETES_PER_WINDOW, MAX_FS_READ_RANGE_BYTES, MAX_GLOB_MATCHES, MAX_MCP_SERVERS_PER_PLUGIN, MAX_SERVICES_PER_PLUGIN, MAX_SERVICE_RESTARTS, MAX_SESSION_ID_CHARS, MAX_SKILLS_PER_PLUGIN, MAX_SKILL_BYTES, MAX_SKILL_DESCRIPTION_CHARS, MAX_VIEW_LOCATION_CHARS, MAX_WRITE_LEDGER_ENTRIES, PANEL_SKILL_CHANNELS, PLUGIN_COMMAND_TIMEOUT_MS, PLUGIN_COMPLETE_TIMEOUT_MS, PLUGIN_COMPOSER_TRANSFORM_TIMEOUT_MS, PLUGIN_DISPOSE_ALL_TIMEOUT_MS, PLUGIN_HOOK_TIMEOUT_MS, PLUGIN_LOAD_TIMEOUT_MS, PLUGIN_PANEL_TIMEOUT_MS, PLUGIN_PROVIDER_OAUTH_TIMEOUT_MS, PLUGIN_SHUTDOWN_HOOK_TIMEOUT_MS, PLUGIN_TOOL_TIMEOUT_MS, PLUGIN_UNLOAD_HOOK_TIMEOUT_MS, SERVICE_HEALTHY_MS, SERVICE_RESTART_BASE_MS, SERVICE_RESTART_MAX_DELAY_MS, SERVICE_START_TIMEOUT_MS, THEME_LOCAL_ID_PATTERN, THEME_VARIABLES_SETTINGS_KEY, WRITE_LEDGER_FILE, apiError, busSubscribeAllowed, childExitHex, childExitLabel, childExitUnsigned, composerSuggestionText, composerSuggestionTtl, netFetchAuditEntry, normalizeManagedAttachments, normalizePlanSafeActions, normalizePluginMessageWriteInput, normalizePluginSessionInput, normalizePluginUsageListTurnsInput, parseSpeechAdapterReply, pluginCallErrorCode, readDeclaredAccess, realpathOrSelf, resolveInsidePlugin, resolveThemeAssets, resolveWindowBackground, resolveWindowCornerRadius, serviceStateKey, spawnUtilityProcess, widenedFsScope } from "./plugin-runtime-support";
+import { AUDIO_PLAYBACK_APIS, BUS_RATE_WINDOW_MS, COMPLETE_RATE_WINDOW_MS, DELETE_RATE_WINDOW_MS, MAX_BUS_PAYLOAD_BYTES, MAX_BUS_PUBLISH_PER_WINDOW, MAX_BUS_SUBSCRIPTIONS_PER_PLUGIN, MAX_COMPLETES_PER_WINDOW, MAX_COMPLETE_MESSAGE_CHARS, MAX_COMPLETE_SYSTEM_CHARS, MAX_COMPOSER_TRANSFORM_TEXT_LENGTH, MAX_DELETES_PER_WINDOW, MAX_MCP_SERVERS_PER_PLUGIN, MAX_SERVICES_PER_PLUGIN, MAX_SERVICE_RESTARTS, MAX_SESSION_ID_CHARS, MAX_SKILLS_PER_PLUGIN, MAX_SKILL_BYTES, MAX_SKILL_DESCRIPTION_CHARS, MAX_VIEW_LOCATION_CHARS, MAX_WRITE_LEDGER_ENTRIES, PANEL_SKILL_CHANNELS, PLUGIN_COMPLETE_TIMEOUT_MS, PLUGIN_COMPOSER_TRANSFORM_TIMEOUT_MS, PLUGIN_PANEL_TIMEOUT_MS, PLUGIN_PROVIDER_OAUTH_TIMEOUT_MS, SERVICE_HEALTHY_MS, THEME_LOCAL_ID_PATTERN, THEME_VARIABLES_SETTINGS_KEY, WRITE_LEDGER_FILE, apiError, busSubscribeAllowed, composerSuggestionText, composerSuggestionTtl, normalizeManagedAttachments, parseSpeechAdapterReply, realpathOrSelf, resolveInsidePlugin, resolveThemeAssets, resolveWindowBackground, resolveWindowCornerRadius, serviceStateKey, widenedFsScope } from "./plugin-runtime-support";
 import type { BusSubscription, LoadedPlugin, PluginApiError, PluginHostServices, PluginOAuthProvider, PluginPanelBridgeContext, RegisteredAgentExtension, RegisteredCommand, RegisteredPluginSkill, RegisteredPluginTheme, RegisteredPluginTool, RestartRecord } from "./plugin-runtime-support";
 import { startServicesImpl, stopServicesImpl, markServicesImpl, superviseCrashImpl, restartAfterCrashImpl, handleChildExitImpl, handleChildMessageImpl, sendToChildImpl, disposeAllImpl, disposePluginImpl, unloadImpl, reloadDevPluginImpl, watchDevPluginImpl, loadFromPathImpl } from "./plugin-runtime-lifecycle.js";
+import { dispatchHostCallImpl } from "./plugin-runtime-dispatch";
+import { interfaceHostApi } from "./plugin-host-interface";
+import { filesHostApi } from "./plugin-host-files";
+import { systemHostApi } from "./plugin-host-system";
+// PluginRuntime orchestrates plugin runtime behaviour on top of the
+// helpers in plugin-runtime-support.ts. Top-level helpers, constants and types live
+// there and are re-exported here so existing imports keep working.
+
+
 
 export { PLUGIN_COMPLETE_TIMEOUT_MS, MAX_DELETES_PER_WINDOW, MAX_COMPLETES_PER_WINDOW, MAX_COMPLETE_SYSTEM_CHARS, MAX_COMPLETE_MESSAGE_CHARS, widenedFsScope, readDevPluginDeclaration, resolveInsidePlugin } from "./plugin-runtime-support";
 export type { RegisteredCommand, RegisteredPluginTool, RegisteredAgentExtension, RegisteredPluginSkill, RegisteredPluginTheme, PluginPanelRequest, PluginPanelBridgeContext, PluginProcessHandle, PluginProcessSpawner, PluginFsConsentRequest, PluginFsConsentAnswer, PluginDesktopConsentRequest, PluginHostServices, PluginOAuthProvider } from "./plugin-runtime-support";
 
+import type { RuntimeInternals } from "./plugin-runtime-internal";
+
 export class PluginRuntime {
+  // Only the owner can pass its live state to the extracted modules. Never copy fields or rebind callbacks.
+  private get internals(): RuntimeInternals {
+    return this as unknown as RuntimeInternals;
+  }
+
   private commands = new Map<string, RegisteredCommand>();
   private tools = new Map<string, RegisteredPluginTool>();
   private speechAdapters = new Map<string, {
@@ -59,12 +61,12 @@ export class PluginRuntime {
   private themeAssets = new Map<string, Map<string, string>>();
   private themeAssetGroups = new Map<string, Map<string, ReadonlyMap<string, string>>>();
   private mcpClients = new Map<string, McpServerClient[]>();
-  readonly mcpCalls = new McpCallRegistry();
-  serviceStates = new Map<string, PluginServiceStatus>();
-  restarts = new Map<string, RestartRecord>();
+  private readonly mcpCalls = new McpCallRegistry();
+  private serviceStates = new Map<string, PluginServiceStatus>();
+  private restarts = new Map<string, RestartRecord>();
   private busSubscriptions = new Map<string, BusSubscription>();
   private busRate = new Map<string, { windowStart: number; count: number }>();
-  readonly toolInvocations = new PluginToolInvocations();
+  private readonly toolInvocations = new PluginToolInvocations();
   private readonly rendererCalls = new RendererCallRelay();
   private completeRate = new Map<string, { windowStart: number; count: number }>();
   /**
@@ -77,22 +79,22 @@ export class PluginRuntime {
   private writeLedgers = new Map<string, Record<string, number>>();
   private nextBusSubscription = 1;
   /** Plugins being reloaded by the supervisor; their backoff must survive. */
-  restarting = new Set<string>();
-  loaded = new Map<string, LoadedPlugin>();
+  private restarting = new Set<string>();
+  private loaded = new Map<string, LoadedPlugin>();
   private toasts: Array<{ message: string; level?: string }> = [];
-  services: PluginHostServices;
+  private services: PluginHostServices;
   /**
    * Development plugins under watch, with the permission ceiling the user
    * approved when they picked the folder. Survives a failed reload so the fix
    * that follows a syntax error still gets picked up.
    */
-  devPlugins = new Map<
+  private devPlugins = new Map<
     string,
     { path: string; permissions: string[]; fs: PluginFsPolicy }
   >();
   /** Plugin ids inside `reloadDevPlugin`, whose watch must outlive the unload. */
-  reloading = new Set<string>();
-  watcher: DevPluginWatcher;
+  private reloading = new Set<string>();
+  private watcher: DevPluginWatcher;
 
   constructor(
     services?: Partial<PluginHostServices>,
@@ -777,7 +779,7 @@ export class PluginRuntime {
    * failure anywhere rolls the whole load back (spec 05 §7).
    */
   async loadFromPath(pluginPath: string, grantedPermissions?: string[], options: { development?: boolean } = {}): Promise<PluginManifest> {
-    return loadFromPathImpl(this, pluginPath, grantedPermissions, options);
+    return loadFromPathImpl(this.internals, pluginPath, grantedPermissions, options);
   }
 
 
@@ -788,7 +790,7 @@ export class PluginRuntime {
   }
 /** Deregister contributions, run `onUnload` in the child, then stop it. */
   async unload(pluginId: string): Promise<void> {
-    return unloadImpl(this, pluginId);
+    return unloadImpl(this.internals, pluginId);
   }
 
 /**
@@ -799,7 +801,7 @@ export class PluginRuntime {
    * the folder, and no file edit may widen them.
    */
   watchDevPlugin(pluginId: string): void {
-    watchDevPluginImpl(this, pluginId);
+    watchDevPluginImpl(this.internals, pluginId);
   }
 
 
@@ -837,12 +839,12 @@ export class PluginRuntime {
    * `onUnload` must never be the reason the app appears to hang on quit.
    */
   async disposeAll(): Promise<void> {
-    return disposeAllImpl(this);
+    return disposeAllImpl(this.internals);
   }
 
 /** Stop one plugin's services and run its unload hook, for `disposeAll`. */
-  async disposePlugin(loaded: LoadedPlugin): Promise<void> {
-    return disposePluginImpl(this, loaded);
+  private async disposePlugin(loaded: LoadedPlugin): Promise<void> {
+    return disposePluginImpl(this.internals, loaded);
   }
 
 /**
@@ -854,7 +856,7 @@ export class PluginRuntime {
    * picked up like any other.
    */
   async reloadDevPlugin(pluginId: string): Promise<void> {
-    return reloadDevPluginImpl(this, pluginId);
+    return reloadDevPluginImpl(this.internals, pluginId);
   }
 
 
@@ -1055,12 +1057,12 @@ export class PluginRuntime {
     }
   }
 // --- plugin host process plumbing -------------------------------------
-  sendToChild(loaded: LoadedPlugin, message: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
-    return sendToChildImpl(this, loaded, message, timeoutMs, signal);
+  private sendToChild(loaded: LoadedPlugin, message: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
+    return sendToChildImpl(this.internals, loaded, message, timeoutMs, signal);
   }
 
-  handleChildMessage(loaded: LoadedPlugin, message: any): void {
-    handleChildMessageImpl(this, loaded, message);
+  private handleChildMessage(loaded: LoadedPlugin, message: any): void {
+    handleChildMessageImpl(this.internals, loaded, message);
   }
 
 
@@ -1068,703 +1070,15 @@ export class PluginRuntime {
    * The broker: every plugin API call crosses here, so the permission gateway
    * and the allowlist run in the host, never in plugin-controlled code.
    */
-  async dispatchHostCall(
+  private async dispatchHostCall(
     loaded: LoadedPlugin,
     api: string,
     args: unknown[],
   ): Promise<unknown> {
-    const pluginId = loaded.manifest.id;
-    switch (api) {
-      case "commands.register": {
-        const descriptor = (args[0] ?? {}) as {
-          id?: string;
-          title?: string;
-          keywords?: string[];
-          category?: string;
-        };
-        const id = String(descriptor.id ?? "");
-        if (!id) throw apiError("INVALID_ARGUMENT", "command.id is required");
-        const existing = this.commands.get(id);
-        if (existing && existing.pluginId !== pluginId) {
-          throw apiError("CONFLICT", `command is registered by another plugin: ${id}`);
-        }
-        this.commands.set(id, {
-          id,
-          title: String(descriptor.title ?? id),
-          category: descriptor.category,
-          keywords: descriptor.keywords,
-          pluginId,
-          run: async () => {
-            const target = this.loaded.get(pluginId);
-            if (!target?.child) throw apiError("NOT_FOUND", `plugin not loaded: ${pluginId}`);
-            await this.sendToChild(
-              target,
-              { t: "call", method: "command.run", payload: { id } },
-              PLUGIN_COMMAND_TIMEOUT_MS,
-            );
-          },
-        });
-        return { ok: true };
-      }
-      case "commands.unregister": {
-        const id = String(args[0] ?? "");
-        const command = this.commands.get(id);
-        if (command && command.pluginId !== pluginId) {
-          throw apiError("PERMISSION_DENIED", `command belongs to another plugin: ${id}`);
-        }
-        this.commands.delete(id);
-        return { ok: true };
-      }
-      case "keyboard.registerGlobalShortcut": {
-        this.assertPermission(loaded, "keyboard.globalShortcut");
-        const descriptor = (args[0] ?? {}) as {
-          id?: string;
-          accelerator?: string;
-          command?: string;
-        };
-        return this.registerShortcut(loaded, {
-          id: String(descriptor.id ?? ""),
-          accelerator: String(descriptor.accelerator ?? ""),
-          command: String(descriptor.command ?? ""),
-        });
-      }
-      case "keyboard.unregisterGlobalShortcut": {
-        this.assertPermission(loaded, "keyboard.globalShortcut");
-        const registry = this.services.pluginShortcuts;
-        if (!registry) {
-          throw apiError("UNSUPPORTED", "global shortcuts are unavailable in this host");
-        }
-        const id = String(args[0] ?? "");
-        if (!id) throw apiError("INVALID_ARGUMENT", "shortcut.id is required");
-        const removed = registry.unregister(pluginId, id);
-        this.services.audit?.({
-          pluginId,
-          api: "keyboard.globalShortcut.unregister",
-          ok: removed,
-          ...(removed ? {} : { errorCode: "NOT_FOUND" }),
-          ts: Date.now(),
-        });
-        return { ok: removed };
-      }
-      case "keyboard.listGlobalShortcuts": {
-        this.assertPermission(loaded, "keyboard.globalShortcut");
-        const registry = this.services.pluginShortcuts;
-        if (!registry) return [];
-        return registry.list(pluginId).map((entry) => ({
-          id: entry.id,
-          accelerator: entry.accelerator,
-          command: entry.command,
-          registered: true,
-        }));
-      }
-      case "net.websocket.connect": {
-        this.assertPermission(loaded, "net.websocket");
-        const descriptor = (args[0] ?? {}) as {
-          url?: string;
-          headers?: Record<string, string>;
-          protocols?: string[];
-          timeoutMs?: number;
-        };
-        const url = String(descriptor.url ?? "");
-        const registry = this.services.pluginSockets;
-        if (!registry) {
-          throw apiError("UNSUPPORTED", "real-time connections are unavailable in this host");
-        }
-        // Same allowlist, same chokepoint: a socket to an undeclared host is
-        // refused before the transport is asked to open anything.
-        this.assertSocketEgress(loaded, url);
-        try {
-          const result = await registry.connect({
-            pluginId,
-            url,
-            headers: descriptor.headers,
-            protocols: descriptor.protocols,
-            timeoutMs:
-              typeof descriptor.timeoutMs === "number" ? descriptor.timeoutMs : undefined,
-          });
-          this.services.audit?.({
-            pluginId,
-            api: "net.websocket.connect",
-            ok: true,
-            ts: Date.now(),
-            url,
-            socketId: result.socketId,
-          });
-          return result;
-        } catch (error) {
-          const code =
-            error instanceof PluginSocketError ? error.code : "CONNECT_FAILED";
-          this.services.audit?.({
-            pluginId,
-            api: "net.websocket.connect",
-            ok: false,
-            errorCode: code,
-            ts: Date.now(),
-            url,
-          });
-          throw apiError(code, (error as Error).message);
-        }
-      }
-      case "net.websocket.send": {
-        this.assertPermission(loaded, "net.websocket");
-        const registry = this.services.pluginSockets;
-        if (!registry) {
-          throw apiError("UNSUPPORTED", "real-time connections are unavailable in this host");
-        }
-        const descriptor = (args[0] ?? {}) as {
-          socketId?: string;
-          data?: string | Uint8Array;
-        };
-        try {
-          registry.send({
-            pluginId,
-            socketId: String(descriptor.socketId ?? ""),
-            data: descriptor.data ?? "",
-          });
-          return { ok: true };
-        } catch (error) {
-          // Sends are frequent enough that auditing every one would drown the
-          // log; only refusals are recorded, and they name no payload.
-          if (error instanceof PluginSocketError) {
-            this.services.audit?.({
-              pluginId,
-              api: "net.websocket.send",
-              ok: false,
-              errorCode: error.code,
-              ts: Date.now(),
-            });
-            throw apiError(error.code, error.message);
-          }
-          throw error;
-        }
-      }
-      case "net.websocket.close": {
-        this.assertPermission(loaded, "net.websocket");
-        const registry = this.services.pluginSockets;
-        if (!registry) {
-          throw apiError("UNSUPPORTED", "real-time connections are unavailable in this host");
-        }
-        const descriptor = (args[0] ?? {}) as {
-          socketId?: string;
-          code?: number;
-          reason?: string;
-        };
-        try {
-          registry.close({
-            pluginId,
-            socketId: String(descriptor.socketId ?? ""),
-            code: typeof descriptor.code === "number" ? descriptor.code : undefined,
-            reason: typeof descriptor.reason === "string" ? descriptor.reason : undefined,
-          });
-          this.services.audit?.({
-            pluginId,
-            api: "net.websocket.close",
-            ok: true,
-            ts: Date.now(),
-            socketId: descriptor.socketId,
-          });
-          return { ok: true };
-        } catch (error) {
-          const code = error instanceof PluginSocketError ? error.code : "NOT_FOUND";
-          this.services.audit?.({
-            pluginId,
-            api: "net.websocket.close",
-            ok: false,
-            errorCode: code,
-            ts: Date.now(),
-          });
-          throw apiError(code, (error as Error).message);
-        }
-      }
-      case "agent.registerTool": {
-        this.assertPermission(loaded, "agent.tool.register");
-        const descriptor = (args[0] ?? {}) as {
-          name?: string;
-          description?: string;
-          risk?: string;
-          schema?: unknown;
-          planSafeActions?: unknown;
-        };
-        const name = String(descriptor.name ?? "");
-        if (!name) throw apiError("INVALID_ARGUMENT", "tool.name is required");
-        const fullName = pluginToolName(pluginId, name);
-        const planSafeActions = normalizePlanSafeActions(
-          descriptor.planSafeActions,
-          descriptor.schema,
-          name,
-        );
-        this.tools.set(fullName, {
-          fullName,
-          pluginId,
-          name,
-          description: String(descriptor.description ?? ""),
-          risk: descriptor.risk,
-          schema: descriptor.schema,
-          planSafeActions,
-          execute: async (toolArgs, ctx) => {
-            // Plan/Goal mode only allows declared plan-safe actions. The
-            // runtime normally hides unsafe tools from the model, but the
-            // host must still reject a stray call (ADR 0211).
-            if (ctx?.mode === "plan" || ctx?.mode === "goal") {
-              const allowed = planSafeActions;
-              if (allowed.length === 0) {
-                throw apiError(
-                  "PERMISSION_DENIED",
-                  `plugin tool ${name} is not available in ${ctx.mode} mode`,
-                );
-              }
-              const action =
-                toolArgs && typeof toolArgs === "object" && !Array.isArray(toolArgs)
-                  ? (toolArgs as { action?: unknown }).action
-                  : undefined;
-              if (typeof action !== "string" || !allowed.includes(action)) {
-                throw apiError(
-                  "PERMISSION_DENIED",
-                  `plugin tool ${name} action ${JSON.stringify(action)} is not allowed in ${ctx.mode} mode`,
-                );
-              }
-            }
-            const target = this.loaded.get(pluginId);
-            if (!target?.child || target !== loaded || target.disposing) {
-              throw apiError("NOT_FOUND", `plugin not loaded: ${pluginId}`);
-            }
-            const sessionId = String(ctx?.sessionId ?? "");
-            const invocation = this.toolInvocations.begin(target, {
-              pluginId,
-              sessionId,
-              toolName: name,
-              turnId: ctx?.turnId,
-              signal: ctx?.signal,
-            });
-            try {
-              return await this.sendToChild(
-                  target,
-                  {
-                    t: "call",
-                    method: "tool.execute",
-                    invocationId: invocation.id,
-                    payload: {
-                      name,
-                      args: toolArgs,
-                      sessionId,
-                      turnId: ctx?.turnId,
-                      mode: ctx?.mode,
-                      modelKey: ctx?.modelKey,
-                      thinkingLevel: ctx?.thinkingLevel,
-                    },
-                  },
-                  PLUGIN_TOOL_TIMEOUT_MS,
-                  invocation.signal,
-              );
-            } catch (error) {
-              this.toolInvocations.cancel(invocation, error);
-              throw error;
-            } finally {
-              this.toolInvocations.finish(invocation);
-            }
-          },
-        });
-        return { ok: true };
-      }
-      case "agent.unregisterTool": {
-        this.tools.delete(pluginToolName(pluginId, String(args[0] ?? "")));
-        return { ok: true };
-      }
-      case "speech.registerAdapter": {
-        this.assertPermission(loaded, "speech.adapter.register");
-        const descriptor = (args[0] ?? {}) as {
-          protocol?: string;
-          label?: string;
-          roles?: unknown;
-        };
-        const protocol = String(descriptor.protocol ?? "").trim();
-        if (!/^[a-z][a-z0-9._-]{0,63}$/.test(protocol)) {
-          throw apiError("INVALID_ARGUMENT", "speech protocol is invalid");
-        }
-        if ((BUILTIN_SPEECH_PROTOCOL_IDS as readonly string[]).includes(protocol)) {
-          throw apiError("CONFLICT", "speech protocol is reserved");
-        }
-        const existing = this.speechAdapters.get(protocol);
-        if (existing && existing.pluginId !== pluginId) {
-          throw apiError("CONFLICT", `speech protocol in use: ${protocol}`);
-        }
-        const roles = Array.isArray(descriptor.roles)
-          ? descriptor.roles.filter((role): role is "transcribe" | "synthesize" =>
-              role === "transcribe" || role === "synthesize",
-            )
-          : [];
-        if (roles.length === 0) throw apiError("INVALID_ARGUMENT", "speech roles are required");
-        this.speechAdapters.set(protocol, {
-          protocol,
-          label: String(descriptor.label ?? protocol),
-          roles: [...new Set(roles)],
-          pluginId,
-        });
-        this.services.audit?.({
-          pluginId,
-          api: "speech.registerAdapter",
-          ok: true,
-          ts: Date.now(),
-          protocol,
-        });
-        return { ok: true };
-      }
-      case "speech.unregisterAdapter": {
-        const protocol = String(args[0] ?? "").trim();
-        const existing = this.speechAdapters.get(protocol);
-        if (existing?.pluginId === pluginId) this.speechAdapters.delete(protocol);
-        return { ok: true };
-      }
-      case "models.list": {
-        this.assertPermission(loaded, "models.list");
-        const models = (await this.services.listModels?.()) ?? [];
-        this.services.audit?.({
-          pluginId,
-          api: "models.list",
-          ok: true,
-          count: models.length,
-          ts: Date.now(),
-        });
-        return models;
-      }
-      case "session.getLlmContext": {
-        return this.readSessionContext(loaded);
-      }
-      case "session.getActive": {
-        // The selected session, not a session the plugin names: the host
-        // reports what the user is looking at and refuses to address anything
-        // else (spec 07-plugins/03 §session).
-        return this.readActiveSession(loaded);
-      }
-      case "session.getAutoTitleContext": {
-        this.assertPermission(loaded, "session.autoTitle");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        const sessionId = typeof input.sessionId === "string" ? input.sessionId.trim() : "";
-        if (!sessionId || sessionId.length > 128) {
-          throw apiError("INVALID_PARAMS", "sessionId must be a non-empty string");
-        }
-        if (!this.services.session?.getAutoTitleContext) {
-          throw apiError("UNSUPPORTED", "host api not available: session.getAutoTitleContext");
-        }
-        const context = await this.services.session.getAutoTitleContext(
-          loaded.manifest.id,
-          { sessionId },
-        );
-        this.services.audit?.({
-          pluginId,
-          api,
-          ok: true,
-          sessionId,
-          ts: Date.now(),
-        });
-        return context;
-      }
-      case "session.setAutoTitle": {
-        this.assertPermission(loaded, "session.autoTitle");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        const sessionId = typeof input.sessionId === "string" ? input.sessionId.trim() : "";
-        const expectedTitle = typeof input.expectedTitle === "string" ? input.expectedTitle : "";
-        const title = typeof input.title === "string" ? input.title : "";
-        if (!sessionId || sessionId.length > 128 || !expectedTitle || !title) {
-          throw apiError("INVALID_PARAMS", "sessionId, expectedTitle and title are required");
-        }
-        if ([...expectedTitle].length > 80 || [...title].length > 80) {
-          throw apiError("LIMIT_EXCEEDED", "session title exceeds 80 characters");
-        }
-        if (!this.services.session?.setAutoTitle) {
-          throw apiError("UNSUPPORTED", "host api not available: session.setAutoTitle");
-        }
-        const result = await this.services.session.setAutoTitle(loaded.manifest.id, {
-          sessionId,
-          expectedTitle,
-          title,
-        }) as { updated?: unknown };
-        this.services.audit?.({
-          pluginId,
-          api,
-          ok: true,
-          sessionId,
-          updated: result?.updated === true,
-          ts: Date.now(),
-        });
-        return result;
-      }
-      case "session.emitManagedEvent": {
-        this.assertPermission(loaded, "session.manage.own");
-        const event = managedPresentationEvent(args[0]);
-        const session = this.services.session;
-        if (!session?.managedOwner || !session.emitManagedEvent) throw apiError("UNSUPPORTED", "Managed presentation is unavailable");
-        const owner = await session.managedOwner(event.sessionId);
-        this.assertPermission(loaded, "session.manage.own");
-        if (loaded.disposing || this.loaded.get(pluginId) !== loaded) throw apiError("PLUGIN_UNLOADED", "Plugin is not available");
-        if (owner !== pluginId) throw apiError("PERMISSION_DENIED", "Session is not managed by this plugin");
-        session.emitManagedEvent(event);
-        return { delivered: true };
-      }
-      case "session.setManagedModel": {
-        if (this.loaded.get(pluginId) !== loaded || loaded.disposing) {
-          throw apiError("PLUGIN_UNLOADED", "Plugin is not available");
-        }
-        this.assertPermission(loaded, "session.manage.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.setManagedModel) {
-          throw apiError("UNSUPPORTED", "host api not available: session.setManagedModel");
-        }
-        return this.services.session.setManagedModel(pluginId, input);
-      }
-      case "session.readManagedAttachment": {
-        if (this.loaded.get(pluginId) !== loaded || loaded.disposing) {
-          throw apiError("PLUGIN_UNLOADED", "Plugin is not available");
-        }
-        this.assertPermission(loaded, "session.manage.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.readManagedAttachment) {
-          throw apiError("UNSUPPORTED", "host api not available: session.readManagedAttachment");
-        }
-        return this.services.session.readManagedAttachment(pluginId, input);
-      }
-      case "session.beginManagedAttachment": {
-        if (this.loaded.get(pluginId) !== loaded || loaded.disposing) {
-          throw apiError("PLUGIN_UNLOADED", "Plugin is not available");
-        }
-        this.assertPermission(loaded, "session.manage.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.beginManagedAttachment) {
-          throw apiError("UNSUPPORTED", "host api not available: session.beginManagedAttachment");
-        }
-        return this.services.session.beginManagedAttachment(pluginId, input);
-      }
-      case "session.writeManagedAttachment": {
-        if (this.loaded.get(pluginId) !== loaded || loaded.disposing) {
-          throw apiError("PLUGIN_UNLOADED", "Plugin is not available");
-        }
-        this.assertPermission(loaded, "session.manage.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.writeManagedAttachment) {
-          throw apiError("UNSUPPORTED", "host api not available: session.writeManagedAttachment");
-        }
-        return this.services.session.writeManagedAttachment(pluginId, input);
-      }
-      case "session.commitManagedAttachment": {
-        if (this.loaded.get(pluginId) !== loaded || loaded.disposing) {
-          throw apiError("PLUGIN_UNLOADED", "Plugin is not available");
-        }
-        this.assertPermission(loaded, "session.manage.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.commitManagedAttachment) {
-          throw apiError("UNSUPPORTED", "host api not available: session.commitManagedAttachment");
-        }
-        return this.services.session.commitManagedAttachment(pluginId, input);
-      }
-      case "session.createManaged":
-      case "session.appendManaged": {
-        if (this.loaded.get(pluginId) !== loaded ||
-            (loaded.disposing && (api === "session.createManaged" || !loaded.cleanupActive))) {
-          throw apiError("PLUGIN_UNLOADED", "Plugin is not available");
-        }
-        this.assertPermission(loaded, "session.manage.own");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (api === "session.createManaged") {
-          const source = this.sessionSource(loaded, input.source);
-          input.sourceLabel = source.label;
-          if (input.projectId !== undefined && input.projectId !== null) this.assertPermission(loaded, "project.create");
-        }
-        const operation = api === "session.createManaged" ? this.services.session?.createManaged : this.services.session?.appendManaged;
-        if (!operation) throw apiError("UNSUPPORTED", `host api not available: ${api}`);
-        return operation(pluginId, input);
-      }
-      case "session.import": {
-        this.assertPermission(loaded, "session.import");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "import");
-        if (input.projectId !== undefined && input.projectId !== null) {
-          this.assertPermission(loaded, "project.create");
-        }
-        const source = this.sessionSource(loaded, input.source);
-        input.sourceLabel = source.label;
-        if (!this.services.session?.import) {
-          throw apiError("UNSUPPORTED", "host api not available: session.import");
-        }
-        return this.services.session.import(loaded.manifest.id, input);
-      }
-      case "session.importBatch": {
-        this.assertPermission(loaded, "session.import");
-        const input = normalizePluginSessionInput(args[0] ?? {}, "batch");
-        const items = Array.isArray(input.sessions) ? input.sessions : [];
-        if (items.some((item) => item && typeof item === "object" &&
-          (item as Record<string, unknown>).projectId !== undefined &&
-          (item as Record<string, unknown>).projectId !== null)) {
-          this.assertPermission(loaded, "project.create");
-        }
-        const source = this.sessionSource(loaded, input.source);
-        input.sourceLabel = source.label;
-        if (!this.services.session?.importBatch) {
-          throw apiError("UNSUPPORTED", "host api not available: session.importBatch");
-        }
-        return this.services.session.importBatch(loaded.manifest.id, input);
-      }
-      case "project.create": {
-        this.assertPermission(loaded, "project.create");
-        const input = args[0];
-        if (!input || typeof input !== "object" || Array.isArray(input)) {
-          throw apiError("INVALID_PARAMS", "project input must be an object");
-        }
-        const path = (input as Record<string, unknown>).path;
-        if (typeof path !== "string" || !path.trim() || [...path].length > 4096) {
-          throw apiError("INVALID_PARAMS", "project path must be a non-empty string");
-        }
-        if (!this.services.project?.create) {
-          throw apiError("UNSUPPORTED", "host api not available: project.create");
-        }
-        return this.services.project.create(loaded.manifest.id, { path: path.trim() });
-      }
-      case "providers.oauth.prompt": {
-        this.assertPermission(loaded, "provider.oauth");
-        this.assertHasOAuthProvider(loaded);
-        const loginId = args[0];
-        const input = args[1];
-        if (typeof loginId !== "string" || !loginId || !input || typeof input !== "object") {
-          throw apiError("INVALID_ARGUMENT", "provider OAuth prompt requires a loginId and request");
-        }
-        if (!this.services.providerOAuthPrompt) {
-          throw apiError("UNSUPPORTED", "provider OAuth prompts are unavailable in this host");
-        }
-        this.services.audit?.({ pluginId, api, ok: true, ts: Date.now(), kind: "prompt" });
-        return this.services.providerOAuthPrompt(pluginId, loginId, input as PluginProviderOAuthPrompt);
-      }
-      case "providers.oauth.notify": {
-        this.assertPermission(loaded, "provider.oauth");
-        this.assertHasOAuthProvider(loaded);
-        const loginId = args[0];
-        const event = args[1];
-        if (typeof loginId !== "string" || !loginId || !event || typeof event !== "object") {
-          throw apiError("INVALID_ARGUMENT", "provider OAuth notification requires a loginId and event");
-        }
-        if (!this.services.providerOAuthNotify) {
-          throw apiError("UNSUPPORTED", "provider OAuth notifications are unavailable in this host");
-        }
-        const kind = (event as { kind?: unknown }).kind;
-        if (!new Set(["info", "authUrl", "deviceCode", "progress"]).has(String(kind))) {
-          throw apiError("INVALID_ARGUMENT", "unsupported provider OAuth event");
-        }
-        this.services.audit?.({ pluginId, api, ok: true, ts: Date.now(), kind });
-        return this.services.providerOAuthNotify(pluginId, loginId, event as PluginProviderOAuthEvent);
-      }
-      case "session.list": {
-        const scope = this.assertSessionScope(loaded, "read", api);
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        // A declared source only bounds the `.own` importer; `.all` reaches every
-        // session but has no source declaration to check it against.
-        if (scope === "own" && input.source !== undefined) {
-          this.sessionSource(loaded, input.source);
-        }
-        if (!this.services.session?.list) {
-          throw apiError("UNSUPPORTED", "host api not available: session.list");
-        }
-        return this.services.session.list(loaded.manifest.id, { ...input, scope });
-      }
-      case "session.get": {
-        const scope = this.assertSessionScope(loaded, "read", api);
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.get) {
-          throw apiError("UNSUPPORTED", "host api not available: session.get");
-        }
-        return this.services.session.get(loaded.manifest.id, { ...input, scope });
-      }
-      case "session.listMessages": {
-        const scope = this.assertSessionScope(loaded, "read", api);
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.listMessages) {
-          throw apiError("UNSUPPORTED", "host api not available: session.listMessages");
-        }
-        return this.services.session.listMessages(loaded.manifest.id, { ...input, scope });
-      }
-      case "session.rename": {
-        const scope = this.assertSessionScope(loaded, "update", api);
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.rename) {
-          throw apiError("UNSUPPORTED", "host api not available: session.rename");
-        }
-        return this.services.session.rename(loaded.manifest.id, { ...input, scope });
-      }
-      case "session.delete": {
-        const scope = this.assertSessionScope(loaded, "delete", api);
-        const input = normalizePluginSessionInput(args[0] ?? {}, "other");
-        if (!this.services.session?.delete) {
-          throw apiError("UNSUPPORTED", "host api not available: session.delete");
-        }
-        return this.services.session.delete(loaded.manifest.id, { ...input, scope });
-      }
-      // Message-level writes (ADR 0351). These have no `.own` form: rewriting a
-      // transcript is only ever an `.all` capability, so each case names its
-      // grant directly.
-      case "session.appendMessage": {
-        const scope = this.assertSessionWriteScope(loaded, "appendMessage", api);
-        const input = normalizePluginMessageWriteInput(args[0] ?? {}, "message");
-        if (!this.services.session?.appendMessage) {
-          throw apiError("UNSUPPORTED", "host api not available: session.appendMessage");
-        }
-        return this.services.session.appendMessage(loaded.manifest.id, { ...input, scope });
-      }
-      case "session.replaceMessages": {
-        const scope = this.assertSessionWriteScope(loaded, "replaceMessages", api);
-        const input = normalizePluginMessageWriteInput(args[0] ?? {}, "messages");
-        if (!this.services.session?.replaceMessages) {
-          throw apiError("UNSUPPORTED", "host api not available: session.replaceMessages");
-        }
-        return this.services.session.replaceMessages(loaded.manifest.id, { ...input, scope });
-      }
-      case "session.deleteMessage": {
-        const scope = this.assertSessionWriteScope(loaded, "deleteMessage", api);
-        const input = normalizePluginMessageWriteInput(args[0] ?? {}, "messageId");
-        if (!this.services.session?.deleteMessage) {
-          throw apiError("UNSUPPORTED", "host api not available: session.deleteMessage");
-        }
-        return this.services.session.deleteMessage(loaded.manifest.id, { ...input, scope });
-      }
-      case "session.truncateFrom": {
-        const scope = this.assertSessionWriteScope(loaded, "truncateFrom", api);
-        const input = normalizePluginMessageWriteInput(args[0] ?? {}, "truncate");
-        if (!this.services.session?.truncateFrom) {
-          throw apiError("UNSUPPORTED", "host api not available: session.truncateFrom");
-        }
-        return this.services.session.truncateFrom(loaded.manifest.id, { ...input, scope });
-      }
-      case "usage.listTurns": {
-        // Read-only completed-turn facts (spec 07-plugins/03 §usage): flat
-        // counters and identifiers, no message body, no write path. Every
-        // dashboard shape stays the plugin's own computation.
-        this.assertPermission(loaded, "usage.read");
-        const input = normalizePluginUsageListTurnsInput(args[0]);
-        if (!this.services.usage?.listTurns) {
-          throw apiError("UNSUPPORTED", "host api not available: usage.listTurns");
-        }
-        return this.services.usage.listTurns(loaded.manifest.id, input);
-      }
-      case "agent.complete": {
-        return this.runAgentComplete(loaded, (args[0] ?? {}) as PluginCompleteInput);
-      }
-      default: {
-        if (!HOST_API_ALLOWLIST.has(api)) {
-          this.services.audit?.({
-            pluginId,
-            api,
-            ok: false,
-            errorCode: "UNSUPPORTED",
-            ts: Date.now(),
-          });
-          throw apiError("UNSUPPORTED", `host api not available: ${api}`);
-        }
-        const [group, member] = api.split(".");
-        const target = (this.hostApi(loaded) as any)[group]?.[member];
-        if (typeof target !== "function") {
-          throw apiError("UNSUPPORTED", `host api not available: ${api}`);
-        }
-        return target(...args);
-      }
-    }
+    return dispatchHostCallImpl.call(this.internals, loaded, api, args);
   }
-  handleChildExit(loaded: LoadedPlugin, code: number): void {
-    handleChildExitImpl(this, loaded, code);
+  private handleChildExit(loaded: LoadedPlugin, code: number): void {
+    handleChildExitImpl(this.internals, loaded, code);
   }
 
 /**
@@ -1772,16 +1086,16 @@ export class PluginRuntime {
    * with exponential backoff, and after `MAX_SERVICE_RESTARTS` leave the plugin
    * down rather than spin forever — the failed state is what the user sees.
    */
-  superviseCrash(loaded: LoadedPlugin, code: number): void {
-    superviseCrashImpl(this, loaded, code);
+  private superviseCrash(loaded: LoadedPlugin, code: number): void {
+    superviseCrashImpl(this.internals, loaded, code);
   }
 
-  async restartAfterCrash(loaded: LoadedPlugin, attempt: number): Promise<void> {
-    return restartAfterCrashImpl(this, loaded, attempt);
+  private async restartAfterCrash(loaded: LoadedPlugin, attempt: number): Promise<void> {
+    return restartAfterCrashImpl(this.internals, loaded, attempt);
   }
 
 
-  rejectPending(loaded: LoadedPlugin, error: Error): void {
+  private rejectPending(loaded: LoadedPlugin, error: Error): void {
     for (const entry of loaded.pending.values()) {
       clearTimeout(entry.timer);
       entry.reject(error);
@@ -1796,7 +1110,7 @@ export class PluginRuntime {
    * weight in the registry, and refusing it keeps `listGlobalShortcuts` from
    * reporting a binding that does nothing. A refusal never fails the load.
    */
-  registerDeclaredShortcuts(loaded: LoadedPlugin): void {
+  private registerDeclaredShortcuts(loaded: LoadedPlugin): void {
     const registry = this.services.pluginShortcuts;
     const declared = loaded.manifest.contributes?.globalShortcuts ?? [];
     if (!registry || declared.length === 0) return;
@@ -1944,7 +1258,7 @@ export class PluginRuntime {
     }
   }
 
-  clearContributions(pluginId: string): void {
+  private clearContributions(pluginId: string): void {
     for (const [id, cmd] of this.commands) {
       if (cmd.pluginId === pluginId) this.commands.delete(id);
     }
@@ -2010,7 +1324,7 @@ export class PluginRuntime {
    * ownership. Without `agent.extension` the plugin loads but contributes no
    * module, mirroring how skills behave without `agent.prompt.inject`.
    */
-  registerAgentExtensions(loaded: LoadedPlugin): void {
+  private registerAgentExtensions(loaded: LoadedPlugin): void {
     const declared = loaded.manifest.contributes?.agentExtensions ?? [];
     if (!declared.length) return;
     const pluginId = loaded.manifest.id;
@@ -2056,7 +1370,7 @@ export class PluginRuntime {
     if (changed) this.services.agentExtensionsChanged?.();
   }
 
-  registerSkills(loaded: LoadedPlugin): void {
+  private registerSkills(loaded: LoadedPlugin): void {
     const declared = loaded.manifest.contributes?.skills ?? [];
     if (!declared.length) return;
     const pluginId = loaded.manifest.id;
@@ -2159,7 +1473,7 @@ export class PluginRuntime {
    * read and sanitized here so a bad sheet never reaches the renderer: the
    * shell injects the stored text with no further filtering.
    */
-  registerThemes(loaded: LoadedPlugin): void {
+  private registerThemes(loaded: LoadedPlugin): void {
     const declared = loaded.manifest.contributes?.themes ?? [];
     if (!declared.length) return;
     const pluginId = loaded.manifest.id;
@@ -2345,7 +1659,7 @@ export class PluginRuntime {
    * A server that fails to answer is audited and contributes no tools; the
    * plugin still loads, and the next tool call retries the handshake.
    */
-  async registerMcpServers(loaded: LoadedPlugin): Promise<void> {
+  private async registerMcpServers(loaded: LoadedPlugin): Promise<void> {
     const declared = loaded.manifest.contributes?.mcpServers ?? [];
     if (!declared.length) return;
     const pluginId = loaded.manifest.id;
@@ -2465,7 +1779,7 @@ export class PluginRuntime {
   }
 
   /** Declared resident services, capped so one plugin cannot hold many workers. */
-  declaredServices(loaded: LoadedPlugin): PluginServiceContrib[] {
+  private declaredServices(loaded: LoadedPlugin): PluginServiceContrib[] {
     const declared = loaded.manifest.contributes?.services ?? [];
     return declared.slice(0, MAX_SERVICES_PER_PLUGIN);
   }
@@ -2476,27 +1790,27 @@ export class PluginRuntime {
    * A service that refuses to start is marked failed and left alone: the plugin
    * itself stays loaded, because its commands and tools may still work.
    */
-  async startServices(loaded: LoadedPlugin): Promise<void> {
-    return startServicesImpl(this, loaded);
+  private async startServices(loaded: LoadedPlugin): Promise<void> {
+    return startServicesImpl(this.internals, loaded);
   }
 
 /** Ask the child to stop its services, then forget them: the plugin is going. */
-  async stopServices(loaded: LoadedPlugin): Promise<void> {
-    return stopServicesImpl(this, loaded);
+  private async stopServices(loaded: LoadedPlugin): Promise<void> {
+    return stopServicesImpl(this.internals, loaded);
   }
 
-  markServices(loaded: LoadedPlugin, state: PluginServiceStatus["state"], restarts: number, message?: string): void {
-    markServicesImpl(this, loaded, state, restarts, message);
+  private markServices(loaded: LoadedPlugin, state: PluginServiceStatus["state"], restarts: number, message?: string): void {
+    markServicesImpl(this.internals, loaded, state, restarts, message);
   }
 
 
-  setServiceState(status: Omit<PluginServiceStatus, "updatedAt">): void {
+  private setServiceState(status: Omit<PluginServiceStatus, "updatedAt">): void {
     const next: PluginServiceStatus = { ...status, updatedAt: Date.now() };
     this.serviceStates.set(serviceStateKey(status.pluginId, status.serviceId), next);
     this.services.onServiceChange?.(next);
   }
 
-  scheduleHealthyReset(pluginId: string): void {
+  private scheduleHealthyReset(pluginId: string): void {
     const record = this.restarts.get(pluginId);
     if (!record) return;
     if (record.healthy) clearTimeout(record.healthy);
@@ -2507,7 +1821,7 @@ export class PluginRuntime {
     record.healthy.unref?.();
   }
 
-  cancelRestarts(pluginId: string): void {
+  private cancelRestarts(pluginId: string): void {
     const record = this.restarts.get(pluginId);
     if (!record) return;
     if (record.timer) clearTimeout(record.timer);
@@ -3072,7 +2386,7 @@ export class PluginRuntime {
    * and a development host never writes plugin data into the packaged
    * profile's tree (D236).
    */
-  pluginDataDir(pluginId: string): string {
+  private pluginDataDir(pluginId: string): string {
     const root = desktopDataDir();
     return join(root, "plugins", "data", pluginId.replace(/[^a-zA-Z0-9._-]/g, "_"));
   }
@@ -3683,1220 +2997,10 @@ export class PluginRuntime {
   }
 
   private hostApi(loaded: LoadedPlugin, browserContext?: { sessionId: string; tabId: string }) {
-    const pluginId = loaded.manifest.id;
-    const pluginPath = loaded.path;
-
-    const dataPath = () => {
-      const dir = this.pluginDataDir(pluginId);
-      mkdirSync(dir, { recursive: true });
-      return dir;
-    };
-
     return {
-      secrets: createPluginSecretsApi({
-        pluginId: loaded.manifest.id,
-        assertPermission: () => {
-          if (this.loaded.get(loaded.manifest.id) !== loaded || (loaded.disposing && !loaded.cleanupActive)) throw apiError("PERMISSION_DENIED", "Plugin is no longer active");
-          this.assertPermission(loaded, "secrets.store");
-        },
-        callHost: (method, params) => {
-          if (!this.services.secretsHostCall) throw apiError("UNSUPPORTED", "Plugin secret storage is unavailable");
-          return this.services.secretsHostCall(method, params);
-        },
-      }),
-      app: {
-        getVersion: async () => this.services.getAppVersion?.() ?? "0.2.1",
-        getLocale: async () => this.services.getLocale?.() ?? "en",
-        getCapabilities: async () => ({
-          sessionUserMessagePersisted: loaded.permissions.has("session.observe"),
-          composerSuggestionCandidates: true,
-        }),
-        getAppearance: async () =>
-          this.services.getAppearance?.() ?? {
-            theme: "system",
-            base: "system",
-            locale: this.services.getLocale?.() ?? "en",
-            pluginTheme: null,
-          },
-        setTheme: async (themeId: string) => {
-          this.assertPermission(loaded, "ui.theme");
-          const raw = String(themeId ?? "").trim();
-          const isBuiltin =
-            raw === "system" || raw === "light" || raw === "dark";
-          if (!isBuiltin && !this.themes.has(raw)) {
-            throw apiError("INVALID_ARGUMENT", `unknown theme id: ${raw || "(empty)"}`);
-          }
-          if (!this.services.setThemePreference) {
-            throw apiError("UNSUPPORTED", "host api not available: app.setTheme");
-          }
-          await this.services.setThemePreference(raw);
-          this.services.audit?.({
-            pluginId,
-            api: "app.setTheme",
-            ok: true,
-            theme: raw,
-            ts: Date.now(),
-          });
-        },
-      },
-      themes: {
-        upsert: async (input: {
-          id: string;
-          label: string;
-          base: "light" | "dark";
-          css: string;
-        }) => {
-          this.assertPermission(loaded, "ui.theme");
-          const themeId = String(input?.id ?? "").trim();
-          if (!THEME_LOCAL_ID_PATTERN.test(themeId)) {
-            throw apiError(
-              "INVALID_ARGUMENT",
-              `theme id must match [a-zA-Z][a-zA-Z0-9_-]{0,63}: ${themeId}`,
-            );
-          }
-          const base = input?.base === "light" ? "light" : "dark";
-          const label = String(input?.label ?? "").trim() || themeId;
-          const rawCss = String(input?.css ?? "");
-          const sanitized = sanitizeThemeCss(rawCss, THEME_CSS_MAX_BYTES, (target) =>
-            this.externalThemeAsset(loaded, target),
-          );
-          if (!sanitized.ok) {
-            throw apiError("INVALID_ARGUMENT", sanitized.error);
-          }
-          const id = pluginThemeId(pluginId, themeId);
-          const previous = this.themes.get(id);
-          this.themes.set(id, {
-            id,
-            pluginId,
-            themeId,
-            label,
-            base,
-            css: sanitized.css,
-            ...(previous?.windowBackground ? { windowBackground: previous.windowBackground } : {}),
-            ...(previous?.windowCornerRadius !== undefined
-              ? { windowCornerRadius: previous.windowCornerRadius }
-              : {}),
-          });
-          this.services.onPluginThemesChanged?.(pluginId);
-          this.services.audit?.({
-            pluginId,
-            api: "themes.upsert",
-            ok: true,
-            themeId,
-            ts: Date.now(),
-          });
-        },
-        remove: async (themeId: string) => {
-          this.assertPermission(loaded, "ui.theme");
-          const local = String(themeId ?? "").trim();
-          const id = local.startsWith("plugin:") ? local : pluginThemeId(pluginId, local);
-          const existing = this.themes.get(id);
-          if (!existing || existing.pluginId !== pluginId) {
-            throw apiError("NOT_FOUND", `theme not found: ${local}`);
-          }
-          this.themes.delete(id);
-          this.services.onPluginThemesChanged?.(pluginId);
-          this.services.audit?.({
-            pluginId,
-            api: "themes.remove",
-            ok: true,
-            themeId: existing.themeId,
-            ts: Date.now(),
-          });
-        },
-        list: async () => {
-          this.assertPermission(loaded, "ui.theme");
-          return this.getThemes()
-            .filter((theme) => theme.pluginId === pluginId)
-            .map((theme) => ({
-              id: theme.id,
-              themeId: theme.themeId,
-              label: theme.label,
-              base: theme.base,
-            }));
-        },
-        setVariables: async (themeId: string, values: Record<string, number | string>) => {
-          this.assertPermission(loaded, "ui.theme");
-          const localThemeId = String(themeId ?? "").replace(`plugin:${pluginId}:`, "");
-          const contribution = (loaded.manifest.contributes?.themes ?? []).find(
-            (theme) => theme.id === localThemeId,
-          );
-          if (!contribution) throw apiError("NOT_FOUND", `theme not found: ${themeId}`);
-          const declarations = contribution.variables ?? [];
-          if (!declarations.length) throw apiError("INVALID_ARGUMENT", "theme declares no runtime variables");
-          let patch: Record<string, number | string>;
-          try {
-            patch = validatePluginThemeVariables(declarations, values);
-          } catch (error) {
-            throw apiError("INVALID_ARGUMENT", error instanceof Error ? error.message : "invalid theme variables");
-          }
-          const id = pluginThemeId(pluginId, localThemeId);
-          // Read the raw private record here. `plugin.getSettings()` intentionally
-          // removes host-reserved state before exposing it to plugin code.
-          const settingsFile = join(this.pluginDataDir(pluginId), "settings.json");
-          let current: Record<string, unknown> = {};
-          try {
-            if (existsSync(settingsFile)) current = JSON.parse(readFileSync(settingsFile, "utf8"));
-          } catch {
-            current = {};
-          }
-          const existing = current[THEME_VARIABLES_SETTINGS_KEY];
-          const stored = existing && typeof existing === "object" && !Array.isArray(existing) ? existing as Record<string, unknown> : {};
-          const previous = stored[id] && typeof stored[id] === "object" && !Array.isArray(stored[id]) ? stored[id] as Record<string, unknown> : {};
-          const next = {
-            ...current,
-            [THEME_VARIABLES_SETTINGS_KEY]: { ...stored, [id]: { ...previous, ...patch } },
-          };
-          const dir = this.pluginDataDir(pluginId);
-          mkdirSync(dir, { recursive: true });
-          writeFileSync(settingsFile, JSON.stringify(next, null, 2), "utf8");
-          const registered = this.themes.get(id);
-          if (registered) {
-            registered.variablesCss = this.themeVariablesCss(loaded, id, declarations);
-            this.services.onPluginThemesChanged?.(pluginId);
-          }
-          this.services.audit?.({ pluginId, api: "themes.setVariables", ok: true, themeId: localThemeId, ts: Date.now() });
-        },
-      },
-      plugin: {
-        getId: () => pluginId,
-        getManifest: () => loaded.manifest,
-        getSettings: async () => {
-          const defaults: Record<string, unknown> = {};
-          for (const s of loaded.manifest.contributes?.settings ?? []) {
-            defaults[s.key] = s.default;
-          }
-          const file = join(dataPath(), "settings.json");
-          if (!existsSync(file)) return defaults;
-          try {
-            const stored = JSON.parse(readFileSync(file, "utf8"));
-            if (stored && typeof stored === "object") delete stored[THEME_VARIABLES_SETTINGS_KEY];
-            return { ...defaults, ...stored };
-          } catch {
-            return defaults;
-          }
-        },
-        setSettings: async (partial: Record<string, unknown>) => {
-          const current = await this.hostApi(loaded).plugin.getSettings();
-          const next = { ...current, ...partial };
-          writeFileSync(join(dataPath(), "settings.json"), JSON.stringify(next, null, 2), "utf8");
-        },
-        getDataPath: async () => dataPath(),
-      },
-      ui: {
-        openPanel: async (options?: { title?: string }) => {
-          this.assertPermission(loaded, "ui.panel");
-          const panel = loaded.manifest.ui?.panel;
-          if (!panel) throw apiError("NOT_FOUND", "plugin does not declare ui.panel");
-          const htmlPath = resolveInsidePlugin(pluginPath, panel);
-          if (!htmlPath) {
-            throw apiError("INVALID_PARAMS", `panel html must stay inside the plugin: ${panel}`);
-          }
-          if (!existsSync(htmlPath)) {
-            throw apiError("NOT_FOUND", `panel html missing: ${panel}`);
-          }
-          await this.services.openPanel({
-            pluginId,
-            title:
-              options?.title ||
-              resolvePluginLocalizedString(
-                loaded.manifest.ui?.title,
-                this.services.getLocale?.(),
-                loaded.manifest.name,
-              ),
-            shape: loaded.manifest.ui?.shape,
-            alwaysOnTop: loaded.manifest.ui?.alwaysOnTop,
-            resizable: loaded.manifest.ui?.resizable,
-            width: loaded.manifest.ui?.width ?? 480,
-            height: loaded.manifest.ui?.height ?? 360,
-            htmlPath,
-            netDomains: this.netDomains(loaded),
-            netAnyHost: loaded.permissions.has("net.anyHost"),
-            allowMicrophone: loaded.permissions.has("ui.microphone"),
-            ...(loaded.development ? { development: true } : {}),
-          });
-          this.services.audit?.({
-            pluginId,
-            api: "ui.openPanel",
-            ok: true,
-            ts: Date.now(),
-          });
-        },
-        closePanel: async () => {
-          await this.services.closePanel(pluginId);
-        },
-        showToast: async (message: string, level?: "info" | "warn" | "error") => {
-          this.services.showToast(message, level);
-        },
-        notify: async (input: { title: string; body?: string }) => {
-          this.assertPermission(loaded, "notify");
-          this.services.notify(input);
-        },
-        getNotificationPermission: async () => {
-          this.assertPermission(loaded, "notify");
-          return this.services.getNotificationPermission();
-        },
-        requestNotificationPermission: async () => {
-          this.assertPermission(loaded, "notify");
-          return this.services.requestNotificationPermission();
-        },
-        showNativeNotification: async (input: PluginNativeNotificationInput) => {
-          this.assertPermission(loaded, "notify");
-          return this.services.showNativeNotification(input);
-        },
-        /** Show one of this plugin's own views in a session's work panel. */
-        revealView: async (input?: PluginRevealViewInput) =>
-          this.revealWorkPanelView(loaded, input),
-      },
-      composer: {
-        /**
-         * One dismissible line in the placeholder layer of the composer the
-         * user is looking at (`composer.suggest`, ADR 0333).
-         */
-        suggest: async (input?: PluginComposerSuggestInput) =>
-          this.suggestComposer(loaded, input),
-        getSuggestionTarget: async (input: unknown) => {
-          this.assertPermission(loaded, "composer.suggest");
-          if (!this.services.getComposerSuggestionTarget) throw apiError("UNSUPPORTED", "host api not available: composer.getSuggestionTarget");
-          return this.services.getComposerSuggestionTarget(pluginId, input);
-        },
-        suggestCandidates: async (input: unknown) => {
-          this.assertPermission(loaded, "composer.suggest");
-          if (!this.services.suggestComposerCandidates) throw apiError("UNSUPPORTED", "host api not available: composer.suggestCandidates");
-          return this.services.suggestComposerCandidates(pluginId, input);
-        },
-        clearSuggestion: async (input?: PluginComposerClearSuggestionInput) =>
-          this.clearComposerSuggestion(loaded, input),
-      },
-      workspace: {
-        get: async () => {
-          return pluginWorkspaceForCall(this.services, this.inFlightTool(pluginId)?.sessionId.trim() || undefined);
-        },
-      },
-      projects: {
-        list: async () => this.services.listProjects?.() ?? [],
-      },
-      desktop: {
-        subscribeAgentEvents: async (input: unknown) => {
-          this.assertPermission(loaded, "desktop.control");
-          if (loaded.disposing || this.loaded.get(pluginId) !== loaded) {
-            throw apiError("PLUGIN_UNLOADED", "Plugin is not available");
-          }
-          const sessionId = input && typeof input === "object" && !Array.isArray(input)
-            ? (input as { sessionId?: unknown }).sessionId : undefined;
-          if (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > 128) {
-            throw apiError("INVALID_PARAMS", "A bounded sessionId is required");
-          }
-          for (const [subscriptionId, existing] of loaded.agentSubscriptions) {
-            if (existing === sessionId.trim()) return { subscriptionId };
-          }
-          if (loaded.agentSubscriptions.size >= 64) {
-            throw apiError("BUSY", "Agent event subscription limit reached");
-          }
-          const subscriptionId = randomUUID();
-          loaded.agentSubscriptions.set(subscriptionId, sessionId.trim());
-          return { subscriptionId };
-        },
-        unsubscribeAgentEvents: async (input: unknown) => {
-          this.assertPermission(loaded, "desktop.control");
-          const subscriptionId = input && typeof input === "object" && !Array.isArray(input)
-            ? (input as { subscriptionId?: unknown }).subscriptionId : undefined;
-          if (typeof subscriptionId !== "string" || !subscriptionId) {
-            throw apiError("INVALID_PARAMS", "subscriptionId is required");
-          }
-          loaded.agentSubscriptions.delete(subscriptionId);
-        },
-        listOperations: async () => {
-          this.assertPermission(loaded, "desktop.control");
-          const controller = this.services.desktopControl;
-          if (!controller) {
-            throw apiError("UNSUPPORTED", "host api not available: desktop.listOperations");
-          }
-          const operations = controller.operations;
-          this.services.audit?.({
-            pluginId,
-            api: "desktop.listOperations",
-            ok: true,
-            count: operations.length,
-            ts: Date.now(),
-          });
-          return operations.map(({ id, description, risk }) => ({ id, description, risk }));
-        },
-        invoke: async (rawInput: unknown) => {
-          this.assertPermission(loaded, "desktop.control");
-          if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
-            throw apiError("INVALID_PARAMS", "desktop.invoke input must be an object");
-          }
-          const input = rawInput as Record<string, unknown>;
-          const operation = typeof input.operation === "string" ? input.operation : "";
-          if (loaded.disposing && !["agent/abort", "session/get", "session/delete"].includes(operation)) {
-            throw apiError("PLUGIN_UNLOADED", "Only execution cleanup is available while unloading");
-          }
-          const args = input.args === undefined ? [] : input.args;
-          if (!Array.isArray(args)) {
-            throw apiError("INVALID_PARAMS", "desktop.invoke args must be an array");
-          }
-          if (!this.services.desktopControl) {
-            throw apiError("UNSUPPORTED", "host api not available: desktop.invoke");
-          }
-          if (operation === "session/create") {
-            const createInput = args[0];
-            const inheritedParent =
-              createInput && typeof createInput === "object" && !Array.isArray(createInput)
-                ? (createInput as Record<string, unknown>).inheritPermissionFromSessionId
-                : undefined;
-            if (inheritedParent !== undefined && inheritedParent !== null) {
-              const callerSessionId = this.inFlightTool(pluginId)?.sessionId?.trim();
-              if (
-                typeof inheritedParent !== "string" ||
-                !callerSessionId ||
-                inheritedParent.trim() !== callerSessionId
-              ) {
-                throw apiError(
-                  "PERMISSION_DENIED",
-                  "permission inheritance must name the current parent session",
-                );
-              }
-            }
-          }
-          const operationInfo = this.services.desktopControl.operations.find(
-            (candidate) => candidate.id === operation,
-          );
-          // The controller's `confirm` flag is an acknowledgement by the
-          // caller, not a decision by the user. A plugin can set it at will,
-          // so a dangerous operation additionally needs the host's native
-          // consent; a host without that service refuses outright.
-          if (operationInfo?.risk === "dangerous") {
-            if (input.confirm !== true) {
-              throw apiError(
-                "CONFIRMATION_REQUIRED",
-                `confirm=true is required for ${operation}`,
-              );
-            }
-            const consent = this.services.confirmDesktopControl;
-            const granted = consent
-              ? await consent({
-                  pluginId,
-                  pluginName: resolvePluginLocalizedString(
-                    loaded.manifest.name,
-                    this.services.getLocale?.(),
-                    pluginId,
-                  ),
-                  operation,
-                  description: operationInfo.description,
-                  args,
-                })
-              : false;
-            if (!granted) {
-              this.services.audit?.({
-                pluginId,
-                api: "desktop.invoke",
-                operation,
-                risk: operationInfo.risk,
-                ok: false,
-                errorCode: "PERMISSION_DENIED",
-                ts: Date.now(),
-              });
-              throw apiError(
-                "PERMISSION_DENIED",
-                consent
-                  ? `user declined ${operation}`
-                  : `${operation} needs a user confirmation this host cannot show`,
-              );
-            }
-          }
-          try {
-            const invocation = this.inFlightTool(pluginId);
-            const result = await this.services.desktopControl.invoke({
-              operation,
-              args,
-              confirm: input.confirm === true,
-              source: "plugin",
-              pluginContext: {
-                pluginId,
-                ...(invocation?.sessionId ? { sessionId: invocation.sessionId } : {}),
-                ...(invocation?.turnId ? { turnId: invocation.turnId } : {}),
-                ...(invocation ? { invocationId: invocation.id } : {}),
-              },
-              ...(invocation ? { signal: invocation.signal } : {}),
-            } satisfies McpControlInvokeInput);
-            this.services.audit?.({
-              pluginId,
-              api: "desktop.invoke",
-              operation,
-              risk: operationInfo?.risk,
-              ok: true,
-              ts: Date.now(),
-            });
-            return result;
-          } catch (error) {
-            this.services.audit?.({
-              pluginId,
-              api: "desktop.invoke",
-              operation,
-              risk: operationInfo?.risk,
-              ok: false,
-              errorCode: (error as { code?: unknown })?.code,
-              ts: Date.now(),
-            });
-            throw error;
-          }
-        },
-      },
-      fs: {
-        readText: async (pathFromRoot: string) => {
-          const { full, rel } = await this.resolveFsRequest(
-            loaded,
-            "read",
-            pathFromRoot,
-          );
-          const content = readFileSync(full, "utf8");
-          this.services.audit?.({
-            pluginId,
-            api: "fs.readText",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-          });
-          return content;
-        },
-        stat: async (pathFromRoot: string, grantId?: string) => {
-          const { full, rel } = await this.resolveFsRequest(loaded, "read", pathFromRoot, {
-            dropGrantId: grantId,
-          });
-          let info: ReturnType<typeof statSync>;
-          try {
-            info = statSync(full);
-          } catch (error) {
-            this.auditFs(loaded, "read", rel, "NOT_FOUND");
-            throw apiError("NOT_FOUND", error instanceof Error ? error.message : String(error));
-          }
-          if (!info.isFile()) {
-            this.auditFs(loaded, "read", rel, "INVALID_ARGUMENT");
-            throw apiError("INVALID_ARGUMENT", "only files can be stated");
-          }
-          this.services.audit?.({
-            pluginId,
-            api: "fs.stat",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-          });
-          return { size: info.size, mtimeMs: info.mtimeMs };
-        },
-        readRange: async (
-          pathFromRoot: string,
-          byteOffset: number,
-          length: number,
-          grantId?: string,
-        ) => {
-          const { full, rel } = await this.resolveFsRequest(loaded, "read", pathFromRoot, {
-            dropGrantId: grantId,
-          });
-          if (
-            !Number.isSafeInteger(byteOffset) ||
-            byteOffset < 0 ||
-            !Number.isSafeInteger(length) ||
-            length < 0 ||
-            length > MAX_FS_READ_RANGE_BYTES
-          ) {
-            this.auditFs(loaded, "read", rel, "INVALID_ARGUMENT");
-            throw apiError(
-              "INVALID_ARGUMENT",
-              `byte range must be a non-negative offset and a length up to ${MAX_FS_READ_RANGE_BYTES} bytes`,
-            );
-          }
-          const info = statSync(full);
-          if (!info.isFile()) {
-            this.auditFs(loaded, "read", rel, "INVALID_ARGUMENT");
-            throw apiError("INVALID_ARGUMENT", "only files can be read by range");
-          }
-          const handle = await openFile(full, "r");
-          try {
-            const buffer = Buffer.alloc(length);
-            const { bytesRead } = await handle.read(buffer, 0, length, byteOffset);
-            this.services.audit?.({
-              pluginId,
-              api: "fs.readRange",
-              ok: true,
-              ts: Date.now(),
-              path: rel,
-              data: { byteOffset, length: bytesRead, totalSize: info.size },
-            });
-            return {
-              bytes: Uint8Array.from(buffer.subarray(0, bytesRead)),
-              totalSize: info.size,
-            };
-          } finally {
-            await handle.close().catch(() => {});
-          }
-        },
-        readPreview: async (pathFromRoot: string, options?: PluginFsReadOptions) => {
-          const admitted = this.captureFileWorkspace(loaded, options);
-          const remote = await this.remoteFsRead(loaded, "preview", pathFromRoot, admitted);
-          if (remote && remote.kind !== "list") return remote;
-          this.assertFileWorkspace(loaded, admitted);
-          const { full, rel } = await this.resolveFsRequest(
-            loaded,
-            "read",
-            pathFromRoot,
-          );
-          if (!statSync(full).isFile()) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.readPreview",
-              ok: false,
-              errorCode: "INVALID_ARGUMENT",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("INVALID_ARGUMENT", "only files can be previewed");
-          }
-          const preview = await previewFile(full, rel);
-          this.assertFileWorkspace(loaded, admitted);
-          this.services.audit?.({
-            pluginId,
-            api: "fs.readPreview",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-            data: { kind: preview.kind, size: preview.size },
-          });
-          return preview;
-        },
-        openDefault: async (pathFromRoot: string) => {
-          const { full, rel } =
-            (await this.resolveRegisteredFolderRequest(loaded, pathFromRoot)) ??
-            (await this.resolveFsRequest(loaded, "read", pathFromRoot));
-          if (!statSync(full).isFile()) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.openDefault",
-              ok: false,
-              errorCode: "INVALID_ARGUMENT",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("INVALID_ARGUMENT", "only files can be opened with the default app");
-          }
-          try {
-            await this.services.openPath(full);
-          } catch (error) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.openDefault",
-              ok: false,
-              errorCode: "OPEN_FAILED",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("OPEN_FAILED", error instanceof Error ? error.message : String(error));
-          }
-          this.services.audit?.({
-            pluginId,
-            api: "fs.openDefault",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-          });
-        },
-        openInBrowser: async (pathFromRoot: string) => {
-          const { full, rel } =
-            (await this.resolveRegisteredFolderRequest(loaded, pathFromRoot)) ??
-            (await this.resolveFsRequest(loaded, "read", pathFromRoot));
-          if (!statSync(full).isFile()) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.openInBrowser",
-              ok: false,
-              errorCode: "INVALID_ARGUMENT",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("INVALID_ARGUMENT", "only files can be opened in the Browser");
-          }
-          if (![".html", ".htm", ".xhtml"].includes(extname(full).toLowerCase())) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.openInBrowser",
-              ok: false,
-              errorCode: "INVALID_ARGUMENT",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("INVALID_ARGUMENT", "only HTML files can be opened in the Browser");
-          }
-          try {
-            await this.services.openInBrowser?.(full);
-          } catch (error) {
-            const code = typeof error === "object" && error !== null && "code" in error
-              ? String(error.code)
-              : "OPEN_FAILED";
-            this.services.audit?.({
-              pluginId,
-              api: "fs.openInBrowser",
-              ok: false,
-              errorCode: code,
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError(code, error instanceof Error ? error.message : String(error));
-          }
-          this.services.audit?.({
-            pluginId,
-            api: "fs.openInBrowser",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-          });
-        },
-        reveal: async (pathFromRoot: string) => {
-          const { full, rel } =
-            (await this.resolveRegisteredFolderRequest(loaded, pathFromRoot)) ??
-            (await this.resolveFsRequest(loaded, "read", pathFromRoot));
-          if (!statSync(full).isFile()) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.reveal",
-              ok: false,
-              errorCode: "INVALID_ARGUMENT",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("INVALID_ARGUMENT", "only files can be revealed in the file manager");
-          }
-          if (!this.services.revealPath) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.reveal",
-              ok: false,
-              errorCode: "UNSUPPORTED",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("UNSUPPORTED", "revealPath service missing");
-          }
-          try {
-            await this.services.revealPath(full);
-          } catch (error) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.reveal",
-              ok: false,
-              errorCode: "REVEAL_FAILED",
-              ts: Date.now(),
-              path: rel,
-            });
-            throw apiError("REVEAL_FAILED", error instanceof Error ? error.message : String(error));
-          }
-          this.services.audit?.({
-            pluginId,
-            api: "fs.reveal",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-          });
-        },
-        /**
-         * One directory's entries, so a plugin can walk a tree lazily instead
-         * of pulling a whole-repo glob it then has to reassemble.
-         *
-         * The guards match `fs.glob` exactly — declared read scope, protected
-         * paths, denied names, skipped heavy directories — because a listing is
-         * a read: what a plugin may not open, it may not learn the name of.
-         */
-        list: async (pathFromRoot: string, options?: PluginFsReadOptions) => {
-          const admitted = this.captureFileWorkspace(loaded, options);
-          const remote = await this.remoteFsRead(loaded, "list", pathFromRoot, admitted);
-          if (remote?.kind === "list") return remote.entries;
-          this.assertFileWorkspace(loaded, admitted);
-          this.assertPermission(loaded, "fs.read");
-          const rule = loaded.fsPolicy.read ?? { root: "workspace", scope: [] };
-          const root = admitted.workspacePath;
-          assertLocalPluginRoot(root);
-          const rel = normalizeFsPath(String(pathFromRoot ?? ""));
-          if (rel.split("/").includes("..")) {
-            throw apiError("INVALID_ARGUMENT", "path must stay inside the root");
-          }
-          const base = realpathOrSelf(root);
-          const dir = rel ? join(base, rel) : base;
-          if (this.isProtectedPath(dir)) {
-            throw apiError("PERMISSION_DENIED", "path is protected");
-          }
-          let names: string[] = [];
-          try {
-            names = readdirSync(dir);
-          } catch {
-            throw apiError("NOT_FOUND", `cannot list ${rel || "."}`);
-          }
-          const entries: Array<{
-            name: string;
-            path: string;
-            isDirectory: boolean;
-            size?: number;
-            mtimeMs?: number;
-          }> = [];
-          for (const name of names.sort()) {
-            if (entries.length >= PLUGIN_FS_LIST_MAX_ENTRIES) break;
-            const childRel = rel ? `${rel}/${name}` : name;
-            const full = join(dir, name);
-            if (isDeniedFsPath(childRel)) continue;
-            if (this.isProtectedPath(full)) continue;
-            let st: ReturnType<typeof statSync>;
-            try {
-              st = statSync(full);
-            } catch {
-              continue;
-            }
-            if (st.isDirectory()) {
-              if (GLOB_SKIP_DIRS.has(name)) continue;
-              // A directory is offered whenever anything under it could be in
-              // scope, so a narrow scope still yields a navigable tree.
-              entries.push({ name, path: childRel, isDirectory: true });
-              continue;
-            }
-            if (rule.root !== "userSelected" && !isFsPathInScope(childRel, rule.scope)) {
-              continue;
-            }
-            entries.push({
-              name,
-              path: childRel,
-              isDirectory: false,
-              size: st.size,
-              mtimeMs: st.mtimeMs,
-            });
-          }
-          this.services.audit?.({
-            pluginId,
-            api: "fs.list",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-            data: { entries: entries.length },
-          });
-          return entries;
-        },
-        writeText: async (pathFromRoot: string, content: string) => {
-          const { full, rel } = await this.resolveFsRequest(
-            loaded,
-            "write",
-            pathFromRoot,
-            { create: true },
-          );
-          mkdirSync(dirname(full), { recursive: true });
-          writeFileSync(full, content, "utf8");
-          // Recorded so `fs.delete` with `own` can clean up this file later
-          // without asking: removing your own output surprises nobody.
-          this.recordWrite(loaded, full);
-          this.services.audit?.({
-            pluginId,
-            api: "fs.writeText",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-          });
-        },
-        glob: async (pattern: string) => {
-          this.assertPermission(loaded, "fs.read");
-          const rule = loaded.fsPolicy.read ?? { root: "workspace", scope: [] };
-          const root = this.fsRoot(loaded, rule);
-          assertLocalPluginRoot(root);
-          if (!root) throw apiError("NOT_FOUND", "No workspace is open");
-          const matches: string[] = [];
-          const visit = (dir: string, rel = "") => {
-            if (matches.length >= MAX_GLOB_MATCHES) return;
-            let entries: string[] = [];
-            try {
-              entries = readdirSync(dir);
-            } catch {
-              return;
-            }
-            for (const entry of entries) {
-              if (matches.length >= MAX_GLOB_MATCHES) return;
-              const full = join(dir, entry);
-              const nextRel = rel ? `${rel}/${entry}` : entry;
-              let st: ReturnType<typeof statSync>;
-              try {
-                st = statSync(full);
-              } catch {
-                continue;
-              }
-              if (st.isDirectory()) {
-                // Skipped rather than filtered: walking a node_modules tree to
-                // discard every hit is the slow way to return nothing.
-                if (GLOB_SKIP_DIRS.has(entry)) continue;
-                if (this.isProtectedPath(full)) continue;
-                visit(full, nextRel);
-                continue;
-              }
-              if (!matchFsGlob(nextRel, pattern)) continue;
-              if (isDeniedFsPath(nextRel)) continue;
-              // A name is a read too: what the plugin may not open, it may not
-              // learn the existence of.
-              if (this.isProtectedPath(full)) continue;
-              // A listing is a read: what the plugin may not open, it may not
-              // learn the name of either.
-              if (rule.root !== "userSelected" && !isFsPathInScope(nextRel, rule.scope)) {
-                continue;
-              }
-              matches.push(nextRel);
-            }
-          };
-          visit(realpathOrSelf(root));
-          this.services.audit?.({
-            pluginId,
-            api: "fs.glob",
-            ok: true,
-            ts: Date.now(),
-            data: { pattern, matches: matches.length },
-          });
-          return matches;
-        },
-        remove: async (pathFromRoot: string) => {
-          const { full, rel, root } = await this.resolveFsRequest(
-            loaded,
-            "delete",
-            pathFromRoot,
-          );
-          if (full === resolve(root)) {
-            throw apiError("INVALID_ARGUMENT", "cannot remove the root itself");
-          }
-          if (!existsSync(full)) {
-            throw apiError("NOT_FOUND", `path not found: ${pathFromRoot}`);
-          }
-          // Scope answers "may this file go"; the brake answers "this many, this
-          // fast?", which is the only thing that separates a cleanup from a wipe.
-          if (this.deleteRateExceeded(loaded)) {
-            await this.requestFsConsent(loaded, "delete", rel, full, "rate");
-            loaded.deletes = [];
-          }
-          // Never recurse: removing a file or an empty directory is in scope,
-          // but a non-empty directory has to fail closed.
-          if (this.services.trashItem) {
-            // The OS trash is the undo. Nothing of the user's is copied
-            // anywhere, and a delete this gate got wrong stays recoverable.
-            if (statSync(full).isDirectory() && readdirSync(full).length) {
-              throw apiError("INVALID_ARGUMENT", "refusing to remove a non-empty directory");
-            }
-            await this.services.trashItem(full);
-          } else {
-            rmSync(full, { recursive: false, force: false });
-          }
-          this.services.audit?.({
-            pluginId,
-            api: "fs.remove",
-            ok: true,
-            ts: Date.now(),
-            path: rel,
-          });
-        },
-        requestDirectory: async () => {
-          this.assertPermission(loaded, "fs.read");
-          const picker = this.services.pickDirectory;
-          if (!picker) throw apiError("UNSUPPORTED", "no directory picker is available");
-          const picked = await picker({ pluginId, pluginName: loaded.manifest.name });
-          if (!picked) {
-            this.services.audit?.({
-              pluginId,
-              api: "fs.requestDirectory",
-              ok: false,
-              errorCode: "CANCELLED",
-              ts: Date.now(),
-            });
-            return null;
-          }
-          // Replaces any earlier pick: one root at a time keeps what the plugin
-          // can reach the same thing the user last pointed at.
-          loaded.userRoot = resolve(picked);
-          this.services.audit?.({
-            pluginId,
-            api: "fs.requestDirectory",
-            ok: true,
-            ts: Date.now(),
-            path: loaded.userRoot,
-          });
-          return { path: loaded.userRoot, name: basename(loaded.userRoot) };
-        },
-      },
-      clipboard: {
-        readText: async () => {
-          this.assertPermission(loaded, "clipboard.read");
-          const text = await this.services.readClipboard();
-          this.services.audit?.({
-            pluginId,
-            api: "clipboard.readText",
-            ok: true,
-            ts: Date.now(),
-          });
-          return text;
-        },
-        writeText: async (text: string) => {
-          this.assertPermission(loaded, "clipboard.write");
-          await this.services.writeClipboard(text);
-          this.services.audit?.({
-            pluginId,
-            api: "clipboard.writeText",
-            ok: true,
-            ts: Date.now(),
-          });
-        },
-        getHistory: async () => {
-          this.assertPermission(loaded, "clipboard.read");
-          try {
-            const history = await this.services.readClipboardHistory();
-            this.services.audit?.({
-              pluginId,
-              api: "clipboard.getHistory",
-              ok: true,
-              entryCount: history.length,
-              ts: Date.now(),
-            });
-            return history;
-          } catch (error) {
-            this.services.audit?.({
-              pluginId,
-              api: "clipboard.getHistory",
-              ok: false,
-              errorCode: (error as PluginApiError).code ?? "INTERNAL",
-              ts: Date.now(),
-            });
-            throw error;
-          }
-        },
-      },
-      shell: {
-        openExternal: async (url: string) => {
-          this.assertPermission(loaded, "shell.openExternal");
-          const allowed = parseAllowedExternalUrl(url);
-          if (!allowed) {
-            throw apiError("INVALID_ARGUMENT", "only http(s)/mailto URLs allowed");
-          }
-          await this.services.openExternal(allowed);
-          this.services.audit?.({
-            pluginId,
-            api: "shell.openExternal",
-            ok: true,
-            ts: Date.now(),
-            url,
-          });
-        },
-      },
-      /**
-       * Background audio is declared, gated, and not implemented: the host has
-       * no device backend yet, so every call runs the permission gate and then
-       * answers with a coded `UNSUPPORTED`. That is the contract a plugin can
-       * branch on — without it a call would fail as a bare `TypeError` with no
-       * `code` at all, and nothing would reach the audit log.
-       */
-      audio: {
-        getInputDevices: async () => this.refuseAudio(loaded, "audio.getInputDevices"),
-        openInput: async () => this.refuseAudio(loaded, "audio.openInput"),
-        closeInput: async () => this.refuseAudio(loaded, "audio.closeInput"),
-        getCaptureState: async () => this.refuseAudio(loaded, "audio.getCaptureState"),
-        onInputFrame: async () => this.refuseAudio(loaded, "audio.onInputFrame"),
-        offInputFrame: async () => this.refuseAudio(loaded, "audio.offInputFrame"),
-        openOutput: async () => this.refuseAudio(loaded, "audio.openOutput"),
-        writeOutput: async () => this.refuseAudio(loaded, "audio.writeOutput"),
-        stopOutput: async () => this.refuseAudio(loaded, "audio.stopOutput"),
-        closeOutput: async () => this.refuseAudio(loaded, "audio.closeOutput"),
-      },
-      net: {
-        getCapabilities: async () => ({ fetchRedirectModes: ["follow", "error", "manual"] }),
-        fetch: async (input: {
-          url: string;
-          method?: string;
-          headers?: Record<string, string>;
-          body?: string;
-          timeoutMs?: number;
-          redirect?: unknown;
-        }) => {
-          this.assertPermission(loaded, "net.fetch");
-          const redirect = parseFetchRedirect(input.redirect);
-          try {
-            const { url, result } = await pluginNetFetch(
-              { ...input, redirect },
-              (url) => this.assertEgress(loaded, url, "net.fetch"),
-              this.services.fetch,
-            );
-            this.services.audit?.(netFetchAuditEntry(pluginId, url, result.status, result.headers));
-            return result;
-          } catch (error) {
-            if (error instanceof Error && "code" in error && error.code === "REDIRECT_DISALLOWED") {
-              this.services.audit?.({ pluginId, api: "net.fetch", ok: false,
-                errorCode: error.code, ts: Date.now() });
-            }
-            throw error;
-          }
-        },
-      },
-      bus: {
-        publish: async (topic: string, payload?: unknown) => this.busPublish(loaded, topic, payload),
-        subscribe: async (pattern: string) => this.busSubscribe(loaded, pattern),
-        unsubscribe: async (subscriptionId: string) =>
-          this.busUnsubscribe(loaded, subscriptionId),
-      },
-      browser: {
-        reveal: async () => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          await this.services.browser.reveal(this.browserSessionId(pluginId));
-          this.services.audit?.({
-            pluginId,
-            api: "browser.reveal",
-            ok: true,
-            ts: Date.now(),
-          });
-        },
-        navigate: async (input: { url?: string; path?: string } = {}) => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          const result = await this.services.browser.navigate(
-            input,
-            browserContext?.sessionId ?? this.browserSessionId(pluginId),
-            browserContext?.tabId,
-          );
-          this.services.audit?.({
-            pluginId,
-            api: "browser.navigate",
-            ok: true,
-            ts: Date.now(),
-          });
-          return result;
-        },
-        action: (input: "back" | "forward" | "reload" | "stop" | { action?: string }) => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          const action = typeof input === "string" ? input : String(input?.action ?? "");
-          if (
-            action === "back" ||
-            action === "forward" ||
-            action === "reload" ||
-            action === "stop"
-          ) {
-            this.services.browser.action(action, this.browserSessionId(pluginId) ?? browserContext?.sessionId, browserContext?.tabId);
-          }
-        },
-        setBounds: (hole: unknown) => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          return this.services.browser.setBounds(pluginId, hole);
-        },
-        setVisible: (input: boolean | { visible?: boolean }) => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          const visible = typeof input === "boolean" ? input : input?.visible === true;
-          this.services.browser.setVisible(pluginId, visible);
-        },
-        getState: () => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          return this.services.browser.getState(this.browserSessionId(pluginId) ?? browserContext?.sessionId, browserContext?.tabId);
-        },
-        openExternal: () => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          this.services.browser.openExternal(this.browserSessionId(pluginId) ?? browserContext?.sessionId, browserContext?.tabId);
-          this.services.audit?.({
-            pluginId,
-            api: "browser.openExternal",
-            ok: true,
-            ts: Date.now(),
-          });
-        },
-        snapshot: async () => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          return this.services.browser.snapshot(this.browserSessionId(pluginId) ?? browserContext?.sessionId, browserContext?.tabId);
-        },
-        screenshot: async (input?: { fullPage?: boolean }) => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          return this.services.browser.screenshot(
-            input,
-            this.browserSessionId(pluginId) ?? browserContext?.sessionId,
-            browserContext?.tabId,
-          );
-        },
-        click: async (input: string | { uid?: string }) => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          const uid = typeof input === "string" ? input : String(input?.uid ?? "");
-          await this.services.browser.click(uid, this.browserSessionId(pluginId) ?? browserContext?.sessionId, browserContext?.tabId);
-        },
-        fill: async (
-          input: string | { uid?: string; text?: string },
-          textArg?: string,
-        ) => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          const uid = typeof input === "string" ? input : String(input?.uid ?? "");
-          const text = typeof input === "string" ? String(textArg ?? "") : String(input?.text ?? "");
-          await this.services.browser.fill(uid, text, this.browserSessionId(pluginId) ?? browserContext?.sessionId, browserContext?.tabId);
-        },
-        evaluate: async (input: string | { expression?: string }) => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          const expression = typeof input === "string" ? input : String(input?.expression ?? "");
-          this.services.audit?.({
-            pluginId,
-            api: "browser.evaluate",
-            ok: true,
-            ts: Date.now(),
-          });
-          return this.services.browser.evaluate(expression, this.browserSessionId(pluginId) ?? browserContext?.sessionId, browserContext?.tabId);
-        },
-        console: (input?: number | { limit?: number }) => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          const limit = typeof input === "number" ? input : input?.limit;
-          return this.services.browser.console(limit, this.browserSessionId(pluginId) ?? browserContext?.sessionId, browserContext?.tabId);
-        },
-        cdp: async (
-          input: string | { method?: string; params?: unknown },
-          paramsArg?: unknown,
-        ) => {
-          this.assertPermission(loaded, "browser.cdp");
-          if (!this.services.browser) {
-            throw apiError("UNAVAILABLE", "browser host missing");
-          }
-          const method = typeof input === "string" ? input : String(input?.method ?? "");
-          const params = typeof input === "string" ? paramsArg : input?.params;
-          this.services.audit?.({
-            pluginId,
-            api: "browser.cdp",
-            ok: true,
-            ts: Date.now(),
-            method,
-          });
-          return this.services.browser.cdp(method, params, this.browserSessionId(pluginId) ?? browserContext?.sessionId, browserContext?.tabId);
-        },
-      },
+      ...interfaceHostApi.call(this.internals, loaded),
+      ...filesHostApi.call(this.internals, loaded),
+      ...systemHostApi.call(this.internals, loaded, browserContext),
     };
   }
 }
