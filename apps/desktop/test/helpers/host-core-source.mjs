@@ -9,6 +9,9 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const hostSrc = join(here, "..", "..", "..", "..", "crates", "host-core", "src");
 const RPC_SPLIT_FILES = [
+  "dispatch.rs",
+  "handshake_rpc.rs",
+  "session_read_params.rs",
   "operations_rpc.rs",
   "plans_rpc.rs",
   "plugin_session_rpc.rs",

@@ -3,8 +3,7 @@
  * Session-read latency baseline through an isolated real Host process.
  *
  * Measures end-to-end `session.get` latency (the RPC holds the shared state
- * lock while it reads the transcript window, parses it, and serializes the
- * reply) for synthetic short / medium / long transcripts, serial and
+ * lock through transcript read and decoration, not reply serialization) for synthetic short / medium / long transcripts, serial and
  * concurrent. Use the same machine, build mode and dataset before and after
  * a concurrency or IO change.
  *
@@ -14,7 +13,9 @@
  */
 import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { finished } from "node:stream/promises";
 import { Host, resolveHostBinary } from "./e2e/host.mjs";
 
 function parseArgs() {
@@ -112,30 +113,42 @@ async function createSession(host, workspace, label, messageCount) {
   return sessionId;
 }
 
-async function measureSerial(host, sessionId, rounds) {
-  const samples = [];
-  for (let index = 0; index < 3; index += 1) {
-    await host.call("session.get", { id: sessionId, ...READ_PARAMS });
+export function collectTiming(stderr, groups) {
+  const seen = new Set();
+  const samples = new Map();
+  const fields = ["wait", "read", "decorate", "total"];
+  for (const line of stderr.split(/\r?\n/)) {
+    if (!line.includes("pi.rpc.lock_timing")) continue;
+    const parsed = /^pi\.rpc\.lock_timing method=session\.get probe=(\d+) wait_ms=(\d+\.\d+) read_ms=(\d+\.\d+) decorate_ms=(\d+\.\d+) total_ms=(\d+\.\d+)$/.exec(line);
+    if (!parsed) throw new Error("Malformed timing probe");
+    const id = Number(parsed[1]);
+    if (id >= groups.length || seen.has(id)) throw new Error("Unexpected timing probe " + id);
+    seen.add(id);
+    const group = groups[id];
+    if (group === "warmup") continue;
+    if (!samples.has(group)) samples.set(group, []);
+    samples.get(group).push(parsed.slice(2).map(Number));
   }
-  for (let index = 0; index < rounds; index += 1) {
-    samples.push(
-      await timed(() => host.call("session.get", { id: sessionId, ...READ_PARAMS })),
-    );
-  }
-  return summarize(samples);
+  if (seen.size !== groups.length) throw new Error("Missing timing probes: " + (groups.length - seen.size));
+  return Object.fromEntries(Array.from(samples, ([group, rows]) => [
+    group, Object.fromEntries(fields.map((name, i) => [name, summarize(rows.map(row => row[i]))])),
+  ]));
 }
 
-async function measureConcurrent(host, sessionIds) {
-  const started = performance.now();
-  const perRequest = await Promise.all(
-    sessionIds.map((sessionId) =>
-      timed(() => host.call("session.get", { id: sessionId, ...READ_PARAMS })),
-    ),
-  );
-  return {
-    batchMs: performance.now() - started,
-    perRequest: summarize(perRequest),
-  };
+async function measure(read, ids, rounds, group, warmups) {
+  const batches = [];
+  const requests = [];
+  for (let round = -warmups; round < rounds; round++) {
+    const started = performance.now();
+    const times = await Promise.all(ids.map(id =>
+      timed(() => read(id, round < 0 ? "warmup" : group)),
+    ));
+    if (round >= 0) {
+      batches.push(performance.now() - started);
+      requests.push(...times);
+    }
+  }
+  return { batches: summarize(batches), perRequest: summarize(requests) };
 }
 
 async function main() {
@@ -163,8 +176,13 @@ async function main() {
     concurrency: options.concurrency,
     datasets: [],
     concurrent: null,
-    lockTiming: [],
+    lockTiming: null,
   };
+  const groups = [];
+  const read = (id, group) => host.call("session.get", {
+    id, ...READ_PARAMS,
+    ...(options.lockTiming ? { timingProbe: groups.push(group) - 1 } : {}),
+  });
   try {
     await mkdir(workspace, { recursive: true });
     await host.start();
@@ -174,7 +192,7 @@ async function main() {
       const sessionId = await createSession(host, workspace, String(size), size);
       const transcriptPath = join(dataDir, "sessions", sessionId + ".jsonl");
       const bytes = (await stat(transcriptPath)).size;
-      const serial = await measureSerial(host, sessionId, options.rounds);
+      const { perRequest: serial } = await measure(read, [sessionId], options.rounds, "serial-" + size, 3);
       report.datasets.push({ messages: size, transcriptBytes: bytes, serial });
       bySize.set(size, sessionId);
     }
@@ -185,19 +203,18 @@ async function main() {
       const sessionId = await createSession(host, workspace, "concurrent", mediumSize);
       concurrentIds.push(sessionId);
     }
-    await measureConcurrent(host, concurrentIds);
+    const stderr = host.child.stderr;
     report.concurrent = {
       messages: mediumSize,
       sessions: concurrentIds.length,
-      ...(await measureConcurrent(host, concurrentIds)),
+      ...(await measure(read, concurrentIds, options.rounds, "concurrent", 1)),
     };
+    await host.stop();
+    if (options.lockTiming) {
+      if (!stderr.readableEnded) await finished(stderr);
+      report.lockTiming = collectTiming(host.stderr, groups);
+    }
   } finally {
-    report.lockTiming = options.lockTiming
-      ? host.stderr
-          .split("\n")
-          .filter((line) => line.includes("pi.rpc.lock_timing"))
-          .slice(0, 50)
-      : [];
     await host.stop().catch(() => {});
     if (options.keep) {
       console.error("Kept fixture at " + temp);
@@ -243,8 +260,8 @@ async function main() {
         " messages each)",
     );
     console.log(
-      "  batchMs: " +
-        c.batchMs.toFixed(2) +
+      "  batch p50Ms: " +
+        c.batches.p50Ms.toFixed(2) +
         " · per-request p50: " +
         c.perRequest.p50Ms.toFixed(2) +
         " · p95: " +
@@ -255,13 +272,8 @@ async function main() {
   }
   if (options.lockTiming) {
     console.log("");
-    console.log(
-      "Lock timing probe (PI_RPC_LOCK_TIMING=1, " + report.lockTiming.length + " lines captured)",
-    );
-    for (const line of report.lockTiming.slice(0, 5)) {
-      console.log("  " + line.trim());
-    }
+    console.log("Lock timing by workload (ms):", report.lockTiming);
   }
 }
 
-await main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

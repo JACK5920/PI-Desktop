@@ -60,7 +60,7 @@ jobs:
         run: node scripts/check-agent-policy-sync.mjs
 
       - name: Unit-test the repository checks
-        run: node --test scripts/check-text-hygiene.test.mjs scripts/check-architecture.test.mjs scripts/check-release-artifacts.test.mjs
+        run: node --test scripts/check-text-hygiene.test.mjs scripts/check-architecture.test.mjs scripts/check-release-artifacts.test.mjs scripts/split-contracts.test.mjs scripts/perf-session-read.test.mjs
 
       - name: Unit-test the Pi patch checks
         run: node --test scripts/pi-patch-hash.test.mjs

@@ -10,12 +10,8 @@ use tokio::sync::Mutex;
 use super::*;
 use crate::state::AppState;
 
-/// A4 probe: set PI_RPC_LOCK_TIMING=1 to log the lock wait and the locked
-/// work for `session.get` to stderr. Disabled by default; the reply is
-/// unchanged, so the probe is safe to leave in production builds.
-fn lock_timing_enabled() -> bool {
-    matches!(std::env::var("PI_RPC_LOCK_TIMING"), Ok(value) if !value.is_empty() && value != "0")
-}
+#[path = "session_read_timing.rs"]
+mod timing;
 
 pub(super) async fn handle(
     state: Arc<Mutex<AppState>>,
@@ -250,16 +246,10 @@ pub(super) async fn handle(
                 serde_json::to_value(session)
                     .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?,
             )?;
-            if lock_timing_enabled() {
-                eprintln!(
-                    "pi.rpc.lock_timing method=session.get wait_ms={:.3} read_ms={:.3} decorate_ms={:.3} total_ms={:.3}",
-                    (locked_at - lock_started).as_secs_f64() * 1000.0,
-                    (read_at - locked_at).as_secs_f64() * 1000.0,
-                    read_at.elapsed().as_secs_f64() * 1000.0,
-                    lock_started.elapsed().as_secs_f64() * 1000.0,
-                );
-            }
-            Ok(json!({ "session": session }))
+            drop(st);
+            let reply = Value::Object(serde_json::Map::from_iter([("session".into(), session)]));
+            timing::report(&params, lock_started, locked_at, read_at);
+            Ok(reply)
         }
         "session.configure" => {
             let id = params
