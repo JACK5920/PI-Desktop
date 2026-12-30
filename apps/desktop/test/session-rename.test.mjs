@@ -26,7 +26,7 @@ const [
   readStoreSource(),
   readApiSource(),
   readHostCoreSource("sessions.rs"),
-  read("../../../crates/host-core/src/rpc/mod.rs"),
+  readHostCoreSource("rpc/mod.rs"),
   loadStyles(),
 ]);
 

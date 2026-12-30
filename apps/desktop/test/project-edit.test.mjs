@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { readApiSource } from "./helpers/api-source.mjs";
@@ -22,7 +23,7 @@ const [
     read("../src/components/ProjectEditDialog.tsx"),
     readApiSource(),
     read("../../../packages/shared/src/protocol.ts"),
-    read("../../../crates/host-core/src/rpc/mod.rs"),
+    readHostCoreSource("rpc/mod.rs"),
     read("../electron/main/ipc/workspace-ipc.ts"),
     read("../../../packages/i18n/src/locales/en/index.ts"),
     read("../../../packages/i18n/src/locales/zh-CN/index.ts"),

@@ -1,4 +1,5 @@
 import { readStoreSourceSync, readComposerSourceSync, readMainSourceSync } from "./helpers/source-contracts.mjs";
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -8,7 +9,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const protocol = read("../../../packages/shared/src/protocol.ts");
 const sessions = read("../../../crates/host-core/src/sessions.rs");
-const rpc = read("../../../crates/host-core/src/rpc/mod.rs");
+const rpc = readHostCoreSource("rpc/mod.rs");
 const main = readMainSourceSync();
 const mcpControl = read("../electron/main/mcp-control.ts");
 const api = readApiSource();

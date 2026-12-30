@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { readApiSource } from "./helpers/api-source.mjs";
@@ -17,10 +18,7 @@ const toolSources = await readFile(
   new URL("../../../crates/host-core/src/tools/mod.rs", import.meta.url),
   "utf8",
 );
-const rpcSources = await readFile(
-  new URL("../../../crates/host-core/src/rpc/mod.rs", import.meta.url),
-  "utf8",
-);
+const rpcSources = readHostCoreSource("rpc/mod.rs");
 const backgroundTasks = await readFile(
   new URL("../../../crates/host-core/src/background_tasks.rs", import.meta.url),
   "utf8",

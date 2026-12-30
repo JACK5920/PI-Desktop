@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 import { fork } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -120,7 +121,7 @@ test('a managed blob read is gated on host-recorded provenance, not transcript m
  assert.match(services, /await assertManagedAttachmentRef\(pluginId, input\);\s*return managedAttachments\.read\(input\);/);
  // A plugin upload records the committed ref as plugin-provenance.
  assert.match(services, /grantManagedRef\(pluginId, sessionId, committed\.ref, "plugin"\)/);
- const rpc = await readFile(new URL('../../../crates/host-core/src/rpc/mod.rs', import.meta.url), 'utf8');
+ const rpc = readHostCoreSource("rpc/mod.rs");
  assert.match(rpc, /"session\.managedGrantRef" => \{/);
  assert.match(rpc, /"session\.managedAuthorizeRef" => \{/);
  assert.doesNotMatch(rpc, /"session\.managedRefs" => \{/);

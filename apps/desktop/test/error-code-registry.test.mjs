@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -22,7 +23,7 @@ const documented = new Set(
 /** Codes host-core emits as `errorCode` on JSON-RPC errors and tool results. */
 function hostEmittedCodes() {
   const codes = new Set();
-  const rpc = read("crates/host-core/src/rpc/mod.rs");
+  const rpc = readHostCoreSource("rpc/mod.rs");
   for (const m of rpc.matchAll(/rpc_err\(\s*-?\d+,\s*[^;]*?"([A-Z][A-Z0-9_]+)"\s*,?\s*\)/gs)) {
     codes.add(m[1]);
   }

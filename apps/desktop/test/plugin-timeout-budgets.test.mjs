@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -23,7 +24,7 @@ const pluginMcp = source("apps/desktop/electron/main/plugin-mcp.ts");
 const sharedTimeouts = source("packages/shared/src/rpc-timeouts.ts");
 const hostTools = source("crates/host-core/src/tools/mod.rs");
 const hostToolBudget = source("crates/host-core/src/tool_budget.rs");
-const hostRpc = source("crates/host-core/src/rpc/mod.rs");
+const hostRpc = readHostCoreSource("rpc/mod.rs");
 
 test("plugin completion and MCP calls fit inside the plugin tool budget", () => {
   const tool = constMs(pluginRuntime, "PLUGIN_TOOL_TIMEOUT_MS");

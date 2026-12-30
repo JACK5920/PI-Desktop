@@ -1,4 +1,5 @@
 import { readMainModuleSync } from "./helpers/source-contracts.mjs";
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -38,7 +39,7 @@ test("the outbox is drained before a branch is archived", () => {
 
 test("the host owns the branch root search and the pager stamp", () => {
   const host = read("../../../crates/host-core/src/sessions.rs");
-  const rpc = read("../../../crates/host-core/src/rpc/mod.rs");
+  const rpc = readHostCoreSource("rpc/mod.rs");
   const transcripts = read("../../../crates/host-core/src/transcripts.rs");
 
   assert.match(rpc, /"session\.saveActiveRevision" => \{/);

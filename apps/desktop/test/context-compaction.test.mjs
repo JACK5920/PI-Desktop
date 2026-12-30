@@ -5,6 +5,7 @@ import {
   readMainSource,
   readSharedTypesSource,
 } from "./helpers/source-contracts.mjs";
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -47,7 +48,7 @@ const [
   readStoreModule("slices/events-slice.ts"),
   readAgentRuntimeSource(),
   read("../electron/main/builtin-commands.ts"),
-  read("../../../crates/host-core/src/rpc/mod.rs"),
+  readHostCoreSource("rpc/mod.rs"),
   read("../../../crates/host-core/src/permissions.rs"),
   read("../../../crates/host-core/src/sessions.rs"),
   read("../../../crates/host-core/src/transcripts.rs"),

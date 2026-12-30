@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -19,10 +20,7 @@ test("Windows keyboard hook retains only a weak stdout sender", async () => {
     new URL("../../../crates/host-core/src/keyboard.rs", import.meta.url),
     "utf8",
   );
-  const rpc = await readFile(
-    new URL("../../../crates/host-core/src/rpc/mod.rs", import.meta.url),
-    "utf8",
-  );
+  const rpc = readHostCoreSource("rpc/mod.rs");
 
   assert.match(keyboard, /OnceLock<mpsc::WeakUnboundedSender<String>>/);
   assert.match(keyboard, /tx\.downgrade\(\)/);
@@ -32,10 +30,7 @@ test("Windows keyboard hook retains only a weak stdout sender", async () => {
 });
 
 test("shared host stdin cap matches host-core MAX_STDIN_LINE_BYTES", async () => {
-  const rpc = await readFile(
-    new URL("../../../crates/host-core/src/rpc/mod.rs", import.meta.url),
-    "utf8",
-  );
+  const rpc = readHostCoreSource("rpc/mod.rs");
   const limits = await readFile(
     new URL("../../../packages/shared/src/rpc-limits.ts", import.meta.url),
     "utf8",

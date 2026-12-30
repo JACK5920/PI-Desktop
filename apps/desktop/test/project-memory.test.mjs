@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { readMainSource } from "./helpers/main-source.mjs";
@@ -17,7 +18,7 @@ const [dialog, page, api, protocol, main, runtime, sidecar, db, groups, rpc] = a
   read("../../../packages/agent-runtime/src/sidecar.ts"),
   read("../../../crates/host-core/src/db/repositories.rs"),
   read("../../../crates/host-core/src/db/project_groups.rs"),
-  read("../../../crates/host-core/src/rpc/mod.rs"),
+  readHostCoreSource("rpc/mod.rs"),
 ]);
 
 test("project memory has a host-backed editor and project menu entry", () => {

@@ -4,6 +4,7 @@ import {
   readMainSourceSync,
   readMainModuleSync,
 } from "./helpers/source-contracts.mjs";
+import { readHostCoreSource } from "./helpers/host-core-source.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -431,7 +432,7 @@ test("a capability can be moved between the global and a project level", () => {
   const protocol = read("../../../packages/shared/src/protocol.ts");
   const sharedTypes = read("../../../packages/shared/src/types/capabilities.ts");
   const mcpIpc = readMainModuleSync("ipc/mcp-ipc.ts");
-  const rpc = read("../../../crates/host-core/src/rpc/mod.rs");
+  const rpc = readHostCoreSource("rpc/mod.rs");
   const capabilities = read("../../../crates/host-core/src/agent_capabilities.rs");
   const mcpRegistry = read("../../../crates/host-core/src/mcp_servers.rs");
   const skillRegistry = read("../../../crates/host-core/src/user_skills.rs");

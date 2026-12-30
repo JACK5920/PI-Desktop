@@ -29,7 +29,7 @@ const [api, protocol, host, rpc, queueSlice, main, store] = await Promise.all([
   readApiSource(),
   read("../../../packages/shared/src/protocol.ts"),
   readHostCoreSource("sessions.rs"),
-  read("../../../crates/host-core/src/rpc/mod.rs"),
+  readHostCoreSource("rpc/mod.rs"),
   read("../src/stores/slices/queue-slice.ts"),
   readMainSource(),
   readStoreSource(),
