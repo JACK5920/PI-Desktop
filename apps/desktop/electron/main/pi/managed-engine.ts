@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
-import { join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { PROTOCOL_VERSION } from "@pi-desktop/shared";
 
@@ -375,7 +375,12 @@ export class PiManagedEngine {
       await writeFile(archivePath, archiveBytes, { flag: "wx" });
 
       this.report({ stage: "verify", version: bundle.manifest.desktopVersion, downloadedBytes: archiveBytes.byteLength, totalBytes: bundle.archive.size }, onProgress);
-      const listing = await this.runCommand("tar", ["-tzf", archivePath], controller.signal);
+      // GNU tar on Windows treats a drive-letter `-f` path as a remote host
+      // ("Cannot connect to C:"), so every tar call runs from the archive's
+      // directory with a bare file name; -C still accepts the absolute target.
+      const archiveDir = dirname(archivePath);
+      const archiveName = basename(archivePath);
+      const listing = await this.runCommand("tar", ["-tzf", archiveName], controller.signal, archiveDir);
       const entries = listing.stdout.split(/\r?\n/).filter(Boolean);
       const expectedFiles = new Map(bundle.manifest.files.map((file) => [file.path, file.size]));
       expectedFiles.set("runtime-manifest.json", bundle.manifest.runtimeManifestSize);
@@ -394,7 +399,7 @@ export class PiManagedEngine {
         }
       }
       if (listedFiles.size !== expectedFiles.size || [...expectedFiles.keys()].some((path) => !listedFiles.has(path))) throw new Error("PI 引擎压缩包与官方文件清单不一致");
-      const verbose = await this.runCommand("tar", ["-tvzf", archivePath], controller.signal);
+      const verbose = await this.runCommand("tar", ["-tvzf", archiveName], controller.signal, archiveDir);
       const verboseLines = verbose.stdout.split(/\r?\n/).filter(Boolean);
       if (verboseLines.length !== entries.length) throw new Error("PI 引擎压缩包目录清单校验失败");
       for (const line of verboseLines) {
@@ -411,7 +416,10 @@ export class PiManagedEngine {
       const extractedDir = join(stageDir, "bundle");
       await mkdir(extractedDir, { recursive: true });
       this.report({ stage: "extract", version: bundle.manifest.desktopVersion }, onProgress);
-      await this.runCommand("tar", ["-xzf", archivePath, "-C", extractedDir, "--no-same-owner", "--no-same-permissions"], controller.signal);
+      // `-C` must be relative and slash-separated too: GNU tar on Windows
+      // mangles an absolute drive-letter path ("C\:\\Users\\...") when extracting.
+      const extractedRelative = relative(archiveDir, extractedDir).split(sep).join("/");
+      await this.runCommand("tar", ["-xzf", archiveName, "-C", extractedRelative, "--no-same-owner", "--no-same-permissions"], controller.signal, archiveDir);
       this.throwIfCancelled(controller.signal);
       const innerManifest = await readManifest(extractedDir, this.protocolVersion);
       if (!innerManifest || innerManifest.desktopVersion !== bundle.manifest.desktopVersion ||
@@ -472,12 +480,13 @@ export class PiManagedEngine {
     }
   }
 
-  private async runCommand(command: string, args: string[], signal?: AbortSignal): Promise<{ stdout: string; stderr: string }> {
+  private async runCommand(command: string, args: string[], signal?: AbortSignal, cwd?: string): Promise<{ stdout: string; stderr: string }> {
     if (this.deps.runCommand) return this.deps.runCommand(command, args, signal);
     return execFileAsync(command, args, {
       timeout: 120_000,
       maxBuffer: 8 * 1024 * 1024,
       windowsHide: true,
+      ...(cwd ? { cwd } : {}),
       ...(signal ? { signal } : {}),
     });
   }

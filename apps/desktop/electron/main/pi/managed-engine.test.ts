@@ -50,7 +50,9 @@ async function createFixture(options: { latestDesktopVersion?: string; protocolV
   const buildDir = join(rootDir, "release-bundle");
   const remoteManifest = await createRuntime(buildDir, options.latestDesktopVersion ?? "0.22.0", options.protocolVersion ?? 11);
   const archivePath = join(rootDir, "remote.tar.gz");
-  await execFileAsync("tar", ["-czf", archivePath, "-C", buildDir, "sidecar.js", "package.json", "runtime-manifest.json", "chunks"]);
+  // GNU tar on Windows rejects a drive-letter -f path as a remote host and
+  // mangles absolute -C paths, so run from the archive directory with bare names.
+  await execFileAsync("tar", ["-czf", "remote.tar.gz", "-C", "release-bundle", "sidecar.js", "package.json", "runtime-manifest.json", "chunks"], { cwd: rootDir });
   let archiveBytes = new Uint8Array(await readFile(archivePath));
   if (options.corruptArchive) archiveBytes = Uint8Array.from([...archiveBytes, 0x01]);
   const platform: PiEnginePlatform = "windows-x64";

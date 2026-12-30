@@ -74,7 +74,9 @@ async function prepareSandbox(root, { readyVersion = VERSION } = {}) {
   await writeFile(join(stage, BUNDLE_DIR, "install.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
 
   const tarball = join(root, "artifact.tar.gz");
-  execFileSync("tar", ["-czf", tarball, "-C", stage, BUNDLE_DIR]);
+  // GNU tar on Windows rejects a drive-letter -f path as a remote host and
+  // mangles absolute -C paths, so run from the fixture root with bare names.
+  execFileSync("tar", ["-czf", "artifact.tar.gz", "-C", "stage", BUNDLE_DIR], { cwd: root });
   const digest = createHash("sha256").update(await readFile(tarball)).digest("hex");
 
   // `sha256_of` prefers `sha256sum`; the stand-in delegates to the real Node so
