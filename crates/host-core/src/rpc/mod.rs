@@ -1,8 +1,10 @@
 mod background_jobs;
 mod computer_rpc;
 mod config_sync_rpc;
+mod dispatch;
 mod file_batches;
 mod gen_ui;
+mod handshake_rpc;
 mod operations_rpc;
 mod plans_rpc;
 mod plugin_reviews_rpc;
@@ -35,6 +37,8 @@ use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, Mutex, Semaphore};
+
+use dispatch::handle_request;
 
 use crate::agent_capabilities::CapabilityLevel;
 use crate::artifacts;
@@ -1993,143 +1997,6 @@ fn parse_capability_target(
         .filter(|value| !value.trim().is_empty());
     crate::agent_capabilities::CapabilityTarget::new(level, project_path.as_deref())
         .map_err(|error| capability_err(error.to_string()))
-}
-
-async fn handle_request(
-    state: Arc<Mutex<AppState>>,
-    method: &str,
-    params: Value,
-    tx: mpsc::UnboundedSender<String>,
-) -> Result<Value, JsonRpcError> {
-    if method != "app.handshake" {
-        let st = state.lock().await;
-        if !st.handshook {
-            return Err(rpc_err(1001, "handshake required", "UNAUTHORIZED"));
-        }
-        if st.shutting_down {
-            return Err(rpc_err(1001, "host is shutting down", "HOST_SHUTTING_DOWN"));
-        }
-    }
-
-    if method.starts_with("computer.") {
-        return computer_rpc::handle(state, method, params).await;
-    }
-
-    if method.starts_with("configSync.") {
-        return config_sync_rpc::handle(state, method, params, tx)
-            .await
-            .map_err(config_sync_rpc_err);
-    }
-
-    if method.starts_with("backgroundJobs.") {
-        return background_jobs::handle(state, method, params).await;
-    }
-
-    if method.starts_with("tools.fileBatch") {
-        return file_batches::handle(state, method, params).await;
-    }
-
-    if method.starts_with("plans.") || method.starts_with("goals.") {
-        return plans_rpc::handle(state, method, params, tx.clone()).await;
-    }
-
-    if method.starts_with("plugin.session.")
-        || method.starts_with("plugin.usage.")
-        || method.starts_with("session.managed")
-    {
-        return plugin_session_rpc::handle(state, method, params).await;
-    }
-
-    if method.starts_with("session.") {
-        return session_rpc::handle(state, method, params).await;
-    }
-
-    if method.starts_with("plugins.")
-        || method.starts_with("market.")
-        || method.starts_with("secrets.")
-    {
-        return plugins_rpc::handle(state, method, params, tx.clone()).await;
-    }
-
-    if method.starts_with("settings.")
-        || method.starts_with("providers.")
-        || method.starts_with("project.")
-        || method.starts_with("projects.")
-        || method.starts_with("workspace.")
-    {
-        return settings_projects_rpc::handle(state, method, params).await;
-    }
-
-    match method {
-        "app.handshake" => {
-            let client_version = params
-                .get("protocolVersion")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32;
-            if client_version != PROTOCOL_VERSION {
-                return Err(rpc_err(
-                    1011,
-                    format!("protocol mismatch: client={client_version} host={PROTOCOL_VERSION}"),
-                    "PROTOCOL_MISMATCH",
-                ));
-            }
-            let mut st = state.lock().await;
-            st.handshook = true;
-            // Restore the current workspace from kv → projects.
-            if let Ok(Some(pid)) = st.db.kv_get("app", "currentProjectId") {
-                let pid = pid
-                    .as_i64()
-                    .or_else(|| pid.as_str().and_then(|s| s.parse::<i64>().ok()));
-                if let Some(pid) = pid {
-                    if let Ok(Some(path)) = st.db.project_path(pid) {
-                        if !path.is_empty() {
-                            if path.starts_with(crate::db::REMOTE_PROJECT_PREFIX) {
-                                if let Ok(Some(group)) = st.db.project_group_for_path(&path) {
-                                    st.workspace.set_remote(&group);
-                                }
-                            } else {
-                                st.workspace.set(PathBuf::from(path));
-                            }
-                        }
-                    }
-                }
-            }
-            Ok(json!({
-                "protocolVersion": PROTOCOL_VERSION,
-                "version": HOST_VERSION,
-                "capabilities": [
-                    "tools", "sessions", "providers", "secrets", "plugins", "permissions",
-                    "scheduled", "artifacts", "plans", "search", "turns", "notifications"
-                ]
-            }))
-        }
-
-        // The credential of a plugin-declared provider. `providers.update`
-        // refuses that row, so this is the one path that writes the key the
-        // declaration asks for without touching the declaration's own fields.
-
-        // Plugin sessions are a separate host-owned domain. Electron main is
-        // the only caller that can supply pluginId; the plugin process never
-        // receives a generic host RPC handle or SQLite access.
-        // Electron main is the only caller. It records the provenance of bytes
-        // the host itself staged, and gates a managed blob read on that record
-        // rather than on transcript membership — which the plugin can write.
-
-        // Message-level writes (ADR 0351). Every arm charges the shared message
-        // write budget before touching a transcript, and host-core itself
-        // refuses a rewrite while a turn owns the session.
-
-        // Plugin usage is a read-only facts domain: a keyset page of completed
-        // turns from non-deleted sessions, served to plugins that hold
-        // `usage.read` (checked in Electron main before dispatch). The payload
-        // carries counters and titles — never a message body — and Electron
-        // main remains the only caller that can supply pluginId.
-
-        // The Host-owned turn queue (D375 / ADR 0213). Entries are durable so
-        // a restart restores them in order; the Agent Host decides when one
-        // starts, never the store.
-        _ => operations_rpc::handle(state, method, params, tx).await,
-    }
 }
 
 #[cfg(test)]

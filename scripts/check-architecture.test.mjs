@@ -48,6 +48,8 @@ const HOTSPOTS = [
   "packages/agent-runtime/src/runtime.ui-transport.test.ts",
   "packages/agent-runtime/src/native-pi-session.ts",
   "crates/host-core/src/rpc/mod.rs",
+  "crates/host-core/src/rpc/dispatch.rs",
+  "crates/host-core/src/rpc/handshake_rpc.rs",
   "crates/host-core/src/rpc/tools_execute_rpc.rs",
   "crates/host-core/src/rpc/plans_rpc.rs",
   "crates/host-core/src/rpc/plugin_session_rpc.rs",
