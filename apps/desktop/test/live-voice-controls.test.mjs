@@ -49,7 +49,8 @@ test("Live Voice separates idle entry and compact call presentation", async (t) 
   const server = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)),
     configFile: false,
-    server: { middlewareMode: true, hmr: false, ws: false },
+    // A filesystem invalidation between SSR imports can create two controller singletons.
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     appType: "custom",
     optimizeDeps: { noDiscovery: true, include: [] },
   });
