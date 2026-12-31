@@ -28,10 +28,11 @@
 | `get_model_picker` | Composer 模型选择器；输入 `@role` 查询时，调用 OMP 原生角色排序并显示角色及专属 effort。选择条目后发送原生 provider/model、role 和 thinking-level 字段。 | `omp-thinking-level-refresh.test.mjs`；基于隔离 profile 的 quick-role RPC 冒烟测试。 |
 | `abort_and_deliver_queue` | OMP 会话控件；仅在任务运行且 steering/follow-up 文本已排队时显示。中止和交付结果仍由 OMP 决定。 | `omp-session-controls.test.mjs`；隔离空队列响应检查。 |
 | `resume` | OMP 会话存在原生消息且未运行时显示会话控件。操作发送给 OMP；空会话或不可恢复等错误仍显示引擎响应。 | `omp-session-controls.test.mjs`；隔离空会话拒绝检查。 |
-| 重试回退事件 | 主对话状态展示源模型、回退模型，以及引擎为 `retry_fallback_applied` 和 `retry_fallback_succeeded` 提供的原因。 | `omp-rpc-frame-parity.test.mjs`；`omp-rpc-native-integration.test.mjs`。 |
+| 重试回退事件 | 切换中展示源模型、目标模型及原因。成功后移除运行状态，改为 3 秒无声通知。相同的成功或普通通知可见期间不重复计时。 | `omp-notifications-user-path.test.mjs`；`omp-rpc-frame-parity.test.mjs`。 |
 | Agent Loop 失败元数据 | OMP `errorFromAgentLoop` 完成状态在对话记录中标为不可重试的 Agent Loop 错误，与服务商传输/请求失败区分。 | `omp-rpc-native-integration.test.mjs`。 |
 | 子代理等待/重试/模型元数据 | OMP 提供相应进度字段时，主对话卡片和详情面板区分等待、重试延迟/失败、解析后的模型及回退模型使用情况。 | `omp-subagent-progress.test.mjs`、`omp-subagent-turn-group.test.mjs`、`omp-subagent-roster.test.mjs`。 |
-| 配置/顾问状态事件 | 会话级状态区域提示配置警告发生变化，并显示顾问成本/让出提示；当前 RPC 事件不含警告载荷，因此不会声称展示单条警告详情。该投影不会持久化原始服务商或工作区数据。 | `omp-rpc-native-integration.test.mjs`；`omp-extension-state.test.mjs`。 |
+| 配置/顾问事件 | 顾问成本和让出事件静默处理。仅有配置变更信号不代表发生错误；只有存在具体警告内容时才展示可关闭、长度受限的会话警告。不持久化原始事件。 | `omp-notifications-user-path.test.mjs`；`omp-extension-state.test.mjs`。 |
+| 状态生命周期 | 顾问追赶、压缩、重试和回退在各自结束、本地停止或轮次真正结束时清除，暂停时保留。授权和插件状态独立管理。子代理卡片和听写预览分别展示进度，实时语音结束时清除阶段和转录。切换会话或进程失效时清除旧状态，迟到的听写响应不得恢复旧预览。 | `omp-notifications-user-path.test.mjs`。 |
 | 思考块耗时 | 按 assistant 消息和整轮累计 OMP 推理块耗时，并在对话元信息中显示本地化的“Thought for …”标记。回复耗时单独保留；OMP 未提供耗时时不推测。 | `omp-rpc-native-integration.test.mjs`；`omp-transcript-sync` 覆盖；`transcript-summary.test.mjs`。 |
 | `toolInterceptor` profile 设置 | OMP profile 设置页提供原生启用/引擎默认选项和有序规则 JSON 编辑器。主进程在写入受管 profile overlay 前校验匹配器、正则标记、阈值、规则数量及 19.4.1 路径作用域规则容器。拦截顺序和审批语义仍由 OMP 管理。 | `omp-profile-settings.test.mjs`；隔离 OMP 19.4.1 使用路径作用域规则启动 RPC。 |
 | xAI prompt-cache 会话头 | 仅当自定义 OMP 模型使用受支持的 OpenAI API 类型且目标主机精确为 `api.x.ai` 时，添加 `compat.promptCacheSessionHeader: x-grok-conv-id`。既有应用托管 xAI 自定义模型会在 OMP 读取模型目录前幂等升级。其他服务商和 API 类型不变。 | `omp-custom-model.test.mjs`；模型 profile 序列化与迁移回归。 |

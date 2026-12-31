@@ -21003,6 +21003,12 @@ permission-request UI below has isolated fixture automation.
   `apps/desktop/test/omp-thinking-level-refresh.test.mjs`, and Desktop
   TypeScript check. No credentials or external model call are used.
 
+### E2E-OMP-notification-lifecycle
+
+- **Path:** In an isolated hidden renderer, replay advisor initialization, configuration warnings, fallback success, retry, pause, stop and settlement. Switch sessions and interrupt dictation before the start reply.
+- **Expected:** No bookkeeping banner or duplicated preview. Dismissing a warning leaves other statuses intact. Repeated success does not extend the toast. Settlement preserves approvals, plugin rows and independent voice activity. End or process failure removes stale previews.
+- **Coverage:** `apps/desktop/test/omp-notifications-user-path.test.mjs` uses the real React surfaces with fixture IPC, no model or microphone.
+
 ### E2E-composer-omp-engine-switch-readiness
 
 - **Preconditions:** A new-task composer and a cached OMP engine status for both

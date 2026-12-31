@@ -10428,6 +10428,12 @@ PluginPack 产物的解包目录，仅用于开发验证。验收 #1711 前需�
 - **预期：** 选择模板会保留原有草稿文本和附件，不会自行创建提案或生命周期记录，也不会改写不可变审批快照。以 Goal 模式发送后只创建正常的 `SubmitGoal` 提案，并沿用现有审批与 Host 管理的生命周期。拒绝后仍按现有行为返回可编辑的 Goal 规划状态。
 - **覆盖：** `goal-templates.test.mjs`、`composer-mode-menu.test.mjs`、i18n catalog 一致性、Goal 提案/审批测试和桌面类型检查；不使用真实 provider，也不新增持久化数据源。
 
+### E2E-OMP-notification-lifecycle
+
+- **路径：** 在隔离的隐藏渲染窗口中重放顾问初始化、配置警告、回退成功、重试、暂停、停止和轮次结束事件。切换会话，并在听写启动响应到达前中断听写。
+- **预期：** 不出现内部统计提示或重复预览。关闭警告不影响其他状态。重复成功通知不延长展示时间。轮次结束保留授权、插件状态和独立运行的语音。听写结束或进程故障后不残留预览。
+- **覆盖：** `apps/desktop/test/omp-notifications-user-path.test.mjs` 使用真实 React 界面和模拟 IPC，不调用模型或麦克风。
+
 ### E2E-composer-omp-engine-switch-readiness
 
 - **前置条件：** 新任务输入框，以及分别代表 OMP 已安装可用和不可用的缓存状态。无需 provider 凭据或模型请求。

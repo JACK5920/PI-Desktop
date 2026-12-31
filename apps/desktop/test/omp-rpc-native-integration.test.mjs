@@ -1965,7 +1965,7 @@ test("OMP 19.2 agent-loop failures remain distinct from provider request failure
   assert.equal(message.content, "Required tool call was not satisfied.");
 });
 
-test("OMP 19.2 fallback and newly delivered advisor/config events have a visible status surface", async () => {
+test("OMP fallback and config details remain visible without exposing internal advisor events", async () => {
   const interaction = await read("../src/components/OmpRpcInteraction.tsx");
   assert.match(interaction, /frame\.type === "retry_fallback_applied"/);
   assert.match(interaction, /settings\.omp\.retryFallbackApplied/);
@@ -1974,9 +1974,9 @@ test("OMP 19.2 fallback and newly delivered advisor/config events have a visible
   assert.match(interaction, /frame\.type === "config_warnings_changed"/);
   assert.match(interaction, /settings\.omp\.configWarningsChanged/);
   assert.match(interaction, /frame\.type === "advisor_cost_changed"/);
-  assert.match(interaction, /settings\.omp\.advisorCostChanged/);
+  assert.doesNotMatch(interaction, /settings\.omp\.advisorCostChanged/);
   assert.match(interaction, /frame\.type === "advisor_yielded"/);
-  assert.match(interaction, /settings\.omp\.advisorYielded/);
+  assert.doesNotMatch(interaction, /settings\.omp\.advisorYielded/);
 });
 
 test("OMP tool calls carry explicit engine provenance so task rows cannot route to PI delegation transcripts", async () => {

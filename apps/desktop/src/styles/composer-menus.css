@@ -1227,6 +1227,8 @@
   font-size: var(--text-xs);
 }
 .omp-rpc-status-card { position: absolute; z-index: 60; right: 20px; bottom: calc(var(--composer-dock-height, 168px) + 14px); display: flex; flex-direction: column; gap: 5px; width: min(420px, calc(100vw - 32px)); max-height: min(30vh, 220px); overflow: auto; padding: 9px 11px; border: 1px solid var(--ds-border-subtle); border-radius: var(--radius-sm); background: var(--ds-raised); color: var(--ds-text-tertiary); font-size: var(--text-xs); box-shadow: var(--shadow-md, 0 8px 24px #0003); }
+.omp-rpc-warning { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; color: var(--ds-text-primary); }
+.omp-rpc-warning > .icon-btn { flex: none; }
 .omp-rpc-status-title { color: var(--ds-text-primary); font-size: var(--text-sm); }
 .omp-rpc-status-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .omp-rpc-widget-lines { display: grid; gap: 3px; margin: 0; padding-inline-start: 17px; color: var(--ds-text-secondary); }

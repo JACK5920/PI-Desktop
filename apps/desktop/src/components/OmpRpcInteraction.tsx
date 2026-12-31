@@ -5,7 +5,7 @@ import { createOmpRiskAcknowledgementCancellationResponse, createOmpRiskAcknowle
 import { useAppStore } from "../stores/app-store";
 import { normalizeOmpAdvisorNames, normalizeOmpEditorText, ompExtensionRequestNeedsResponse, ompSelectOptionKind, updateOmpStatusMap, updateOmpWidgetMap } from "./omp-extension-state.mjs";
 import { IconX } from "./icons";
-import { Button, Checkbox, Input, Panel, Textarea } from "./ui";
+import { Button, Checkbox, Input, Panel, Textarea, TooltipButton } from "./ui";
 
 type RpcRequest = Record<string, any> & {
   id?: string;
@@ -60,11 +60,31 @@ function ompConfigWarningSummary(frame: Record<string, any>, t: (key: string) =>
     const warning = value as Record<string, unknown>;
     return boundedOmpText(warning.message ?? warning.warning ?? warning.description ?? warning.code, 160);
   }).filter(Boolean);
-  if (!messages.length) return t("settings.omp.configWarningsChanged");
+  if (!messages.length) return "";
   return `${t("settings.omp.configWarningsChanged")} · ${boundedOmpText(messages.join(" · "), 360)}`;
 }
 
-export function OmpRpcInteraction({ sessionId, onPendingChange, resetSignal = 0, context = "chat" }: { sessionId: string | null; onPendingChange?: (pending: boolean) => void; resetSignal?: number; context?: OmpRpcInteractionContext }) {
+// The toast store replaces matching entries. Skip repeats instead so a noisy
+// source cannot keep restarting the same notification's dismissal timer.
+function notifyOnce(message: string, variant: "info" | "success") {
+  const { toasts, showToast } = useAppStore.getState();
+  if (!message.trim() || toasts.some((toast) => toast.variant === variant && toast.message === message && !toast.sessionId)) return;
+  showToast(message, { variant, duration: 3000, sound: false });
+}
+
+type OmpRpcInteractionProps = {
+  sessionId: string | null;
+  onPendingChange?: (pending: boolean) => void;
+  resetSignal?: number;
+  context?: OmpRpcInteractionContext;
+};
+
+export function OmpRpcInteraction(props: OmpRpcInteractionProps) {
+  // Never paint the previous session's warning or approval while effects reset.
+  return <SessionInteraction key={props.sessionId} {...props} />;
+}
+
+function SessionInteraction({ sessionId, onPendingChange, resetSignal = 0, context = "chat" }: OmpRpcInteractionProps) {
   const { t } = useTranslation();
   const showToast = useAppStore((state) => state.showToast);
   // Requests are queued instead of overwritten: two providers signing in at the
@@ -74,6 +94,11 @@ export function OmpRpcInteraction({ sessionId, onPendingChange, resetSignal = 0,
   const [authLink, setAuthLink] = useState<OmpAuthLink | null>(null);
   const [value, setValue] = useState("");
   const [answers, setAnswers] = useState<Record<string, { selectedOptions: string[]; customInput: string }>>({});
+  // Extension keys are arbitrary (including "retry" and "live"). Never let
+  // native lifecycle cleanup overwrite a plugin's independently owned slot.
+  const [extensionStatuses, setExtensionStatuses] = useState<Record<string, string>>({});
+  const [turnStatuses, setTurnStatuses] = useState<Record<string, string>>({});
+  const [configWarning, setConfigWarning] = useState("");
   const [statuses, setStatuses] = useState<Record<string, string>>({});
   const [nativeTitle, setNativeTitle] = useState("");
   const [widgets, setWidgets] = useState<Record<string, { key: string; lines: string[]; placement: "aboveEditor" | "belowEditor" }>>({});
@@ -93,6 +118,7 @@ export function OmpRpcInteraction({ sessionId, onPendingChange, resetSignal = 0,
   // command returns, so the prompt must be discarded instead of lingering.
   useEffect(() => {
     if (resetSignal <= 0) return;
+    setStatuses((current) => updateOmpStatusMap(current, "auth", undefined));
     authorizationUrlSeen.current = false;
     clearRequests();
     setAuthLink(null);
@@ -113,45 +139,46 @@ export function OmpRpcInteraction({ sessionId, onPendingChange, resetSignal = 0,
   }, [request?.id]);
 
   useEffect(() => {
-    authorizationUrlSeen.current = false;
-    clearRequests();
-    setAuthLink(null);
-    setValue("");
-    setAnswers({});
-    setStatuses({});
-    setNativeTitle("");
-    setWidgets({});
-    setEditorText(null);
-    setBusy(false);
-    retryFallback.current = null;
     if (!sessionId) return;
-    return api.onOmpRpcEvent((event) => {
+    const clearTurn = () => {
+      setTurnStatuses({});
+      retryFallback.current = null;
+    };
+    // Local abort can settle the store without a final RPC frame.
+    const unsubscribeRunning = useAppStore.subscribe((next, prev) => {
+      if (prev.runningSessions[sessionId] && !next.runningSessions[sessionId]) clearTurn();
+    });
+    const unsubscribeRpc = api.onOmpRpcEvent((event) => {
       if (event.sessionId !== sessionId) return;
       const frame = event.frame;
+      // Cost restoration/yield are bookkeeping. Subagent cards and the
+      // capture-aware dictation control already display their own progress.
+      if (frame.type === "advisor_cost_changed" || frame.type === "advisor_yielded") return;
       if (frame.type === "config_warnings_changed") {
-        setStatuses((current) => updateOmpStatusMap(current, "config-warnings", ompConfigWarningSummary(frame, t)));
+        setConfigWarning(ompConfigWarningSummary(frame, t));
       }
-      if (frame.type === "advisor_cost_changed") {
-        setStatuses((current) => updateOmpStatusMap(current, "advisor-cost", t("settings.omp.advisorCostChanged")));
-      }
-      if (frame.type === "advisor_yielded") {
-        setStatuses((current) => updateOmpStatusMap(current, "advisor", t("settings.omp.advisorYielded")));
+      // agent_end can be a pause. Match the runtime's durable settlement rule.
+      if (frame.type === "session_settled" ||
+          (frame.type === "prompt_result" && (frame.status !== "completed" || frame.sessionSettled !== false))) {
+        clearTurn();
       }
       if (frame.type === "advisor_catchup_start") {
         const advisors = normalizeOmpAdvisorNames(frame.advisors);
-        setStatuses((current) => updateOmpStatusMap(current, "advisor-catchup", t("settings.omp.advisorCatchup", { advisors: advisors.join(" · ") || t("settings.omp.advisorCatchupUnknown") })));
+        setTurnStatuses((current) => updateOmpStatusMap(current, "advisor-catchup", t("settings.omp.advisorCatchup", { advisors: advisors.join(" · ") || t("settings.omp.advisorCatchupUnknown") })));
       }
       if (frame.type === "advisor_catchup_end") {
-        setStatuses((current) => updateOmpStatusMap(current, "advisor-catchup", undefined));
+        setTurnStatuses((current) => updateOmpStatusMap(current, "advisor-catchup", undefined));
       }
       if (frame.type === "extension_ui_request") {
         const method = frame.method;
         if (method === "notify") {
-          showToast(String(frame.message ?? ""), { variant: frame.notifyType === "error" ? "error" : frame.notifyType === "warning" ? "warning" : "info" });
+          const message = String(frame.message ?? "");
+          if (frame.notifyType === "error" || frame.notifyType === "warning") showToast(message, { variant: frame.notifyType });
+          else notifyOnce(message, frame.notifyType === "success" ? "success" : "info");
           return;
         }
         if (method === "setStatus") {
-          setStatuses((current) => updateOmpStatusMap(current, frame.statusKey, frame.statusText));
+          setExtensionStatuses((current) => updateOmpStatusMap(current, frame.statusKey, frame.statusText));
           return;
         }
         if (method === "cancel") {
@@ -190,30 +217,27 @@ export function OmpRpcInteraction({ sessionId, onPendingChange, resetSignal = 0,
         setStatuses((current) => updateOmpStatusMap(current, "auth", t("settings.omp.waitingForBrowserAuth")));
       }
       if (frame.type === "auth_progress" && typeof frame.message === "string") setStatuses((current) => updateOmpStatusMap(current, "auth", String(frame.message)));
-      if (frame.type === "subagent_progress" || frame.type === "subagent_lifecycle") {
-        const detail = (frame.payload as any)?.progress ?? frame.payload as any;
-        const title = typeof detail?.description === "string" ? detail.description : typeof detail?.task === "string" ? detail.task : "";
-        const state = typeof detail?.status === "string" ? detail.status : "working";
-        if (title) setStatuses((current) => updateOmpStatusMap(current, "subagents", `OMP · ${state} · ${title}`));
-      }
       if (frame.type === "live_phase") setStatuses((current) => updateOmpStatusMap(current, "live", t("settings.omp.livePhase", { phase: String(frame.phase ?? "") })));
       if (frame.type === "live_transcript") setStatuses((current) => updateOmpStatusMap(current, "live-transcript", `${frame.role === "user" ? "You" : "OMP"}: ${String(frame.text ?? "")}`));
-      if (frame.type === "live_end") setStatuses((current) => updateOmpStatusMap(current, "live", frame.error ? String(frame.error) : undefined));
-      if (frame.type === "auto_compaction_start" || frame.type === "manual_compaction_start") setStatuses((current) => updateOmpStatusMap(current, "compaction", t("chat.compactingContext")));
+      if (frame.type === "live_end") {
+        setStatuses((current) => updateOmpStatusMap(updateOmpStatusMap(current, "live", undefined), "live-transcript", undefined));
+        if (frame.error) showToast(String(frame.error), { variant: "error" });
+      }
+      if (frame.type === "auto_compaction_start" || frame.type === "manual_compaction_start") setTurnStatuses((current) => updateOmpStatusMap(current, "compaction", t("chat.compactingContext")));
       if (frame.type === "auto_compaction_end" || frame.type === "manual_compaction_end") {
         const errorMessage = typeof frame.errorMessage === "string" ? frame.errorMessage : "";
-        setStatuses((current) => updateOmpStatusMap(current, "compaction", undefined));
+        setTurnStatuses((current) => updateOmpStatusMap(current, "compaction", undefined));
         if (errorMessage) showToast(errorMessage, { variant: "warning" });
       }
       if (frame.type === "auto_retry_start") {
-        setStatuses((current) => updateOmpStatusMap(current, "retry", t("chat.retryingModel", {
+        setTurnStatuses((current) => updateOmpStatusMap(current, "retry", t("chat.retryingModel", {
           delaySeconds: Math.max(0, Math.ceil(Number(frame.delayMs ?? 0) / 1000)),
           attempt: Number(frame.attempt ?? 0),
           maxAttempts: Number(frame.maxAttempts ?? 0),
         })));
       }
       if (frame.type === "auto_retry_end") {
-        setStatuses((current) => updateOmpStatusMap(current, "retry", undefined));
+        setTurnStatuses((current) => updateOmpStatusMap(current, "retry", undefined));
         if (frame.success === false && typeof frame.finalError === "string") showToast(frame.finalError, { variant: "error" });
       }
       if (frame.type === "retry_fallback_applied") {
@@ -223,20 +247,19 @@ export function OmpRpcInteraction({ sessionId, onPendingChange, resetSignal = 0,
           reason: ompFallbackReason(frame.reason) || t("settings.omp.retryFallbackReasonUnavailable"),
         };
         retryFallback.current = fallback;
-        setStatuses((current) => updateOmpStatusMap(current, "retry-fallback", t("settings.omp.retryFallbackApplied", fallback)));
+        setTurnStatuses((current) => updateOmpStatusMap(current, "retry-fallback", t("settings.omp.retryFallbackApplied", fallback)));
       }
       if (frame.type === "retry_fallback_succeeded") {
         const fallback = retryFallback.current;
         const model = ompModelSelectorLabel(frame.model) || fallback?.to || t("settings.omp.retryFallbackUnknownModel");
-        setStatuses((current) => updateOmpStatusMap(current, "retry-fallback", t("settings.omp.retryFallbackSucceeded", {
+        setTurnStatuses((current) => updateOmpStatusMap(current, "retry-fallback", undefined));
+        notifyOnce(t("settings.omp.retryFallbackSucceeded", {
           from: fallback?.from || model,
           to: fallback?.to || model,
           model,
           reason: fallback?.reason || t("settings.omp.retryFallbackReasonUnavailable"),
-        })));
+        }), "success");
       }
-      if (frame.type === "dictation_state") setStatuses((current) => updateOmpStatusMap(current, "dictation", t("settings.omp.dictationState", { state: String(frame.state ?? "") })));
-      if (frame.type === "dictation_transcript") setStatuses((current) => updateOmpStatusMap(current, "dictation-transcript", String(frame.text ?? "")));
       if (frame.type === "process_exit" || frame.type === "runtime_error") {
         // A dead OMP process can no longer answer extension UI requests. Clear
         // the modal immediately instead of leaving an unclosable overlay.
@@ -246,6 +269,9 @@ export function OmpRpcInteraction({ sessionId, onPendingChange, resetSignal = 0,
         setValue("");
         setAnswers({});
         setStatuses({});
+        setTurnStatuses({});
+        setExtensionStatuses({});
+        setConfigWarning("");
         setNativeTitle("");
         setWidgets({});
         setEditorText(null);
@@ -253,6 +279,7 @@ export function OmpRpcInteraction({ sessionId, onPendingChange, resetSignal = 0,
         retryFallback.current = null;
       }
       if (frame.type === "login_failed") {
+        setStatuses((current) => updateOmpStatusMap(current, "auth", undefined));
         // A failed provider exchange (for example an upstream 403) cannot use
         // the pending code prompt anymore. Clear it; the model picker reports
         // the detailed failure toast from the command response.
@@ -271,6 +298,10 @@ export function OmpRpcInteraction({ sessionId, onPendingChange, resetSignal = 0,
         showToast(String(frame.message ?? t("settings.omp.nativeNotice")), { variant: frame.level === "error" ? "error" : "warning" });
       }
     });
+    return () => {
+      unsubscribeRpc();
+      unsubscribeRunning();
+    };
   }, [sessionId, showToast, t]);
 
   const dismiss = (cancelled = true) => {
@@ -375,11 +406,19 @@ export function OmpRpcInteraction({ sessionId, onPendingChange, resetSignal = 0,
   };
 
   if (!request || !sessionId) {
-    const statusRows = Object.entries(statuses);
+    const statusRows = [...Object.entries(statuses), ...Object.entries(turnStatuses)];
+    const extensionRows = Object.entries(extensionStatuses);
     const widgetRows = Object.values(widgets).sort((left, right) => left.placement.localeCompare(right.placement) || left.key.localeCompare(right.key));
-    if (!statusRows.length && !nativeTitle && widgetRows.length === 0 && !editorText) return null;
+    if (!statusRows.length && !extensionRows.length && !configWarning && !nativeTitle && widgetRows.length === 0 && !editorText) return null;
     return <section className="omp-rpc-status-card" role="status" aria-label={t("settings.omp.nativeExtensionStatus")}>
       {nativeTitle ? <strong className="omp-rpc-status-title">{nativeTitle}</strong> : null}
+      {configWarning ? <div className="omp-rpc-warning">
+        <p className="omp-rpc-status-text">{configWarning}</p>
+        <TooltipButton type="button" className="icon-btn icon-btn-square" tooltip={t("common.close")} onClick={() => setConfigWarning("")}>
+          <IconX size={14} aria-hidden="true" />
+        </TooltipButton>
+      </div> : null}
+      {extensionRows.map(([key, text]) => <p className="omp-rpc-status-text" key={key} data-status-key={key}>{text}</p>)}
       {statusRows.map(([key, text]) => <p className="omp-rpc-status-text" key={key} data-status-key={key}>{text}</p>)}
       {widgetRows.map((widget) => <ul className="omp-rpc-widget-lines" key={widget.key} data-widget-key={widget.key} data-placement={widget.placement}>{widget.lines.map((line, index) => <li key={`${index}:${line}`}>{line}</li>)}</ul>)}
       {editorText ? <div className="omp-rpc-editor-suggestion"><pre>{editorText}</pre><Button type="button" variant="secondary" size="sm" disabled={useAppStore.getState().activeSessionId !== sessionId} onClick={insertEditorText}>{t("settings.omp.extensionEditorInsertDraft")}</Button></div> : null}

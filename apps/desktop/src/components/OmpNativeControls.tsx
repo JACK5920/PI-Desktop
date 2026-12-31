@@ -104,12 +104,19 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
   selectedAgentRef.current = selectedAgent;
   agentNextByteRef.current = agentNextByte;
 
-  useEffect(() => {
+  const clearDictation = () => {
     dictationCaptureIdRef.current = null;
+    setDictating(false);
+    setDictationLevel(0);
+    setTranscript("");
+  };
+
+  useEffect(() => {
+    clearDictation();
     selectedAgentRef.current = null;
     agentNextByteRef.current = null;
     agentTranscriptPendingRef.current = null;
-    setLive(false); setLiveConnecting(false); setMuted(false); setLevels({ input: 0, output: 0 }); setDictating(false); setDictationLevel(0); setDictationAvailable(null); setTranscript(""); setLoopState(null);
+    setLive(false); setLiveConnecting(false); setMuted(false); setLevels({ input: 0, output: 0 }); setDictationAvailable(null); setLoopState(null);
     setCommands([]); commandsOverlay.close(); tasksOverlay.close(); setCommandsOpen(false); setTasksOpen(false); setOmpGoal(null); setOmpTodos([]); setTodoHistoryLoaded(false); setGoalObjective(""); setGoalTokenBudget(""); setGoalBusy(false); btwOverlay.close(); setBtwOpen(false); setBtwQuestion(""); setBtwFollowupRecordId(null); setBtwRecords([]);
     setTodoEdit(null); setTodoEditBusy(false);
     btwSelectedRecordIdRef.current = null; setBtwSelectedRecordId(null); btwSubmittingRef.current = false; setBtwSubmitting(false); btwHistoryRefreshRef.current = false; btwHistoryRefreshPendingRef.current = false;
@@ -142,14 +149,11 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
         const level = normalizeOmpDictationLevel(frame, dictationCaptureIdRef.current);
         if (level !== null) setDictationLevel(level);
       }
-      if (frame.type === "dictation_transcript" && frame.captureId === dictationCaptureIdRef.current) setTranscript(String(frame.text ?? ""));
+      if (frame.type === "dictation_transcript" && typeof frame.captureId === "string" && frame.captureId === dictationCaptureIdRef.current) setTranscript(String(frame.text ?? ""));
       if (frame.type === "dictation_end") {
         if (typeof frame.captureId !== "string" || frame.captureId !== dictationCaptureIdRef.current) return;
-        dictationCaptureIdRef.current = null;
-        setDictating(false);
-        setDictationLevel(0);
+        clearDictation();
         const text = String(frame.text ?? "").trim();
-        setTranscript("");
         if (text) useAppStore.setState({ composerPrefill: { sessionId, text, fileReferences: [], append: true } });
         if (frame.error) showToast(String(frame.error), { variant: "error" });
       }
@@ -201,7 +205,14 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
           }
         }).catch(() => undefined);
       }
-      if (frame.type === "process_exit") { dictationCaptureIdRef.current = null; setLive(false); setDictating(false); setDictationLevel(0); void closeBrowserPeer(false, event.sessionId); }
+      if (frame.type === "process_exit" || frame.type === "runtime_error") {
+        clearDictation();
+        setLive(false);
+        setLiveConnecting(false);
+        setMuted(false);
+        setLevels({ input: 0, output: 0 });
+        void closeBrowserPeer(false, event.sessionId);
+      }
       if (frame.type === "btw_delta" || frame.type === "btw_record") {
         void refreshBtwHistory().catch(() => undefined);
       }
@@ -340,8 +351,11 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
     const captureId = crypto.randomUUID();
     dictationCaptureIdRef.current = captureId;
     setDictationLevel(0);
-    if (await run("dictation_start", { captureId })) setDictating(true);
-    else dictationCaptureIdRef.current = null;
+    const started = await run("dictation_start", { captureId });
+    // Capture end, session change or process exit may precede the RPC reply.
+    if (dictationCaptureIdRef.current !== captureId) return;
+    if (started) setDictating(true);
+    else clearDictation();
   };
   const chooseCommand = (command: { name: string }) => {
     const currentSessionId = useAppStore.getState().activeSessionId;
