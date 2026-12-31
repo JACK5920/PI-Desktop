@@ -84,6 +84,9 @@
 - [06-release-runbook.md](/zh-CN/spec/06-delivery/06-release-runbook)
 - [plugin-reviews-test-plan.md](/zh-CN/spec/06-delivery/plugin-reviews-test-plan)
 - [07-remote-control-rollout.md](/zh-CN/spec/06-delivery/07-remote-control-rollout)
+- [08-coverage-baseline.md](/zh-CN/spec/06-delivery/08-coverage-baseline)
+- [09-clean-install-smoke.md](/zh-CN/spec/06-delivery/09-clean-install-smoke)
+- [10-review-acceptance.md](/zh-CN/spec/06-delivery/10-review-acceptance)
 
 ## 7. 插件
 - [README.md](/zh-CN/spec/07-plugins/README)

@@ -81,6 +81,9 @@
 - [06-release-runbook.md](06-delivery/06-release-runbook.md)
 - [plugin-reviews-test-plan.md](06-delivery/plugin-reviews-test-plan.md)
 - [07-remote-control-rollout.md](06-delivery/07-remote-control-rollout.md)
+- [08-coverage-baseline.md](06-delivery/08-coverage-baseline.md)
+- [09-clean-install-smoke.md](06-delivery/09-clean-install-smoke.md)
+- [10-review-acceptance.md](06-delivery/10-review-acceptance.md)
 
 ## 7. Plugins
 - [README.md](07-plugins/README.md)

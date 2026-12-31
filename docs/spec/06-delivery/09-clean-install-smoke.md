@@ -9,7 +9,9 @@ workspace, typecheck the desktop app and run the runtime tests. It does not
 replace installing a real release artifact on a clean machine; that still needs
 a release build and an installer environment.
 
-## Steps
+## Historical procedure (not a request to create another checkout)
+
+The following steps describe a past smoke run. Use a clean CI runner for a new run; never duplicate the local development checkout or replace its active dependencies.
 
 1. Copy the repository to a temporary directory, excluding
    `node_modules`, `target`, `.git`, `.artifacts`, `.workbuddy-ai`,
@@ -58,5 +60,11 @@ a release build and an installer environment.
   local proxy did not finish within 16 minutes on this machine (the store had
   every package, but pnpm kept waiting on network metadata), so the recorded
   run uses `--offline`. CI runs the networked install on GitHub-hosted runners.
-- Real installer validation (Windows NSIS/DMG, first launch, CSP) remains
-  pending a release build.
+- On 2026-12-31 the remaining temporary fixture contained no regular files.
+  Only empty directories and directory links were removed, without following the links.
+  This was not another clean install.
+- Before uploading Windows or Linux artifacts, the release workflow checks
+  installed Pi patches, release documentation, the production HTML and the
+  actual ASAR's renderer CSP and package version. Synthetic archive tests and
+  the local renderer build passed. A real installer, first launch and updater
+  still require a release environment.
