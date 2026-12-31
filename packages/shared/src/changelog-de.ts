@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.23.4",
+    date: "2026-12-31",
+    highlights: [
+      "Die Linkerkennung in langen Textabschnitten ist schneller und verringert Verzögerungen bei großen Nachrichten.",
+      "Beim Öffnen einer Unterhaltung kopiert der Host weniger Daten für seine Antwort.",
+      "Strengere Prüfungen für OMP-Verzweigungen und Unteragenten verhindern Störungen durch fehlerhafte Einträge.",
+    ],
+  },
+  {
     version: "0.23.3",
     date: "2026-12-29",
     highlights: [

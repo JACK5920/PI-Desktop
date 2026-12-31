@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.23.4",
+    date: "2026-12-31",
+    highlights: [
+      "A detecção de links em textos longos está mais rápida e reduz a demora ao visualizar mensagens extensas.",
+      "Ao abrir uma conversa, o host copia menos dados para preparar a resposta.",
+      "A validação das ramificações do histórico do OMP e dos dados de subagentes evita que registros inválidos atrapalhem as conversas.",
+    ],
+  },
+  {
     version: "0.23.3",
     date: "2026-12-29",
     highlights: [

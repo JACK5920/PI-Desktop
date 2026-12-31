@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.23.4",
+    date: "2026-12-31",
+    highlights: [
+      "Faster link detection in long stretches of plain text reduces lag when viewing large messages.",
+      "Opening a conversation now requires less copying when the host assembles its reply.",
+      "Stricter checks for OMP history branches and subagent data keep malformed records from interfering with conversations.",
+    ],
+  },
+  {
     version: "0.23.3",
     date: "2026-12-29",
     highlights: [

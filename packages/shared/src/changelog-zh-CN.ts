@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.23.4",
+    date: "2026-12-31",
+    highlights: [
+      "长段纯文本的链接识别更快，减少查看长消息时的卡顿。",
+      "优化会话读取，减少构造回复时的数据复制。",
+      "加强 OMP 历史消息分叉和子代理数据校验，避免异常记录干扰会话操作。",
+    ],
+  },
+  {
     version: "0.23.3",
     date: "2026-12-29",
     highlights: [

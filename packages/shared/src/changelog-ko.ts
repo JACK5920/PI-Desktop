@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.23.4",
+    date: "2026-12-31",
+    highlights: [
+      "긴 일반 텍스트에서 링크를 더 빠르게 찾아 긴 메시지를 볼 때 지연을 줄였습니다.",
+      "대화를 열 때 호스트가 응답을 구성하면서 복사하는 데이터의 양을 줄였습니다.",
+      "잘못된 기록이 대화에 영향을 주지 않도록 OMP 대화 분기와 하위 에이전트 데이터 검증을 강화했습니다.",
+    ],
+  },
+  {
     version: "0.23.3",
     date: "2026-12-29",
     highlights: [

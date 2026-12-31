@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.23.4",
+    date: "2026-12-31",
+    highlights: [
+      "Uzun düz metinlerde bağlantılar daha hızlı algılanır ve büyük iletiler görüntülenirken gecikme azalır.",
+      "Sohbet açıldığında ana süreç yanıtı hazırlarken daha az veri kopyalar.",
+      "OMP geçmiş dalları ve alt ajan verileri daha sıkı doğrulanarak hatalı kayıtların sohbeti etkilemesi önlenir.",
+    ],
+  },
+  {
     version: "0.23.3",
     date: "2026-12-29",
     highlights: [

@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.23.4",
+    date: "2026-12-31",
+    highlights: [
+      "La détection des liens dans les longs passages de texte brut est plus rapide, ce qui réduit les ralentissements.",
+      "À l’ouverture d’une conversation, l’hôte copie moins de données pour préparer sa réponse.",
+      "Des contrôles renforcés sur les branches de l’historique OMP et les données des sous-agents limitent les erreurs dues aux entrées non valides.",
+    ],
+  },
+  {
     version: "0.23.3",
     date: "2026-12-29",
     highlights: [

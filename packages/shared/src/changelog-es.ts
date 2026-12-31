@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.23.4",
+    date: "2026-12-31",
+    highlights: [
+      "La detección de enlaces en textos largos es más rápida y reduce las demoras al ver mensajes extensos.",
+      "Al abrir una conversación, el host copia menos datos al preparar la respuesta.",
+      "Se validan mejor las ramas del historial de OMP y los datos de los subagentes para evitar problemas con registros incorrectos.",
+    ],
+  },
+  {
     version: "0.23.3",
     date: "2026-12-29",
     highlights: [
