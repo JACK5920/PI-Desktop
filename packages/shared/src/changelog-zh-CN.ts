@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.23.5",
+    date: "2026-12-31",
+    highlights: [
+      "关闭右栏最后一个标签或全部标签后，主对话自动恢复宽度。点击「+」即可搜索工具和插件，不再新建空白标签。",
+      "新建 OMP 对话自动显示当前模型，同步思考强度和模式。自定义模型失效后可重新选择，不会擅自切换服务商。",
+      "OMP 不再显示内部统计等无关通知，临时提示会在任务结束或切换会话后及时清理。",
+    ],
+  },
+  {
     version: "0.23.4",
     date: "2026-12-31",
     highlights: [

@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.23.5",
+    date: "2026-12-31",
+    highlights: [
+      "Al cerrar la última pestaña del panel, el chat recupera su espacio. Usa + para buscar herramientas y extensiones sin abrir una pestaña vacía.",
+      "Los chats nuevos de OMP muestran el modelo actual y sincronizan el esfuerzo de razonamiento y los modos. Si se elimina un modelo personalizado, puedes elegir otro sin cambios automáticos de proveedor.",
+      "OMP oculta los eventos internos y retira los avisos temporales cuando dejan de ser pertinentes.",
+    ],
+  },
+  {
     version: "0.23.4",
     date: "2026-12-31",
     highlights: [

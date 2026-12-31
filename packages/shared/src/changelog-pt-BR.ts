@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.23.5",
+    date: "2026-12-31",
+    highlights: [
+      "Ao fechar a última aba do painel, a conversa recupera o espaço. Use + para buscar ferramentas e extensões sem abrir uma aba vazia.",
+      "Novas conversas do OMP mostram o modelo atual e sincronizam o esforço de raciocínio e os modos. Se um modelo personalizado for removido, você escolhe outro sem troca automática de provedor.",
+      "O OMP oculta eventos internos e remove os avisos temporários quando deixam de ser relevantes.",
+    ],
+  },
+  {
     version: "0.23.4",
     date: "2026-12-31",
     highlights: [

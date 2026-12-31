@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.23.5",
+    date: "2026-12-31",
+    highlights: [
+      "關閉右欄最後一個分頁或全部分頁後，主對話會恢復寬度。點選「+」即可搜尋工具和擴充功能，不再開啟空白分頁。",
+      "新 OMP 對話會自動顯示目前的模型，並同步思考強度和模式。自訂模型失效後可重新選擇，不會擅自切換供應商。",
+      "OMP 不再顯示內部統計等無關通知，暫時提示會在任務結束或切換對話後清除。",
+    ],
+  },
+  {
     version: "0.23.4",
     date: "2026-12-31",
     highlights: [

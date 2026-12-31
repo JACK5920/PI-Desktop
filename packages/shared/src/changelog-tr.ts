@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.23.5",
+    date: "2026-12-31",
+    highlights: [
+      "Çalışma panelindeki son sekmeyi kapatınca sohbet alanı genişler. Boş sekme açmadan araç ve eklenti aramak için + düğmesini kullanın.",
+      "Yeni OMP sohbetleri geçerli modeli otomatik olarak gösterir, düşünme düzeyini ve modları eşitler. Özel bir model kaldırıldığında sağlayıcı otomatik olarak değişmez, yeni modeli siz seçersiniz.",
+      "OMP dahili olayları gizler ve artık geçerli olmayan geçici bildirimleri kaldırır.",
+    ],
+  },
+  {
     version: "0.23.4",
     date: "2026-12-31",
     highlights: [

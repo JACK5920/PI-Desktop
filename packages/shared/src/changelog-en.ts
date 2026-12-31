@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.23.5",
+    date: "2026-12-31",
+    highlights: [
+      "Closing the last work panel tab gives the space back to chat. Use + to search tools and extensions without opening a blank tab.",
+      "New OMP chats show the current model automatically and sync thinking effort and modes. If a custom model is removed, you can choose a replacement without switching providers silently.",
+      "OMP keeps routine internal events out of chat and clears temporary notices when they are no longer relevant.",
+    ],
+  },
+  {
     version: "0.23.4",
     date: "2026-12-31",
     highlights: [

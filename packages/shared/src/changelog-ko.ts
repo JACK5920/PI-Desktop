@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.23.5",
+    date: "2026-12-31",
+    highlights: [
+      "작업 패널의 마지막 탭을 닫으면 채팅 영역이 다시 넓어집니다. + 버튼으로 빈 탭을 열지 않고 도구와 확장 기능을 검색할 수 있습니다.",
+      "새 OMP 대화에 현재 모델이 자동으로 표시되고 사고 강도와 모드가 동기화됩니다. 사용자 지정 모델이 삭제되면 제공업체를 자동으로 바꾸지 않고 대체 모델을 직접 선택할 수 있습니다.",
+      "OMP 내부 이벤트 알림을 숨기고 더 이상 필요하지 않은 임시 알림을 지웁니다.",
+    ],
+  },
+  {
     version: "0.23.4",
     date: "2026-12-31",
     highlights: [

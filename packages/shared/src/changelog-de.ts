@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.23.5",
+    date: "2026-12-31",
+    highlights: [
+      "Beim Schließen des letzten Tabs klappt der Arbeitsbereich ein. Mit + durchsuchen Sie Werkzeuge und Erweiterungen ohne leeren Tab.",
+      "Neue OMP-Chats zeigen das aktuelle Modell an und gleichen Denkaufwand und Modi ab. Bei entfernten eigenen Modellen wählen Sie selbst Ersatz, ohne automatischen Anbieterwechsel.",
+      "OMP blendet interne Ereignisse aus und entfernt nicht mehr benötigte Hinweise.",
+    ],
+  },
+  {
     version: "0.23.4",
     date: "2026-12-31",
     highlights: [

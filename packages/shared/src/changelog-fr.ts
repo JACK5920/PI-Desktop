@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.23.5",
+    date: "2026-12-31",
+    highlights: [
+      "Fermer le dernier onglet du panneau redonne sa place à la conversation. Le bouton + permet de rechercher des outils et des extensions sans ouvrir d’onglet vide.",
+      "Les nouvelles conversations OMP affichent le modèle actif et synchronisent l’effort de raisonnement et les modes. Si un modèle personnalisé est supprimé, vous choisissez son remplaçant sans changement automatique de fournisseur.",
+      "OMP masque les événements internes et retire les notifications temporaires devenues inutiles.",
+    ],
+  },
+  {
     version: "0.23.4",
     date: "2026-12-31",
     highlights: [
