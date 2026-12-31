@@ -107,13 +107,37 @@ test("bulk tab closing retains the target and releases Browser resources", () =>
 
   assert.deepEqual(get().workPanelTabs, []);
   assert.equal(get().activeWorkPanelTabId, null);
-  assert.equal(get().workPanelOpen, true);
+  assert.equal(get().workPanelOpen, false);
+  assert.equal(get().workPanelContexts.A.open, false);
   assert.equal(get().workPanelFileRequest, null);
   assert.deepEqual(get().workPanelContexts.A.tabs, []);
   assert.deepEqual(closedBrowserTabs[2], {
     sessionId: "A",
     tabId: remainingBrowser.id,
   });
+});
+
+test("closing the final tab releases the dock but an explicit empty reveal stays open", () => {
+  const { get, set } = store();
+  set({ workPanelWidth: 510 });
+  const file = workPanelTabs.fileWorkPanelTab("src/App.tsx");
+  const review = workPanelTabs.toolWorkPanelTab("review");
+  get().openWorkPanelTab(file);
+  get().openWorkPanelTab(review);
+  get().collapseWorkPanel();
+  assert.deepEqual(get().workPanelTabs, [file, review]);
+  get().openWorkPanel();
+  get().closeWorkPanelTab(review.id);
+  assert.equal(get().activeWorkPanelTabId, file.id);
+  assert.equal(get().workPanelOpen, true);
+  get().closeWorkPanelTab(file.id);
+  assert.equal(get().workPanelOpen, false);
+  assert.equal(get().workPanelFileRequest, null);
+  assert.deepEqual(get().workPanelContexts.A, { open: false, tabs: [], activeTabId: null, fileRequest: null });
+  get().toggleWorkPanel();
+  get().closeWorkPanelTab(file.id);
+  assert.equal(get().workPanelOpen, true);
+  assert.equal(get().workPanelWidth, 510);
 });
 
 test("closing a side-chat tab in an inactive session releases only that projection", () => {
@@ -123,6 +147,7 @@ test("closing a side-chat tab in an inactive session releases only that projecti
   const sideChatTab = workPanelTabs.sideChatWorkPanelTab(sideChatId);
   set({
     activeSessionId: "A",
+    workPanelOpen: true,
     workPanelTabs: [parentTab],
     activeWorkPanelTabId: parentTab.id,
     sideChats: {
@@ -136,9 +161,10 @@ test("closing a side-chat tab in an inactive session releases only that projecti
   get().closeWorkPanelTab(sideChatTab.id, "B");
 
   assert.deepEqual(get().workPanelTabs, [parentTab]);
+  assert.equal(get().workPanelOpen, true);
   assert.equal(get().activeWorkPanelTabId, parentTab.id);
   assert.deepEqual(get().workPanelContexts.B, {
-    open: true,
+    open: false,
     tabs: [],
     activeTabId: null,
     fileRequest: null,

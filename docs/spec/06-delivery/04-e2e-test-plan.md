@@ -5421,22 +5421,20 @@ window; opening a normal panel afterward must still work.
   inactive tab and choose Close Other Tabs; verify the pointed-to tab remains
   and becomes active, and that the action is disabled with one tab. Reopen
   multiple artifacts, then right-click and choose Close All Tabs; confirm the
-  panel remains open on the New launcher. Reopen resources before checking
+  panel collapses. Reopen resources before checking
   hover/focus `×`, middle-click, drag reorder, insertion indicators, and edge
   auto-scroll. Open a tab menu with Shift+F10, navigate its items with arrows,
   and press Escape to leave the tabs unchanged. With only one or two tabs, drag
   unused header space to move the native window; tab and action clicks must
   still work without moving it.
-  4) Click `+` twice and verify each creates and activates a separate New
-  launcher tab. Confirm its body lists Review and each in-scope plugin view
-  exactly once. With 40 plugin views and long localized names, shrink the
-  window and narrow the panel: the New title stays pinned, the row list alone
-  scrolls, and 40px rows stay reachable by wheel, scrollbar, and Tab focus
-  (#2026). A quiet scrollbar thumb is visible before hover, its reserved
-  gutter prevents label shifts, and there is no horizontal overflow or scroll
-  chaining into the shell. Repeat with no explicit tab, a `+`-created New tab,
-  few/no plugins, and light/dark themes in English and Chinese. Activate the
-  last tool, close its view, and confirm the complete launcher returns.
+  4) Click `+` to open the grouped tool chooser without creating a tab. Search
+  by title or plugin name. Check no matches, ArrowDown/Up, Enter, Escape and
+  outside dismissal. Verify in-scope plugin views and host tools appear once.
+  Explicitly reveal the empty panel and repeat with a retained New tab, 40
+  long plugin names or few/no plugins, 244px width and both light/dark themes
+  in English and Chinese. Only the row list scrolls; its 40px targets stay
+  reachable with pointer and keyboard. Open the last tool and close it. No
+  empty launcher should flash during collapse.
   Open Browser and confirm its native surface opens at unchanged
   bounds. Open its context menu and verify the native popup appears above Browser
   chrome while the page remains visible. With Browser active, right-click another
@@ -5444,7 +5442,7 @@ window; opening a normal panel afterward must still work.
   the menu must remain anchored to the pointer. Escape closes it without hiding
   the page or changing bounds. Close the window while a native menu is open and
   confirm the pending request settles. 5) Close active middle/edge tabs, verify neighbor selection,
-  then close the final tab and confirm New remains. 6) Collapse/reopen the panel
+  then close the final tab and confirm the chat regains its width. 6) Reopen the panel
   and trigger an artifact. In session A, leave Browser open; switch to B and
   create another tab set, then switch repeatedly between sessions and select a
   project without an active conversation. Generate a background artifact. 7)
@@ -5489,15 +5487,15 @@ window; opening a normal panel afterward must still work.
   right neighbor then left. A localized, keyboard-navigable tab context menu
   offers Close Tab, Close Other Tabs, and Close All Tabs. Close Other Tabs
   retains and activates its target and is disabled for one tab; Close All Tabs
-  closes Browser resources and leaves the panel open on New. For an active
+  closes Browser resources and collapses the panel. For an active
   Browser/plugin view, the tab context menu is a Main-owned native popup above
   Browser chrome; the page stays visible and its bounds do not change. When
   Browser is active, right-clicking another tab also selects this native path.
   Native menu labels, order, and enabled states match the renderer menu, while
   platform styling preserves the native-view z-order. Its position follows the
   pointer at the current app zoom, and closing the window settles the request.
-  New launcher tabs expose Review and plugin views as body buttons, with no
-  overlapping popup. Dragging a tab shows a before/after insertion indicator;
+  The tool chooser opens above the panel without changing the active tab.
+  Dragging a tab shows a before/after insertion indicator;
   edge-holding scrolls toward hidden tabs, and reordering leaves the active
   resource unchanged. `Alt+ArrowLeft`/`Alt+ArrowRight` provides keyboard
   reordering. Selecting a launcher row replaces New or activates its singleton.
@@ -11101,8 +11099,8 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Steps**:
   1. Load the plugin as a development plugin. Confirm the Plugins page shows a
      work-panel-views capability badge.
-  2. Press `Cmd/Ctrl + J` to reveal the work panel, then click `+` to create a
-     New launcher tab. Confirm the fixed `+` trigger, the maximize control, and
+  2. Press `Cmd/Ctrl + J` to reveal the work panel, then click `+` to open the
+     tool chooser. Confirm the fixed `+` trigger, the maximize control, and
      the viewport-fixed work-panel toggle resolve to one button group — one
      4px control gap, no divider between maximize and the toggle — while the
      `+` trigger and the toggle stay separate, non-overlapping hit regions with
@@ -11118,7 +11116,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
      width stays fixed.
   5. Open global search, then Settings. Confirm the page is hidden while each
      overlay is up and returns when it closes.
-  6. Click `+` again, then choose the same view from the new launcher. Confirm
+  6. Click `+` again, then choose the same view from the tool chooser. Confirm
      it returns to the live page — same scroll position, no reload — rather than
      stacking a second tab.
   7. Switch to the second project. Confirm the view disappears from the New
@@ -11154,7 +11152,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   1. Open the Plugins page. Confirm **File Manager** is listed as a bundled
      plugin, enabled, showing a work-panel-views capability, and that it offers
      no Uninstall action.
-  2. Reveal the work panel and click `+` to create a New launcher tab. Confirm
+  2. Reveal the work panel and click `+` to open the tool chooser. Confirm
      its rows include Review and the plugin-contributed File Manager and Browser
      views. Trigger an agent edit and confirm the panel does not open itself:
      Review appears under Open resources only after the user selects its row.
@@ -13240,19 +13238,15 @@ This test plan spec is accepted when:
      and that hovering a row shows only a background fill.
   3) Activate Browser or a plugin view and confirm its singleton tab is created
      and selected; the empty body and its view list disappear.
-  4) Click `+` to create a New launcher tab, activate the same view from its
-     body, and confirm it selects the existing tab rather than creating a
-     second one.
-  5) Close the view tab and confirm the panel remains open on the New launcher
-     when it was the last tab; press `Cmd/Ctrl + J` again and confirm it hides.
+  4) Click `+`, select the same tool and confirm the existing tab is reused.
+  5) Close the last tab. Confirm the panel collapses; `Cmd/Ctrl + J` should
+     reveal the empty launcher at the previously selected width.
   6) Repeat step 1 in Chinese and in both light and dark themes, and at the
      244px panel minimum, confirming the copy wraps rather than clipping.
 - **Expected**: `Cmd/Ctrl + J` reveals the panel without creating a tab, and the
-  New launcher lists the same Review/plugin-view entries as its `+`-created
-  page; a row creates or selects that singleton view. Each `+` click creates a
-  separate closable New tab. Closing the final tab leaves the panel open on New.
-  The no-tab empty body is not exposed as a `tabpanel`; explicit New tabs are
-  labelled tabpanels. Their rows are buttons in a `role="group"` labelled
+  New launcher lists the same tools as the searchable `+` popover. Closing the
+  last or all tabs collapses the dock only in the owning session. The empty
+  body is not exposed as a `tabpanel`. The launcher group is labelled
   Tools. Panel empty states share the app's empty-state
   proportions with no action button in the "open a project" states.
 - **Specs linked**: `04-ux/08-component-spec.md` §5.2, §5.2.1, §5.3, §5.4, §5.5,

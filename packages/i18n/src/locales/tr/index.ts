@@ -2379,6 +2379,10 @@ sklm: {
     toolsAndPanels: "Araçlar ve paneller",
     tabsLabel: "Yan panel sekmeleri",
     new: {
+      search: "Araç ara…",
+      noResults: "Eşleşen araç yok",
+      reviewTools: "İnceleme ve çıktılar",
+      extensions: "Eklentiler",
       title: "Yeni",
       open: "Yeni",
     },

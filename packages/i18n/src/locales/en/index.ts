@@ -2953,6 +2953,10 @@ sklm: {
     toolsAndPanels: "Tools & panels",
     tabsLabel: "Side panel tabs",
     new: {
+      search: "Search tools…",
+      noResults: "No matching tools",
+      reviewTools: "Review & artifacts",
+      extensions: "Extensions",
       title: "New",
       open: "New",
     },

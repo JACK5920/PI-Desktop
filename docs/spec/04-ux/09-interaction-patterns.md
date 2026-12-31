@@ -553,8 +553,7 @@ may be retained while exactly one workspace supplies the visible shell context.
   retained context without creating a resource tab, and collapse the visible
   panel without deleting tabs, retaining tabs, active resource, and committed
   width. They are a no-op without an active session or while Settings is the
-  active page. The panel's `+` trigger can then create a New launcher tab whose
-  body offers Browser or an in-scope plugin view.
+  active page. The panel's `+` trigger offers tools and in-scope plugin views.
 - An artifact trigger atomically creates or reuses its resource, activates it,
   and opens the panel. Background artifacts never open the visible panel.
 - File resources use normalized paths as identity. Browser and plugin views
@@ -562,9 +561,9 @@ may be retained while exactly one workspace supplies the visible shell context.
   existing resource.
 - Once open, the panel header is a `tablist` that scrolls horizontally while a
   tight `+` trigger stays fixed beside it. Each tab owns its active state and
-  close button; the active tab is scrolled into view. Clicking `+` creates a
-  unique New launcher tab; its data-driven Review, Files, Browser, and plugin
-  view rows are ordinary buttons in the page body.
+  close button; the active tab is scrolled into view. Clicking `+` opens a
+  searchable popover grouped by host tools and available plugin views. Arrows
+  move focus, Enter opens a tool, and Escape or outside click dismisses it.
 - Tab focus uses roving `tabIndex`: ArrowLeft/ArrowRight/Home/End move across
   tabs and Delete/Backspace closes the focused tab. Pressing and moving a tab
   by 8px starts pointer reordering; dropping on the target's left or right half
@@ -573,18 +572,16 @@ may be retained while exactly one workspace supplies the visible shell context.
   toward off-screen tabs and keeps the drop indicator synchronized. The active
   tab remains active after reordering.
   Middle-click closes a tab; closing an active tab selects the right neighbor,
-  then the left. Selecting a launcher row replaces that New tab with the
-  destination or activates its existing singleton. Shortcut labels appear only
-  for bindings that actually exist.
+  then the left. Picking a tool opens it or activates its existing singleton.
 - Right-clicking a tab or invoking the context-menu key on the focused tab opens
   Close Tab, Close Other Tabs, and Close All Tabs. Close Other Tabs activates the
   targeted tab and closes every other tab; it is disabled for a single tab.
-  Close All Tabs closes Browser resources and leaves the panel open on New.
+  Close All Tabs releases Browser resources and collapses the panel.
 - Activating a tool that is already open activates its existing resource instead
   of replacing it, so Browser keeps its URL and Files its selection (D173).
 - Every resource can be closed from its tab. Closing the active resource selects
-  the right neighbor, then the left; closing the final tab keeps the panel open
-  on the New launcher. The viewport-fixed panel toggle hides the panel without
+  the right neighbor, then the left; closing the final tab collapses the dock.
+  The viewport-fixed panel toggle hides the panel without
   deleting tabs.
 - On every platform, opening and collapsing the visible panel change only the
   internal flex allocation; native window bounds remain unchanged. The inner

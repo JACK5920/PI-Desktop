@@ -80,8 +80,8 @@ globalThis.workPanelDragProbe = async (stage) => {
       useAppStore.setState({ activeSessionId: "drag-a", workPanelWidth: 360, pluginViews: [] });
       root.render(<I18nextProvider i18n={i18n}><WorkPanel containerWidth={1000} sidebarCollapsed /></I18nextProvider>);
     });
-    // Enter through the real header action rather than replacing store methods.
-    for (let i = 0; i < 12; i++) click(".work-panel-new-tab");
+    // The plus button no longer creates disposable tabs. Seed the strip via the store.
+    for (let i = 0; i < 12; i++) flushSync(() => useAppStore.getState().openNewWorkPanelTab());
     await rendered();
     const strip = element(".work-panel-tab-strip");
     assert(strip.scrollWidth > strip.clientWidth, "tabs did not overflow");
@@ -90,7 +90,7 @@ globalThis.workPanelDragProbe = async (stage) => {
   } else if (stage === "switch-back") {
     const ids = currentTabs().map((tab) => tab.id).join(",");
     switchSession("drag-b");
-    click(".work-panel-new-tab");
+    flushSync(() => useAppStore.getState().openNewWorkPanelTab());
     switchSession("drag-a");
     assert(currentTabs().map((tab) => tab.id).join(",") === ids, "switching back lost the session tab context");
   } else if (stage === "overflow-start") {
@@ -105,6 +105,8 @@ globalThis.workPanelDragProbe = async (stage) => {
   } else if (stage === "no-tabs") {
     click(".work-panel-tab-close");
     assert(currentTabs().length === 0, "last tab did not close");
+    assert(!useAppStore.getState().workPanelOpen, "last tab kept the dock open");
+    flushSync(() => useAppStore.getState().openWorkPanel());
   } else {
     throw new Error("Unknown drag probe stage: " + stage);
   }
@@ -115,7 +117,7 @@ globalThis.workPanelDragProbe = async (stage) => {
     { label: "sidebar titlebar", x: 180, y: 23, expected: 2 },
     { label: "conversation titlebar", x: 450, y: 23, expected: 2 },
   ];
-  for (const selector of [".work-panel-new-tab", ".work-panel-maximize"]) {
+  for (const selector of ['[data-testid="work-panel-tools"]', ".work-panel-maximize"]) {
     const rect = element(selector).getBoundingClientRect();
     points.push({ label: selector, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, expected: 1 });
   }

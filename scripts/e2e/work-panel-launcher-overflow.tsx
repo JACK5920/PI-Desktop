@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { catalogs } from "@pi-desktop/i18n";
 import { IPC } from "@pi-desktop/shared";
 import { WorkPanel } from "../../apps/desktop/src/components/workpanel/WorkPanel";
+import { isBlockingOverlayActive } from "../../apps/desktop/src/lib/blocking-overlay";
 import { composerDraftBridge } from "../../apps/desktop/src/features/chat/composer/plugins/draft-bridge";
 import type { ComposerFileReference } from "../../apps/desktop/src/features/chat/composer/model";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
@@ -87,6 +88,49 @@ function visibleRow(row: HTMLElement, list: HTMLElement) {
   check(hit && row.contains(hit), "Visible tool does not receive pointer hits");
 }
 
+async function openTools() {
+  const trigger = element('[data-testid="work-panel-tools"]');
+  const before = useAppStore.getState().workPanelTabs;
+  flushSync(() => trigger.click());
+  await rendered();
+  await rendered();
+  const popup = document.querySelector<HTMLElement>(".work-panel-tool-popover.is-open");
+  check(popup && isBlockingOverlayActive(), "Tool menu is missing or under a native view");
+  check(useAppStore.getState().workPanelTabs === before, "Plus created a tab");
+  const input = popup.querySelector("input");
+  check(input && document.activeElement === input, "Tool search did not receive focus");
+  return { input, popup, trigger };
+}
+
+function press(target: Element, key: string) {
+  flushSync(() => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+}
+
+async function checkTools(count: number) {
+  const { input, popup, trigger } = await openTools();
+  const rows = popup.querySelectorAll<HTMLElement>(".work-panel-launcher-row");
+  check(rows.length === count + 4, "Tool menu dropped a host or plugin row");
+  check(popup.querySelectorAll('[role="group"]').length === (count ? 2 : 1), "Incorrect grouping");
+  const rect = popup.getBoundingClientRect();
+  check(rect.top >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth && rect.left >= 0,
+    "Tool menu is clipped by the window");
+  check(rect.width <= 292 && rows[0].getBoundingClientRect().height === 32, "Tool menu lost compact sizing");
+  const list = popup.querySelector<HTMLElement>(".work-panel-launcher-list")!;
+  check(list.scrollWidth === list.clientWidth, "Long labels widened the popup");
+  visibleRow(rows[0], list);
+  press(input, "ArrowDown");
+  check(document.activeElement === rows[0], "ArrowDown did not select first tool");
+  press(rows[0], "ArrowUp");
+  check(document.activeElement === input, "ArrowUp did not return to search");
+  press(input, "Escape");
+  await rendered();
+  check(!popup.isConnected && !isBlockingOverlayActive() && document.activeElement === trigger,
+    "Escape did not dismiss the menu and restore focus");
+  const outside = await openTools();
+  flushSync(() => host.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+  check(!outside.popup.isConnected, "Outside click left menu open");
+}
+
 globalThis.launcherOverflowProbe = async (scenario) => {
   await ready;
   await i18n.changeLanguage(scenario.language);
@@ -116,10 +160,21 @@ globalThis.launcherOverflowProbe = async (scenario) => {
       </I18nextProvider>,
     );
   });
+  if (!scenario.explicitTab) {
+    flushSync(() => useAppStore.getState().openOmpSubagentBatchTab("probe", "a1", "EnvCapability"));
+    check(element(".work-panel-tab").textContent?.includes("EnvCapability"), "OMP tab did not open");
+    flushSync(() => element(".work-panel-tab-close").click());
+    const after = useAppStore.getState();
+    check(!after.workPanelOpen && !after.workPanelContexts["launcher-overflow"].open &&
+      !host.querySelector('[data-testid="work-panel-empty"]'), "Closing OMP details left an empty pane");
+    flushSync(() => after.openWorkPanel());
+    check(useAppStore.getState().workPanelWidth === scenario.width, "Closing OMP details changed the preferred width");
+  }
   if (scenario.explicitTab) {
-    flushSync(() => element(".work-panel-new-tab").click());
+    flushSync(() => useAppStore.getState().openNewWorkPanelTab());
   }
   await rendered();
+  await checkTools(scenario.count);
 
   const list = element(".work-panel-launcher-list");
   const title = element(".work-panel-launcher-title");
@@ -127,7 +182,7 @@ globalThis.launcherOverflowProbe = async (scenario) => {
   const first = rows[0];
   const last = rows.at(-1);
   check(first && last, "Review row is missing");
-  check(rows.length === scenario.count + 3, "Launcher lost or duplicated a host or plugin tool");
+  check(rows.length === scenario.count + 4, "Launcher lost or duplicated a host or plugin tool");
   const body = element(".work-panel-body").getBoundingClientRect();
   const launcher = element(".work-panel-launcher").getBoundingClientRect();
   check(launcher.top >= body.top - 1 && launcher.bottom <= body.bottom + 1,
@@ -170,11 +225,35 @@ globalThis.launcherOverflowProbe = async (scenario) => {
       "The last tool does not open its own view");
     check(state.workPanelTabs.length === 1 && destination.id !== sourceTabId,
       "Opening a tool failed to replace the New launcher");
+    const { input, popup } = await openTools();
+    const search = (value: string) => flushSync(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    search("no-such-tool-xyz");
+    check(popup.querySelector('[role="status"]') && !popup.querySelector(".work-panel-launcher-row"), "Bad empty search");
+    search("FIXTURE " + (scenario.count - 1));
+    check(popup.querySelectorAll(".work-panel-launcher-row").length === 1, "Cannot search by plugin name");
+    press(input, "Enter");
+    await rendered();
+    check(!popup.isConnected && useAppStore.getState().activeWorkPanelTabId === destination.id &&
+      useAppStore.getState().workPanelTabs.length === 1, "Enter did not reuse the selected tool");
+    const another = await openTools();
+    const artifacts = another.popup.querySelector<HTMLElement>('[data-work-panel-launcher-item="artifacts"]');
+    check(artifacts, "Missing artifacts entry");
+    flushSync(() => artifacts.click());
+    check(useAppStore.getState().workPanelTabs.length === 2 && !another.popup.isConnected,
+      "Selecting a different tool did not add exactly one tab");
+    flushSync(() => element(".work-panel-tab:has([aria-selected=true]) .work-panel-tab-close").click());
+    check(useAppStore.getState().workPanelOpen && useAppStore.getState().activeWorkPanelTabId === destination.id,
+      "Closing one of two tabs did not restore the original tool");
     flushSync(() => element(".work-panel-tab-close").click());
     await rendered();
+    check(!useAppStore.getState().workPanelOpen && !host.querySelector('[data-testid="work-panel-empty"]'),
+      "Closing the last tab left an empty launcher");
+    flushSync(() => useAppStore.getState().openWorkPanel());
     check(host.querySelectorAll(".work-panel-launcher-row").length === rows.length,
-      "Closing the view did not restore all tools");
-    check(useAppStore.getState().workPanelOpen, "Closing the final view collapsed the panel");
+      "Explicit reveal did not restore all tools");
   }
   return result;
 };

@@ -23,6 +23,10 @@ const panelSource = await readFile(
   new URL("../src/components/workpanel/WorkPanel.tsx", import.meta.url),
   "utf8",
 );
+const toolMenuSource = await readFile(
+  new URL("../src/components/workpanel/WorkPanelToolMenu.tsx", import.meta.url),
+  "utf8",
+);
 const transcriptSource = await readTranscriptSource();
 const storeSource = await readStoreSource();
 const globalStyles = await loadStyles();
@@ -34,10 +38,10 @@ test("only the visible tab viewport excludes native window dragging", () => {
   assert.match(globalStyles, /\.work-panel-tab-strip \{[^}]*width:\s*max-content;[^}]*flex:\s*0 1 auto;/s);
 });
 
-test("closing a tab restores focus to its neighbor or the new-tab action", () => {
+test("closing a tab restores focus to the active tab or the persistent panel toggle", () => {
   assert.match(panelSource, /const closeTabAndFocus = useCallback/);
-  assert.match(panelSource, /tabButtonRefs\.current\[nextTab\.id\]\?\.focus/);
-  assert.match(panelSource, /else newTabButtonRef\.current\?\.focus\(\)/);
+  assert.match(panelSource, /tabButtonRefs\.current\[current\.activeWorkPanelTabId\]\?\.focus/);
+  assert.match(panelSource, /\.app-work-panel-toggle"\)\?\.focus/);
 });
 
 test("activating an overflowing tab keeps its close action in view", () => {
@@ -323,9 +327,9 @@ test("work panel header exposes a scrollable tab strip and direct new-page actio
   // Launchable tools are plugin views (`pi.file-manager`, `pi.browser`, …). The
   // `file` *kind* remains: a `file:<path>` tab is a transcript artifact.
   assert.doesNotMatch(panelSource, /\{ kind: "file", Icon/);
-  assert.match(panelSource, /onClick=\{openNewWorkPanelTab\}/);
-  assert.match(panelSource, /data-work-panel-launcher-item=\{item\.id\}/);
-  assert.doesNotMatch(panelSource, /aria-haspopup|work-panel-new-menu|role="menuitemradio"/);
+  assert.match(panelSource, /<WorkPanelToolMenu/);
+  assert.match(toolMenuSource, /data-work-panel-launcher-item=\{item\.id\}/);
+  assert.match(toolMenuSource, /aria-haspopup="dialog"/);
   assert.match(panelSource, /role="tabpanel"/);
   // Subagent details are tabs, not a dock takeover: the bot icon labels the
   // tab kind and no separate back control exists.
@@ -345,7 +349,7 @@ test("work panel header exposes a scrollable tab strip and direct new-page actio
   assert.match(panelSource, /panel\.tabs\.file/);
   // Every native surface in the panel — the preview browser and each plugin
   // view — composites above the renderer. Exit and panel-wide overlays hide
-  // it; the launcher is rendered in the panel body and needs no floating layer.
+  // it; the portaled tool chooser registers a blocking overlay while mounted.
   const pluginSurfaceStart = panelSource.indexOf("<PluginViewTab");
   const pluginSurfaceEnd = panelSource.indexOf("/>", pluginSurfaceStart);
   const pluginSurface = panelSource.slice(pluginSurfaceStart, pluginSurfaceEnd);
@@ -376,8 +380,12 @@ test("work panel header exposes a scrollable tab strip and direct new-page actio
   );
 });
 
-test("plus creates a blank page and launcher rows open tools in that page", () => {
-  assert.match(panelSource, /openNewWorkPanelTab/);
+test("plus opens a searchable tool chooser without creating a blank page", () => {
+  assert.doesNotMatch(panelSource + toolMenuSource, /openNewWorkPanelTab/);
+  assert.match(toolMenuSource, /<AnchoredMenu/);
+  assert.match(toolMenuSource, /useBlockingOverlay\(\)/);
+  assert.match(toolMenuSource, /initialFocus="input"/);
+  assert.match(toolMenuSource, /type="search"/);
   assert.match(panelSource, /activeTab\?\.kind === "new"/);
   assert.match(panelSource, /replaceWorkPanelTab/);
   assert.match(storeSource, /openNewWorkPanelTab: \(\) =>/);
@@ -413,18 +421,19 @@ test("work panel starts closed with no tabs and persists width only", () => {
   assert.doesNotMatch(persistenceBlock, /workPanelContexts|tabs|open/);
 });
 
-test("closing the final tab keeps the panel open for the New launcher", () => {
+test("closing the final tab releases the dock without flashing the launcher", () => {
   const closeStart = storeSource.indexOf(
     "closeWorkPanelTab: (tabId, requestedSessionId) =>",
   );
   assert.notEqual(closeStart, -1);
   const closeBlock = storeSource.slice(
     closeStart,
-    storeSource.indexOf("openWorkPanelTabForSession:", closeStart),
+    storeSource.indexOf("closeOtherWorkPanelTabs:", closeStart),
   );
   assert.doesNotMatch(closeBlock, /closePanel/);
-  assert.match(closeBlock, /open:\s*visible \? state\.workPanelOpen : currentContext\.open/);
-  assert.match(closeBlock, /workPanelOpen:\s*state\.workPanelOpen/);
+  assert.match(closeBlock, /currentContext\.open && next\.tabs\.length > 0/);
+  assert.match(closeBlock, /workPanelOpen:\s*open/);
+  assert.match(panelSource, /panelOpen && !exiting && \(!activeTab/);
   assert.match(panelSource, /panel\.new\.title/);
   assert.match(panelSource, /work-panel-launcher/);
 });
@@ -653,14 +662,13 @@ test("the panel and a new tab share the same launcher rows", async () => {
     new URL("../src/components/workpanel/WorkTabEmpty.tsx", import.meta.url),
     "utf8",
   );
-  // `Cmd/Ctrl+J` reveals the panel without creating a tab, while `+` creates
-  // an explicit launcher tab. Both states offer the same tool rows.
+  // Explicit reveal and restored legacy launcher tabs share the same tool rows.
   assert.match(panelSource, /\(\!activeTab \|\| activeTab\.kind === "new"\)/);
   assert.match(panelSource, /data-testid="work-panel-empty"/);
   assert.match(panelSource, /panel\.new\.title/);
   assert.match(panelSource, /panel\.toolsAndPanels/);
   assert.match(panelSource, /className="work-panel-launcher"/);
-  assert.match(panelSource, /className="work-panel-launcher-row"/);
+  assert.match(toolMenuSource, /className="work-panel-launcher-row"/);
   assert.match(panelSource, /tools\.map\(\(item\) =>/);
   assert.doesNotMatch(panelSource, /panel\.empty\.title|panel\.empty\.body/);
   assert.doesNotMatch(panelSource, /work-panel-empty-tools|openPluginView\(view\)/);

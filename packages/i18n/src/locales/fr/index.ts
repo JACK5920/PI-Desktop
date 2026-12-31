@@ -2370,6 +2370,10 @@ sklm: {
     "toolsAndPanels": "Outils et panneaux",
     "tabsLabel": "Onglets du panneau latéral",
     "new": {
+      "search": "Rechercher un outil…",
+      "noResults": "Aucun outil trouvé",
+      "reviewTools": "Revue et artefacts",
+      "extensions": "Extensions",
       "title": "Nouveau",
       "open": "Nouveau"
     },

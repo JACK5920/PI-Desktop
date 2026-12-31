@@ -2385,6 +2385,10 @@ sklm: {
     toolsAndPanels: "도구 및 패널",
     tabsLabel: "사이드 패널 탭",
     new: {
+      search: "도구 검색…",
+      noResults: "일치하는 도구 없음",
+      reviewTools: "검토 및 결과물",
+      extensions: "확장 기능",
       title: "새로 만들기",
       open: "새로 만들기",
     },

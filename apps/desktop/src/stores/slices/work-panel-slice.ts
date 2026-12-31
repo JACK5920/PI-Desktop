@@ -352,12 +352,13 @@ export function createWorkPanelSlice({
         currentContext,
         tabId,
       );
+      // A late duplicate close must not dismiss an explicitly opened launcher.
+      if (next === currentContext) return state;
+      const open = currentContext.open && next.tabs.length > 0;
       const activeTab = next.tabs.find((tab) => tab.id === next.activeTabId);
-      const fileRequest = nextFileRequest(activeTab) ?? currentContext.fileRequest;
+      const fileRequest = next.tabs.length ? nextFileRequest(activeTab) ?? currentContext.fileRequest : null;
       const nextContext: WorkPanelContext = {
-        // Closing the final tab leaves the panel open so the user can choose
-        // another tool from the new-tab launcher instead of losing the dock.
-        open: visible ? state.workPanelOpen : currentContext.open,
+        open,
         tabs: next.tabs,
         activeTabId: next.activeTabId,
         fileRequest,
@@ -370,7 +371,7 @@ export function createWorkPanelSlice({
         ...(visible ? {
           workPanelTabs: next.tabs,
           activeWorkPanelTabId: next.activeTabId,
-          workPanelOpen: state.workPanelOpen,
+          workPanelOpen: open,
           workPanelFileRequest: fileRequest,
         } : {}),
         workPanelContexts: {
@@ -433,13 +434,14 @@ export function createWorkPanelSlice({
       }
     }
     const nextContext: WorkPanelContext = {
-      open: current.workPanelOpen,
+      open: false,
       tabs: next.tabs,
       activeTabId: next.activeTabId,
       fileRequest: null,
     };
     set({
       sideChats: discardSideChatsForTabs(current.sideChats, state.tabs),
+      workPanelOpen: false,
       workPanelTabs: next.tabs,
       activeWorkPanelTabId: next.activeTabId,
       workPanelFileRequest: null,

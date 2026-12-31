@@ -340,7 +340,6 @@
   gap: var(--ds-work-panel-control-gap);
 }
 
-
 /* Preview mode: the panel takes MainChat's width as well, so the divider has no
    second column to trade width with and the dock fills its flex row. */
 .work-panel.is-maximized {
@@ -983,6 +982,72 @@
   margin-left: auto;
   color: var(--ds-text-muted);
   font-size: var(--text-2xs);
+}
+
+.work-panel-tool-trigger {
+  display: flex;
+}
+
+.work-panel-tool-popover {
+  position: fixed;
+  z-index: 40;
+  visibility: hidden;
+  width: min(292px, calc(100vw - 16px));
+  overflow: hidden;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-elevated-opaque);
+  box-shadow: var(--ds-shadow-model-menu);
+  color: var(--ds-text-primary);
+}
+
+.work-panel-tool-popover.is-open {
+  visibility: visible;
+}
+
+.work-panel-tool-search {
+  display: flex;
+  flex-direction: column;
+  max-height: min(420px, calc(100vh - 64px));
+  padding: 6px;
+  gap: 4px;
+}
+
+.work-panel-tool-search .field-input {
+  flex: none;
+  height: 32px;
+  font-size: var(--text-sm);
+}
+
+.work-panel-tool-search .work-panel-launcher-list {
+  flex: 0 1 auto;
+}
+
+.work-panel-tool-search [role="group"] {
+  flex: none;
+}
+
+.work-panel-tool-search [role="group"] + [role="group"] {
+  border-top: 1px solid var(--ds-border-default);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+
+.work-panel-tool-search .work-panel-launcher-title {
+  padding: 6px 8px 4px;
+  font-size: var(--text-xs);
+}
+
+.work-panel-tool-search .work-panel-launcher-row {
+  height: 32px;
+  padding-left: 8px;
+  gap: 8px;
+  font-size: var(--text-sm);
+  border-radius: var(--radius-2xs);
+}
+
+.work-panel-tool-search .work-panel-launcher-row:focus-visible {
+  background: var(--ds-bg-hover);
 }
 
 /* Work panel — review tab */

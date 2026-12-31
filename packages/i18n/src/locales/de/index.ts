@@ -2370,6 +2370,10 @@ sklm: {
     "toolsAndPanels": "Werkzeuge & Panels",
     "tabsLabel": "Seitenpanel-Tabs",
     "new": {
+      "search": "Werkzeuge suchen…",
+      "noResults": "Keine passenden Werkzeuge",
+      "reviewTools": "Prüfung und Artefakte",
+      "extensions": "Erweiterungen",
       "title": "Neu",
       "open": "Neu"
     },

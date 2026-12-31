@@ -2928,6 +2928,10 @@ sklm: {
     toolsAndPanels: "工具与面板",
     tabsLabel: "侧边面板标签",
     new: {
+      search: "搜索工具…",
+      noResults: "没有匹配的工具",
+      reviewTools: "审查与交付",
+      extensions: "插件与扩展",
       title: "新建",
       open: "新建",
     },

@@ -2370,6 +2370,10 @@ sklm: {
     "toolsAndPanels": "Herramientas y paneles",
     "tabsLabel": "Pestañas del panel lateral",
     "new": {
+      "search": "Buscar herramientas…",
+      "noResults": "No se encontraron herramientas",
+      "reviewTools": "Revisión y artefactos",
+      "extensions": "Extensiones",
       "title": "Nuevo",
       "open": "Nuevo"
     },

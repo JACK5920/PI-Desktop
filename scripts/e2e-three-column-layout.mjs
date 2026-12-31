@@ -804,12 +804,17 @@ async function main() {
     );
     await rig(`window.__PI_DESKTOP__.setWorkPanelWidth(500)`);
     await waitFor(
-      () => cdp.evaluate(`!!document.querySelector(".work-panel-new-tab")`),
+      () => cdp.evaluate(`!!document.querySelector('[data-testid="work-panel-tools"]')`),
       "work panel new-tab action",
     );
     await cdp.evaluate(
-      `document.querySelector(".work-panel-new-tab")?.click?.()`,
+      `document.querySelector('[data-testid="work-panel-tools"]')?.click?.()`,
     );
+    await waitFor(
+      () => cdp.evaluate(`!!document.querySelector('.work-panel-tool-popover.is-open [data-work-panel-launcher-item="artifacts"]')`),
+      "work panel tools menu",
+    );
+    await cdp.evaluate(`document.querySelector('.work-panel-tool-popover [data-work-panel-launcher-item="artifacts"]').click()`);
     await waitFor(
       () => cdp.evaluate(`!!document.querySelector(".work-panel-tab")`),
       "work panel tab mounted before preview mode",

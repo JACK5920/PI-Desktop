@@ -24,7 +24,8 @@ import {
  */
 
 const read = (path) => readFileSync(resolve(path), "utf8");
-const panelSource = read("src/components/workpanel/WorkPanel.tsx");
+const panelSource = read("src/components/workpanel/WorkPanel.tsx") +
+  read("src/components/workpanel/WorkPanelToolMenu.tsx");
 const viewTabSource = read("src/components/workpanel/PluginViewTab.tsx");
 const viewHostSource = read("electron/main/plugin-view-host.ts");
 const panelHostSource = read("electron/main/plugin-panel-host.ts");

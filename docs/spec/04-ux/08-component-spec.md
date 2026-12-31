@@ -702,8 +702,7 @@ visually distinct from list content.
 - Profile and notification popovers portal to `document.body` with fixed
   positioning so the main chat pane cannot paint over them; the Settings font
   picker menu uses the same body-level floating layer and clamps to the
-  viewport. The work-panel `+` action is not a floating layer: it creates a
-  New launcher tab in the panel body;
+  viewport. The work-panel `+` uses the same anchored floating layer;
   the font list is windowed (fixed row heights with absolute positioning,
   overscan buffer, and an exact-offset scroll-into-view, mirroring the
   virtual-scroller pattern DBX uses for its data grid) so only the visible
@@ -1083,8 +1082,8 @@ The header is a horizontally scrollable `tablist`. Each open New launcher,
 Review, file, or plugin view is one tab with an icon, an ellipsized label, and a
 close button shown on hover, focus, or the active tab. Middle-click closes a
 tab. The `+` button sits outside the scroller and remains visible when tabs
-overflow. Clicking it creates and activates a unique New launcher tab. The
-launcher body contains host-owned Review and Branch Review followed by every in-scope
+overflow. Clicking it opens a searchable chooser without adding a tab. The
+chooser groups host review and artifact tools separately from each in-scope
 `contributes.views` entry as buttons; Files and Browser are not hardcoded in
 the renderer (ADR 0104). The header reserves a tokenized 44px right-side safe
 lane for the viewport-fixed work-panel toggle: the 28px control, its 12px
@@ -1101,8 +1100,8 @@ shared chrome-control group in `chrome.css`, not from a rule of their own, and
 the viewport-fixed toggle's `aria-pressed` state changes ink and glyph only —
 never a background or a raised shadow.
 
-With no resource the body remains open and becomes a concise **New** launcher.
-An explicit New tab uses the same data-driven tool list, so selecting a row
+Explicitly revealing an empty panel shows a concise **New** launcher.
+A retained legacy New tab uses the same data-driven list, so selecting a row
 replaces that launcher tab with the destination or activates the existing
 singleton without duplicating it:
 
@@ -1297,14 +1296,14 @@ entirely inside the plugin's isolated page:
 | Closed (default) | Not rendered; startup has no retained tabs. The viewport-fixed toggle or `Cmd/Ctrl + J` reveals the active session's panel context without creating a tab. Inline review cards remain available in the transcript because they are message-scoped and do not require the work panel. |
 | Open | Docked flex row right of the main pane; opened by an artifact, the viewport-fixed toggle, or `Cmd/Ctrl + J` at a committed preferred width of at least 244px (new-profile default 360px), capped by the live three-column budget. The toggle or `Cmd/Ctrl + J` again collapses it, retaining the session context. |
 | Preview (maximize) | MainChat is unmounted and the panel fills the client area beside the sidebar. The mode is transient and restores the prior panel width and sidebar state when left. |
-| Multiple artifacts | The header keeps a horizontally scrollable tab strip. The fixed `+` action creates a new launcher tab; its buttons open Review and all in-scope plugin views without duplicating open resource tabs. |
+| Multiple artifacts | The header keeps a horizontally scrollable tab strip. The fixed `+` action opens a searchable chooser; its buttons open Review and all in-scope plugin views without duplicating open resource tabs. |
 | Session switch | The destination session's retained open state, tabs, active tab, and Browser resource replace the previous session's panel context atomically; neither context is deleted |
 | Resizing | The inner left divider follows anchored pointer delta or keyboard input for the panel target; pointer changes are frame-coalesced and committed in the renderer. Escape, pointer cancellation, or lost capture restores the prior panel width. Native window edges resize only the fixed application window on every platform. |
 | No workspace | Each tab renders its own "open a project" empty state |
-| Open with no resource | `Cmd/Ctrl + J` reveals the panel without creating a tab, so the body renders the New launcher. Clicking `+` creates an explicit, closable New tab with the same launcher rows. Activating a row from that tab replaces it with or selects the singleton view. Closing the final tab leaves the panel open in the no-resource state. |
+| Open with no resource | Explicit reveal via the panel toggle or `Cmd/Ctrl + J` shows the New launcher without creating a tab. Closing the final or all tabs collapses the panel and preserves its preferred width. |
 | Constrained work area | The panel is capped by the shared three-column budget inside the existing client area; MainChat never drops below its 450px floor and the expanded sidebar yields at the threshold |
-| New launcher active | The body hosts concise Review, Branch Review and plugin-view buttons. Each row replaces the launcher tab with its destination or activates the existing singleton; the page is independently closeable. |
-| Plugin view active | The body hosts the plugin's own isolated page as a native `WebContentsView`, positioned from the measured surface rect. It remains visible at its full rect while the divider is being resized or a New launcher tab is created; creating a page never pushes the plugin body down or changes its bounds. Embedded plugin documents start with zero root/body margin and border and a transparent background, so the host panel and plugin theme own the visible surface edge. It is hidden whenever the tab is inactive, the panel is animating, or a panel-wide blocking overlay is open. While any plugin view is active, a tab context menu uses a native popup above the `WebContentsView`; this platform styling is required by native-view z-order, while labels, ordering, and enabled actions match the renderer menu. The menu anchor follows the pointer at the current app zoom. A full main-frame navigation of the host renderer, including reload, detaches the visible native view without closing its cached page; opening the tab again reattaches the same page. Same-document and child-frame navigations keep it attached. A view whose plugin is disabled, uninstalled, reloaded, or crashed is destroyed; the tab stays and re-opens the page on the next lifecycle event (ADR 0104) |
+| Legacy New tab active | The body hosts concise Review, Branch Review and plugin-view buttons. Each row replaces the launcher tab with its destination or activates the existing singleton; the page is independently closeable. |
+| Plugin view active | The body hosts the plugin's own isolated page as a native `WebContentsView`, positioned from the measured surface rect. It remains visible at its full rect while the divider is being resized. The portaled tool chooser hides the native surface until dismissal without closing its page. Embedded plugin documents start with zero root/body margin and border and a transparent background, so the host panel and plugin theme own the visible surface edge. It is hidden whenever the tab is inactive, the panel is animating, or a panel-wide blocking overlay is open. While any plugin view is active, a tab context menu uses a native popup above the `WebContentsView`; this platform styling is required by native-view z-order, while labels, ordering, and enabled actions match the renderer menu. The menu anchor follows the pointer at the current app zoom. A full main-frame navigation of the host renderer, including reload, detaches the visible native view without closing its cached page; opening the tab again reattaches the same page. Same-document and child-frame navigations keep it attached. A view whose plugin is disabled, uninstalled, reloaded, or crashed is destroyed; the tab stays and re-opens the page on the next lifecycle event (ADR 0104) |
 | Plugin out of scope | A view contributed by a plugin that is not active in the current project disappears from the New launcher when the project changes. Unlike contributed themes, which are one global setting and stay unfiltered, a view is scoped work |
 
 ### 5.4 Interactions
@@ -1360,26 +1359,22 @@ entirely inside the plugin's isolated page:
   source before or after it. Holding the pointer near either edge auto-scrolls
   the strip toward off-screen tabs. `Alt+ArrowLeft`/`Alt+ArrowRight` reorders
   the focused tab without changing its active state. The `+` trigger remains
-  fixed beside the strip and creates a new launcher tab.
+  fixed beside the strip and opens a searchable, grouped popover.
 - Tab context menu: right-clicking a tab or invoking its context-menu key while
   focused opens a localized menu with Close Tab, Close Other Tabs, and Close All
   Tabs. Close Other Tabs keeps and activates the pointed-to tab and is disabled
   when it is the only tab. Close All Tabs releases Browser pages, empties the
-  strip, and leaves the panel open on the New launcher.
-- New launcher: each `+` click creates a unique, active New tab. Its body uses
-  the Review-plus-plugin tool list as buttons. Selecting a row replaces the
-  launcher tab with that destination or activates its existing singleton.
-  `Cmd/Ctrl + J` itself still creates nothing — it reveals the panel's current
-  context, while `+` is the explicit new-page action.
+  strip, and collapses the panel.
+- Tool chooser: focus starts in search. Up/Down move between tools and the
+  search field. Enter selects a match. Escape or clicking outside dismisses
+  the chooser without creating a tab. `Cmd/Ctrl + J` toggles the panel.
   The "open a project" empty states carry no action button: opening a project
   resets the panel context and hides the panel, so the button would undo the
   surface that offered it (D224).
 - Resource header: the 46px header shows the scrollable active tab and fixed
-  `+` button. A subagent detail uses a back arrow in the header. Arrow keys,
-  Home, End, and Escape operate the tablist; creating a launcher page never
-  changes a native plugin surface's bounds.
+  `+` button. Arrow keys, Home and End navigate the tablist.
 - Tab close: closing an active tab selects its right neighbor, then its left;
-  closing the last tab leaves the panel open on the New launcher. The
+  closing the last tab collapses the panel for that session. The
   panel-level collapse control is the viewport-fixed shell toggle (not in the
   work-panel content header) and hides the panel without deleting the runtime
   tab set; a later artifact reopens it.
@@ -1427,10 +1422,10 @@ entirely inside the plugin's isolated page:
   `role="tab"` per open New launcher or resource, `aria-selected`,
   `aria-controls`, roving `tabIndex`, and localized close buttons.
   ArrowLeft/ArrowRight/Home/End move through tabs; Delete/Backspace and
-  middle-click close the focused tab. The `+` button is a direct action with a
+  middle-click close the focused tab. The `+` button exposes `aria-haspopup="dialog"` and `aria-expanded`.
   Right-click, Shift+F10, or the context-menu key on a focused tab opens a
   localized `role="menu"` with the shared arrow/Enter/Escape navigation.
-  localized label and no popup state. A New tab's body is a labelled
+  A retained New tab's body is a labelled
   `role="tabpanel"` containing a labelled `role="group"` of ordinary buttons;
   the legacy no-tab reveal remains a plain labelled group. Each resource body
   remains a `role="tabpanel"`.

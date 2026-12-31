@@ -2335,6 +2335,10 @@ export const ptBR = {
     toolsAndPanels: "Ferramentas e painéis",
     tabsLabel: "Abas do painel lateral",
     new: {
+      search: "Pesquisar ferramentas…",
+      noResults: "Nenhuma ferramenta encontrada",
+      reviewTools: "Revisão e artefatos",
+      extensions: "Extensões",
       title: "Novo",
       open: "Novo"
     },

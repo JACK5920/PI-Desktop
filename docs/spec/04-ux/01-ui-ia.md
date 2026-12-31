@@ -106,11 +106,9 @@ destination, chat as the home surface, tools and permissions inline.
   Its tokenized 44px right-side safe lane (the 28px control, its 12px viewport inset, and the
   header's 4px control gap) keeps the `+`, maximize, and viewport-fixed
   work-panel toggle one button group, spaced by that same gap, while the trigger
-  keeps a distinct hit target. Clicking `+` creates and activates
-  a unique New launcher tab; its body presents the data-driven Review, Branch
-  Review, GitHub PR Review, and plugin-view rows as buttons, so the user chooses
-  a destination in the page instead of opening a dropdown. Selecting a row
-  replaces that launcher tab with
+  keeps a distinct hit target. Clicking `+` opens a searchable popover for
+  Review, Artifacts, Branch Review, GitHub PR Review, and in-scope plugin
+  views. It does not change the tab strip until a row opens
   the destination or activates an existing singleton. File paths stay distinct
   while plugin views deduplicate by view reference. GitHub PR Review keeps
   public reads available without sign-in and gates private access and every
@@ -118,7 +116,7 @@ destination, chat as the home surface, tools and permissions inline.
   and `Cmd/Ctrl + J` both toggle the active session's retained panel context —
   revealing it without creating a resource tab and collapsing it without
   discarding one; the create trigger remains unavailable while the panel is
-  closed. Closing the final tab keeps the panel open and shows the New launcher.
+  closed. Closing the final tab or all tabs collapses the panel.
   No agent or tool result opens, activates, or resizes the panel: review tools
   are reached only through an explicit user action, so a successful workspace
   Write/Edit leaves the panel exactly as the user left it and shows its

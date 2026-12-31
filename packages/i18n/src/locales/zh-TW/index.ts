@@ -2414,6 +2414,10 @@ sklm: {
     toolsAndPanels: "工具與面板",
     tabsLabel: "側邊面板標籤",
     new: {
+      search: "搜尋工具…",
+      noResults: "沒有符合的工具",
+      reviewTools: "審查與交付",
+      extensions: "外掛與擴充功能",
       title: "新增",
       open: "新增",
     },

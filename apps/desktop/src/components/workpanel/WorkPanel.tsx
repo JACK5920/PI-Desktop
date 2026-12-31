@@ -6,7 +6,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ComponentType,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -39,9 +38,8 @@ import {
   type ContextMenuItem,
 } from "../ContextMenu";
 import { TooltipButton } from "../ui";
-import type { IconProps } from "../icons";
+import { WorkPanelToolMenu, WorkPanelToolRow, type WorkPanelTool } from "./WorkPanelToolMenu";
 import {
-  IconArrowUpRight,
   IconBot,
   IconBranch,
   IconChat,
@@ -113,22 +111,6 @@ type WorkPanelTabReorderState = {
   onMove: (event: PointerEvent) => void;
   onUp: (event: PointerEvent) => void;
   onCancel: (event: PointerEvent) => void;
-};
-
-type WorkPanelTool = {
-  id: string;
-  tab: WorkPanelTab;
-  label: string;
-  icon: ComponentType<IconProps> | null;
-  initial?: string;
-  description?: string;
-  shortcut?: string;
-  /**
-   * Plugin-backed rows only: the owning plugin ships a standalone panel
-   * (`ui.panel`) and is enabled, so the row can offer "open in its own
-   * window" beside the tab action.
-   */
-  openWindowPluginId?: string;
 };
 
 function tabLabel(
@@ -206,15 +188,6 @@ function workPanelTools(
   ];
 }
 
-function ToolIcon({ item, size = 15 }: { item: WorkPanelTool; size?: number }) {
-  if (item.icon) return <item.icon size={size} />;
-  return (
-    <span className="work-panel-view-initial" aria-hidden>
-      {item.initial}
-    </span>
-  );
-}
-
 export function WorkPanel(props: Parameters<typeof LocalWorkPanel>[0]) {
   const session = useAppStore((state) => state.sessions.find((item) => item.id === state.activeSessionId));
   const sessionId = useAppStore((state) => state.activeSessionId);
@@ -287,7 +260,7 @@ function LocalWorkPanel({
   const openWorkPanelTab = useAppStore((s) => s.openWorkPanelTab);
   const closeOtherTabs = useAppStore((s) => s.closeOtherWorkPanelTabs);
   const closeAllTabs = useAppStore((s) => s.closeAllWorkPanelTabs);
-  const openNewWorkPanelTab = useAppStore((s) => s.openNewWorkPanelTab);
+  const panelOpen = useAppStore((s) => s.workPanelOpen);
   const replaceWorkPanelTab = useAppStore((s) => s.replaceWorkPanelTab);
   const setWidth = useAppStore((s) => s.setWorkPanelWidth);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
@@ -323,7 +296,6 @@ function LocalWorkPanel({
   const tabWrapperRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const tabCloseButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const newTabButtonRef = useRef<HTMLButtonElement | null>(null);
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = useState<{
     tabId: string;
@@ -709,17 +681,23 @@ function LocalWorkPanel({
     [activateTab, openWorkPanelTab, replaceWorkPanelTab, tabs],
   );
 
+  const focusAfterClose = useCallback(() => {
+    requestAnimationFrame(() => {
+      const current = useAppStore.getState();
+      if (current.activeSessionId !== activeSessionId) return;
+      if (current.workPanelOpen && current.activeWorkPanelTabId) {
+        tabButtonRefs.current[current.activeWorkPanelTabId]?.focus();
+      } else if (!current.workPanelOpen) {
+        document.querySelector<HTMLElement>(".app-work-panel-toggle")?.focus({ preventScroll: true });
+      }
+    });
+  }, [activeSessionId]);
   const closeTabAndFocus = useCallback(
     (tabId: string) => {
-      const index = tabs.findIndex((tab) => tab.id === tabId);
-      const nextTab = index >= 0 ? tabs[index + 1] ?? tabs[index - 1] : undefined;
       closeTab(tabId);
-      requestAnimationFrame(() => {
-        if (nextTab) tabButtonRefs.current[nextTab.id]?.focus();
-        else newTabButtonRef.current?.focus();
-      });
+      focusAfterClose();
     },
-    [closeTab, tabs],
+    [closeTab, focusAfterClose],
   );
   const closeOtherTabsAndFocus = useCallback(
     (tabId: string) => {
@@ -730,8 +708,8 @@ function LocalWorkPanel({
   );
   const closeAllTabsAndFocus = useCallback(() => {
     closeAllTabs();
-    requestAnimationFrame(() => newTabButtonRef.current?.focus());
-  }, [closeAllTabs]);
+    focusAfterClose();
+  }, [closeAllTabs, focusAfterClose]);
   const openNativeTabMenu = useCallback(
     (
       event: ReactMouseEvent<HTMLDivElement>,
@@ -1134,16 +1112,12 @@ function LocalWorkPanel({
               >
                 <IconChat size={16} />
               </TooltipButton>
-              <TooltipButton
-                ref={newTabButtonRef}
-                type="button"
-                className="work-panel-new-tab"
-                tooltip={t("panel.new.open")}
-                ariaLabel={t("panel.new.open")}
-                onClick={openNewWorkPanelTab}
-              >
-                <IconPlus size={16} />
-              </TooltipButton>
+              <WorkPanelToolMenu
+                key={activeSessionId}
+                enabled={panelOpen && !exiting && !panelBlocked}
+                tools={tools}
+                onSelect={(item) => selectTool(item, activeTab?.kind === "new" ? activeTab.id : undefined)}
+              />
             <TooltipButton
               type="button"
               className="work-panel-maximize"
@@ -1271,7 +1245,7 @@ function LocalWorkPanel({
                 </div>
               );
             })()}
-          {(!activeTab || activeTab.kind === "new") && (
+          {panelOpen && !exiting && (!activeTab || activeTab.kind === "new") && (
             <div
               className="work-panel-tabpane"
               data-testid="work-panel-empty"
@@ -1289,47 +1263,11 @@ function LocalWorkPanel({
                   aria-label={t("panel.toolsAndPanels")}
                 >
                   {tools.map((item) => (
-                    <div className="work-panel-launcher-item" key={item.id}>
-                      <button
-                        type="button"
-                        className="work-panel-launcher-row"
-                        data-work-panel-launcher-item={item.id}
-                        data-has-window-action={item.openWindowPluginId ? "" : undefined}
-                        onClick={() =>
-                          selectTool(
-                            item,
-                            activeTab?.kind === "new" ? activeTab.id : undefined,
-                          )
-                        }
-                      >
-                        <span className="work-panel-launcher-icon" aria-hidden>
-                          <ToolIcon item={item} />
-                        </span>
-                        <span className="work-panel-launcher-label">{item.label}</span>
-                        {item.shortcut ? <kbd>{item.shortcut}</kbd> : null}
-                      </button>
-                      {/*
-                        A second affordance on the same row, revealed on hover:
-                        open the plugin's own panel instead of a docked tab.
-                        Rendered as a sibling because a button cannot nest one.
-                      */}
-                      {item.openWindowPluginId ? (
-                        <button
-                          type="button"
-                          className="work-panel-launcher-window"
-                          title={t("panel.pluginView.openWindow")}
-                          aria-label={`${item.label} — ${t("panel.pluginView.openWindow")}`}
-                          data-work-panel-launcher-window={item.openWindowPluginId}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            const pluginId = item.openWindowPluginId;
-                            if (pluginId) void api.openPluginPanel(pluginId);
-                          }}
-                        >
-                          <IconArrowUpRight size={14} aria-hidden />
-                        </button>
-                      ) : null}
-                    </div>
+                    <WorkPanelToolRow
+                      key={item.id}
+                      item={item}
+                      onSelect={() => selectTool(item, activeTab?.kind === "new" ? activeTab.id : undefined)}
+                    />
                   ))}
                 </div>
               </div>

@@ -126,13 +126,9 @@ function renderPanel(containerWidth: number) {
   });
 }
 
-function click(selector: string) {
-  flushSync(() => element(selector).click());
-}
-
-/** Long labels are what pushes the close control past the overflow edge. */
+/** Seed distinct legacy tabs for the strip geometry probe without opening tools. */
 function openManyLongTabs(count: number) {
-  for (let i = 0; i < count; i += 1) click(".work-panel-new-tab");
+  for (let i = 0; i < count; i += 1) flushSync(() => useAppStore.getState().openNewWorkPanelTab());
 }
 
 function activeTabId(): string {
@@ -266,8 +262,8 @@ async function runTabContextMenuUserPath(): Promise<TabContextMenuPathResult> {
   await rendered();
   assert(tabIds().length === 0, "Close All Tabs left resources open");
   assert(useAppStore.getState().activeWorkPanelTabId === null, "Close All Tabs retained an active tab");
-  assert(useAppStore.getState().workPanelOpen, "Close All Tabs collapsed the work panel");
-  assert(host.querySelector('[data-testid="work-panel-empty"]'), "Close All Tabs did not show the New launcher");
+  assert(!useAppStore.getState().workPanelOpen, "Close All Tabs left the work panel open");
+  assert(!host.querySelector('[data-testid="work-panel-empty"]'), "Close All Tabs flashed the New launcher");
 
   return {
     stage: "context-menu-user-path",
