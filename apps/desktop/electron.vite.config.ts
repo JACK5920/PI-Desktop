@@ -39,6 +39,7 @@ const TEST_SCRATCH_IGNORE = [
   "**/.jev-launch-test-*/**",
   "**/.jev-service-ui-*/**",
   "**/.jev-settings-ui-*/**",
+  "**/.omp-notifications-*/**",
   "**/.plugin-provider-catalog-ui-*/**",
   "**/.remote-project-ui-*/**",
   "**/.worktree-menu-ui-*/**",
