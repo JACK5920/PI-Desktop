@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { api } from "../lib/api";
+import { readOmpToolbarState } from "../lib/omp-toolbar-state";
 import { useAppStore } from "../stores/app-store";
 import { formatToolDuration } from "../lib/tool-display";
 import { flattenOmpSessionTree, normalizeOmpBashResult, normalizeOmpForkableMessages, normalizeOmpLoopState, normalizeOmpSessionControlState, ompQueuePromotionPayload, ompQueueRemovalPayload } from "./omp-session-controls.mjs";
@@ -182,7 +183,7 @@ export function OmpSessionControls({ sessionId, t }: { sessionId: string | null;
   const refresh = async (id = sessionId) => {
     if (!id) return;
     const generation = ++refreshGenerationRef.current;
-    const response: any = await api.ompRpcCommand({ sessionId: id, command: "get_state" });
+    const response: any = await readOmpToolbarState(id);
     if (generation !== refreshGenerationRef.current || sessionRef.current !== id) return;
     const nativeSessionId = typeof response?.data?.sessionId === "string" ? response.data.sessionId : "";
     let leaseState: OmpState["leaseState"] = "unknown";

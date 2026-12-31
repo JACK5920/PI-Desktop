@@ -1,11 +1,12 @@
 import { OMP_SETTINGS_RPC_SESSION_ID } from "@pi-desktop/shared";
 import type { TFunction } from "i18next";
-import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { IconBot, IconCheck, IconChevronDown, IconSearch, IconX } from "../../../components/icons";
 import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import { TooltipButton } from "../../../components/ui";
 import { api, type OmpModelOverride, type OmpRpcThinkingLevel } from "../../../lib/api";
 import { type OmpModelRecoveryInfo, type OmpRecoveryCandidate, readOmpModelRecovery } from "../../../lib/omp-model-recovery";
+import { readOmpToolbarState } from "../../../lib/omp-toolbar-state";
 import { useAppStore } from "../../../stores/app-store";
 import {
   filterOmpModelsBySearch,
@@ -20,6 +21,16 @@ import {
 } from "./omp-model-selection.mjs";
 
 type OmpModel = OmpModelOption;
+
+type OmpModelState = {
+  model?: OmpModel | null;
+  thinkingLevel?: OmpRpcThinkingLevel | null;
+  fastModeEnabled?: boolean;
+  fastModeActive?: boolean;
+  fastModeSupported?: boolean;
+  slowModeEnabled?: boolean;
+  slowModeSupported?: boolean;
+};
 
 function modelVisibilityKey(provider: string, id: string): string {
   return `${encodeURIComponent(provider)}::${encodeURIComponent(id)}`;
@@ -160,12 +171,12 @@ function readStoredModel(sessionId: string): OmpModel | null {
   }
 }
 
-function writeStoredModel(sessionId: string, model: OmpModel | null): void {
+function writeStoredModel(sessionId: string, model: OmpModel | null, rememberLast = true): void {
   if (!model) return;
   try {
     localStorage.setItem(modelStorageKey(sessionId), JSON.stringify(model));
-    // Every real pick also becomes the starting point of the next new task.
-    localStorage.setItem(LAST_MODEL_KEY, JSON.stringify(model));
+    // Reading a history session must not pick its model for the next task.
+    if (rememberLast) localStorage.setItem(LAST_MODEL_KEY, JSON.stringify(model));
   } catch {
     // Losing the warm label is harmless; attach still reports the real model.
   }
@@ -202,14 +213,17 @@ function pruneCustomCache(providers: Array<{ providerId: string; models: Array<{
 export function ComposerOmpModelPicker({
   t,
   controlsBlocked,
+  syncOnMount = true,
   onCloseOtherMenus,
 }: {
   t: TFunction;
   controlsBlocked: boolean;
+  syncOnMount?: boolean;
   onCloseOtherMenus: () => void;
 }) {
   const sessionId = useAppStore((state) => state.activeSessionId);
-  // The "new task" composer has no conversation yet. It still lets the user
+  // Only an unpersisted draft has no ID. New empty sessions already have
+  // an ID and must read their own state. The draft still lets the user
   // preselect the model for the next one, so the settings session (always
   // attachable) answers catalog and set_model, and the choice is written to the
   // engine's selected-model file for the conversation that starts next.
@@ -253,6 +267,8 @@ export function ComposerOmpModelPicker({
   const roleQuerySeqRef = useRef(0);
   // Mirrors the painted ladder for loads that run before React flushed state.
   const thinkingLevelsRef = useRef<OmpRpcThinkingLevel[]>([]);
+  // A running child can still report a custom ID removed by a catalog refresh.
+  const keepModelRef = useRef<(model: RecentModel) => boolean>(() => true);
 
   const hydrate = useCallback((cached: PickerCache) => {
     setModel(cached.model);
@@ -279,7 +295,7 @@ export function ComposerOmpModelPicker({
     try {
       const attached = await api.attachOmpRpc({ sessionId: rpcSessionId, skipMessages: true });
       if (loadSeqRef.current !== seq) return false;
-      const state = attached.state as { model?: OmpModel; thinkingLevel?: OmpRpcThinkingLevel; fastModeEnabled?: boolean; fastModeActive?: boolean; fastModeSupported?: boolean; slowModeEnabled?: boolean; slowModeSupported?: boolean } | null;
+      const state = attached.state as OmpModelState | null;
       // A cold or restarting engine answers with a null state. Adopting that
       // repainted the menu without thinking levels or the slow-mode toggle, so
       // only a live state may replace what the user already sees.
@@ -411,7 +427,8 @@ export function ComposerOmpModelPicker({
     return () => window.removeEventListener("pi:open-omp-model-picker", openPicker);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    keepModelRef.current = () => true;
     setModelQuery("");
     setError(null);
     setRecovery(null);
@@ -469,6 +486,7 @@ export function ComposerOmpModelPicker({
       const result = await api.getOmpCustomModels().catch(() => null);
       if (cancelled || request !== generation || !result) return;
       const { keep, recent } = pruneCustomCache(result.providers);
+      keepModelRef.current = keep;
       setRecent(recent);
       setModels(current => current.filter(keep));
       setModel(current => current && keep(current) ? current : null);
@@ -579,26 +597,33 @@ export function ComposerOmpModelPicker({
     return () => window.clearTimeout(timer);
   }, [modelQuery, open, recovery, rpcSessionId, t]);
 
-  // Native slash commands and OMP-side automations can change model settings
-  // without going through this picker. Treat get_state as the authority and
-  // refresh only after the corresponding OMP notification arrives.
+  // The initial toolbar snapshot and later native changes are authoritative.
+  // Full provider discovery stays lazy until the user opens the menu.
   useEffect(() => {
     if (!sessionId) return;
     let disposed = false;
     let timer: number | undefined;
     let refreshing = false;
     let refreshAgain = false;
-    const refreshState = async () => {
+    const refreshState = async (initial = false) => {
       if (refreshing) { refreshAgain = true; return; }
       refreshing = true;
+      const seq = loadSeqRef.current;
+      const obsolete = () => disposed || useAppStore.getState().activeSessionId !== sessionId || seq !== loadSeqRef.current;
       try {
-        const result = await api.ompRpcCommand({ sessionId, command: "get_state" }) as { data?: { model?: OmpModel | null; thinkingLevel?: OmpRpcThinkingLevel | null; fastModeEnabled?: boolean; fastModeActive?: boolean; fastModeSupported?: boolean; slowModeEnabled?: boolean; slowModeSupported?: boolean } };
-        if (disposed || useAppStore.getState().activeSessionId !== sessionId) return;
+        const result = await (initial
+          ? readOmpToolbarState(sessionId)
+          : api.ompRpcCommand({ sessionId, command: "get_state" })) as { data?: OmpModelState };
+        if (obsolete()) return;
         // A reconnect can answer without data; blanking modes on that would
         // drop the slow-mode toggle for no real reason.
         if (!result.data) return;
         const state = result.data;
         const nextModel = state.model ?? null;
+        if (initial && !nextModel) return;
+        if (nextModel && (typeof nextModel.provider !== "string" || !nextModel.provider ||
+          typeof nextModel.id !== "string" || !nextModel.id || !keepModelRef.current(nextModel))) return;
+        if (nextModel) setRecovery(null);
         const cachedModel = pickerCache.get(cacheKey)?.model ?? null;
         const modelChanged = Boolean(nextModel) && (
           cachedModel?.provider !== nextModel?.provider || cachedModel?.id !== nextModel?.id
@@ -610,7 +635,7 @@ export function ComposerOmpModelPicker({
         setFastModeSupported(state.fastModeSupported !== false);
         setSlowMode(state.slowModeEnabled === true);
         setSlowModeSupported(state.slowModeSupported === true);
-        if (nextModel) writeStoredModel(cacheKey, nextModel);
+        if (nextModel) writeStoredModel(cacheKey, nextModel, !initial);
         patchCache({
           model: nextModel,
           thinkingLevel: state.thinkingLevel ?? null,
@@ -621,19 +646,26 @@ export function ComposerOmpModelPicker({
           slowModeSupported: state.slowModeSupported === true,
         });
         if (modelChanged) {
-          const catalogModels = pickerCache.get(cacheKey)?.models ?? readStoredCatalog()?.models ?? [];
+          const catalogModels = initial ? null : pickerCache.get(cacheKey)?.models ?? readStoredCatalog()?.models ?? [];
           thinkingLevelsRef.current = [];
           setThinkingLevels([]);
           patchCache({ thinkingLevels: [] });
-          writeStoredCatalog(catalogModels, []);
+          if (catalogModels) writeStoredCatalog(catalogModels, []);
           const levels = await readOmpThinkingLevels({ rpcCommand: api.ompRpcCommand, sessionId });
-          if (disposed || useAppStore.getState().activeSessionId !== sessionId) return;
+          if (obsolete()) return;
           thinkingLevelsRef.current = levels;
           setThinkingLevels(levels);
           patchCache({ thinkingLevels: levels });
-          writeStoredCatalog(catalogModels, levels);
+          if (catalogModels) writeStoredCatalog(catalogModels, levels);
         }
-      } catch {
+      } catch (cause) {
+        if (obsolete()) return;
+        const failure = recoveryFrom(cause);
+        if (failure) {
+          setRecovery(failure);
+          setModel(null);
+          pickerCache.delete(cacheKey);
+        }
         // A state refresh must not interrupt typing or surface transient RPC
         // reconnect errors as a failed model-selection operation.
       } finally {
@@ -641,6 +673,7 @@ export function ComposerOmpModelPicker({
         if (refreshAgain && !disposed) { refreshAgain = false; void refreshState(); }
       }
     };
+    if (syncOnMount) void refreshState(true);
     const unsubscribe = api.onOmpRpcEvent((event) => {
       if (event.sessionId !== sessionId) return;
       if (event.frame.type !== "model_changed" && event.frame.type !== "thinking_level_changed" && event.frame.type !== "config_update") return;
@@ -652,7 +685,7 @@ export function ComposerOmpModelPicker({
       if (timer !== undefined) window.clearTimeout(timer);
       unsubscribe();
     };
-  }, [cacheKey, patchCache, sessionId]);
+  }, [cacheKey, patchCache, sessionId, syncOnMount]);
 
   const rememberChoice = (candidate: RecentModel) => {
     const next = [

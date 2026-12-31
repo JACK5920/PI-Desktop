@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { api } from "../lib/api";
+import { readOmpToolbarState } from "../lib/omp-toolbar-state";
 import { useAppStore } from "../stores/app-store";
 import { formatToolDuration } from "../lib/tool-display";
 import { ompSubagentImageSource } from "./omp-subagent-image.mjs";
@@ -232,7 +233,7 @@ export function OmpNativeControls({ sessionId, t }: { sessionId: string | null; 
       const list = result?.data?.commands;
       if (Array.isArray(list)) setCommands(list.filter((command: any) => typeof command?.name === "string"));
     }).catch(() => undefined);
-    void api.ompRpcCommand({ sessionId, command: "get_state" }).then((result: any) => {
+    void readOmpToolbarState(sessionId).then((result: any) => {
       const state = result?.data ?? {};
       if (!active || useAppStore.getState().activeSessionId !== sessionId) return;
       const capabilityState = normalizeOmpSessionControlState(state);

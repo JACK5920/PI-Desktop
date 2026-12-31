@@ -256,6 +256,7 @@ export function ComposerToolbar({
         {selectedEngine === "omp" ? (
           <ComposerOmpModelPicker
             t={t}
+            syncOnMount={ompControlsAvailable}
             // A running OMP turn must not lock the picker: choosing a model is
             // a next-turn setting, and a disabled chip reads as a dead button.
             controlsBlocked={controlsBlocked && !runActive}

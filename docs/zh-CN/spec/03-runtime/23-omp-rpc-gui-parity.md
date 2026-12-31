@@ -31,6 +31,7 @@
 | 重试回退事件 | 切换中展示源模型、目标模型及原因。成功后移除运行状态，改为 3 秒无声通知。相同的成功或普通通知可见期间不重复计时。 | `omp-notifications-user-path.test.mjs`；`omp-rpc-frame-parity.test.mjs`。 |
 | Agent Loop 失败元数据 | OMP `errorFromAgentLoop` 完成状态在对话记录中标为不可重试的 Agent Loop 错误，与服务商传输/请求失败区分。 | `omp-rpc-native-integration.test.mjs`。 |
 | 子代理等待/重试/模型元数据 | OMP 提供相应进度字段时，主对话卡片和详情面板区分等待、重试延迟/失败、解析后的模型及回退模型使用情况。 | `omp-subagent-progress.test.mjs`、`omp-subagent-turn-group.test.mjs`、`omp-subagent-roster.test.mjs`。 |
+| OMP 新对话 | 已有会话 ID 的本地对话复用工具栏首次 `get_state`，不打开菜单也同步模型、思考强度及模式。忽略过期响应和失效选择。完整模型目录按需获取，查看会话不改变下次新建对话的模型选择。 | `omp-notifications-user-path.test.mjs`。 |
 | 自定义模型失效恢复 | 服务更新后，记忆的模型 ID 若已失效，必须重新选择，不自动切换服务商。启动前核对托管目录。聊天进程失效后，可用设置会话查询目录，不发送聊天内容；用户明确选择后才替换启动和恢复使用的模型。每个失败会话最多抑制重复启动一分钟，目录变更后解除。相同的自动生成 YAML 内容只保留一份新备份；列出服务不再移动 YAML。 | `omp-custom-model.test.mjs`、`omp-rpc-native-integration.test.mjs`、`omp-notifications-user-path.test.mjs`。 |
 | 配置/顾问事件 | 顾问成本和让出事件静默处理。仅有配置变更信号不代表发生错误；只有存在具体警告内容时才展示可关闭、长度受限的会话警告。不持久化原始事件。 | `omp-notifications-user-path.test.mjs`；`omp-extension-state.test.mjs`。 |
 | 状态生命周期 | 顾问追赶、压缩、重试和回退在各自结束、本地停止或轮次真正结束时清除，暂停时保留。授权和插件状态独立管理。子代理卡片和听写预览分别展示进度，实时语音结束时清除阶段和转录。切换会话或进程失效时清除旧状态，迟到的听写响应不得恢复旧预览。 | `omp-notifications-user-path.test.mjs`。 |

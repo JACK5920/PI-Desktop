@@ -21003,6 +21003,12 @@ permission-request UI below has isolated fixture automation.
   `apps/desktop/test/omp-thinking-level-refresh.test.mjs`, and Desktop
   TypeScript check. No credentials or external model call are used.
 
+### E2E-OMP-new-session-model
+
+- **Path:** Delay a previous session’s state, switch to a new local OMP conversation without opening the picker, then deliver the old reply. Repeat with a removed model. Open the picker with attach delayed to inspect effort and modes.
+- **Expected:** One shared initial state read. The current model appears automatically. Old replies and removed IDs cannot replace it. No automatic model selection, prompt, or full catalog request before opening. Effort and modes match the current session.
+- **Coverage:** `omp-notifications-user-path.test.mjs` runs an isolated renderer with fixture IPC.
+
 ### E2E-OMP-stale-custom-model
 
 - **Path:** Remove a selected slash-containing custom model. Reopen the picker after a pre-ready exit, choose a replacement and reconnect. Repeat startup requests while the selection is invalid.

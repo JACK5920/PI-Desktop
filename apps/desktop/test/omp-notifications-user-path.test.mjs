@@ -176,7 +176,7 @@ window.modelProbe = async () => {
   window.piDesktop.invoke = async (channel, input) => {
     if (channel === IPC.invoke.ompCustomModelGet)
       return ok({ providers: [{ providerId: provider, providerName: "Gateway", models: [fresh, hidden] }] });
-    if (channel === IPC.invoke.ompRpcAttach) {
+    if (channel === IPC.invoke.ompRpcAttach || (channel === IPC.invoke.ompRpcCommand && input.command === "get_state")) {
       if (choices.length) return ok({ state: { model: fresh } });
       return { ok: false, error: { code: "MODEL_UNAVAILABLE", message: "raw stderr",
         details: { provider, modelId: stale.id, candidates: [fresh] } } };
@@ -219,11 +219,74 @@ window.modelProbe = async () => {
     choices[0].modelId === fresh.id, "wrong replacement");
   check(JSON.parse(localStorage.getItem("pi.omp.recentModels"))[0]?.id === fresh.id, "recovery did not record user choice");
   flushSync(() => picker.unmount());
+
+  // New chats already have an ID but no per-session picker cache. The
+  // toolbar and the chip must share their initial state read, without a click.
+  const calls = [];
+  const pending = new Map();
+  const live = { provider: "native", id: "project-model" };
+  const current = { model: live, thinkingLevel: "high", fastModeEnabled: true, slowModeSupported: true };
+  const select = activeSessionId => flushSync(() => useAppStore.setState({ activeSessionId }));
+  window.piDesktop.invoke = async (channel, input) => {
+    if (channel === IPC.invoke.ompCustomModelGet) return ok({ providers: [{ providerId: provider, models: [fresh] }] });
+    if (channel === IPC.invoke.ompRpcAttach) return new Promise(resolve => pending.set("attach", resolve));
+    if (channel === IPC.invoke.ompRpcReopenWithModel) choices.push(input);
+    if (channel !== IPC.invoke.ompRpcCommand) return ok({});
+    calls.push([input.sessionId, input.command]);
+    if (input.command === "get_state") {
+      if (["old", "pruned"].includes(input.sessionId)) return new Promise(resolve => pending.set(input.sessionId, resolve));
+      if (input.sessionId === "missing") return { ok: false, error: { code: "MODEL_UNAVAILABLE",
+        message: "stale model", details: { provider, modelId: stale.id, candidates: [fresh] } } };
+      return ok({ data: current });
+    }
+    if (input.command === "get_available_thinking_levels") return ok({ data: { levels: ["high", "low"] } });
+    return ok({ data: {} });
+  };
+  const auto = createRoot(document.getElementById("root"));
+  function ComposerFixture() {
+    const id = useAppStore(state => state.activeSessionId);
+    return <><OmpNativeControls sessionId={id} t={t} />
+      <ComposerOmpModelPicker controlsBlocked={false} t={t} onCloseOtherMenus={() => {}} /></>;
+  }
+  select("old");
+  flushSync(() => auto.render(<ComposerFixture />));
+  await until(() => pending.has("old"), "old state request missing");
+  select("new");
+  await until(() => chip().textContent.includes(live.id), "new conversation required a click");
+  check(calls.filter(([id, command]) => id === "new" && command === "get_state").length === 1, "duplicate toolbar read");
+  check(!pending.has("attach") && !calls.some(([, command]) => ["get_available_models", "set_model", "prompt"].includes(command)), "eager discovery or mutation");
+  pending.get("old")(ok({ data: { model: { provider: "native", id: "old-model" } } }));
+  await new Promise(requestAnimationFrame);
+  check(chip().textContent.includes(live.id) && !localStorage.getItem("pi.omp.model.old"), "late response changed the chip");
+  check(JSON.parse(localStorage.getItem("pi.omp.model.last")).id === fresh.id, "background read overwrote last choice");
+  localStorage.setItem("pi.omp.model.missing", JSON.stringify(live));
+  select("missing");
+  await until(() => !chip().textContent.includes(live.id), "unavailable selection still shown");
+  localStorage.setItem("pi.omp.model.pruned", JSON.stringify(stale));
+  select("pruned");
+  await until(() => pending.has("pruned") && !localStorage.getItem("pi.omp.model.pruned"), "removed custom model not pruned");
+  pending.get("pruned")(ok({ data: { model: stale } }));
+  await new Promise(requestAnimationFrame);
+  check(!chip().textContent.includes(stale.id) && !localStorage.getItem("pi.omp.model.pruned"), "late snapshot revived removed model");
+  check(choices.length === 1 && !calls.some(([, command]) => command === "set_model"), "automatic replacement");
+
+  // Only now open the menu. Hold attach so it cannot supply the mode or effort.
+  select("modes");
+  await until(() => chip().textContent.includes(live.id) &&
+    calls.some(([id, command]) => id === "modes" && command === "get_available_thinking_levels"), "missing automatic effort lookup");
+  flushSync(() => chip().click());
+  const modeButton = label => Array.from(document.querySelectorAll(".composer-omp-thinking-options button"))
+    .find(button => button.textContent === label);
+  await until(() => pending.has("attach") && modeButton("high")?.getAttribute("aria-pressed") === "true", "effort not synchronized");
+  check(modeButton(t("settings.omp.fastMode"))?.getAttribute("aria-pressed") === "true" &&
+    modeButton(t("settings.omp.slowMode"))?.getAttribute("aria-pressed") === "false", "mode state not synchronized");
+  flushSync(() => auto.unmount());
+  pending.get("attach")(ok({ state: null }));
   return true;
 };
 `;
 
-test("OMP notifications respect lifetimes and a failed model opens a usable replacement picker", {
+test("OMP status, model recovery and automatic new-session model display respect session lifetimes", {
   skip: process.platform === "linux" && !process.env.DISPLAY ? "Electron requires a display" : false,
 }, async () => {
   const temp = await mkdtemp(join(root, "apps/desktop/.omp-notifications-"));
