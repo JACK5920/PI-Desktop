@@ -49,6 +49,10 @@ test("model references split on a known provider before falling back to the firs
 test("restore failures are recognized with and without surrounding quotes", () => {
   assert.equal(isRestoreModelFailure("Could not restore model workbuddy/hy4free"), true);
   assert.equal(isRestoreModelFailure("Model not found: workbuddy/hy4free"), true);
+  const exited = 'OMP RPC process exited (code=1, signal=null) Model "pi_custom_gateway/workbuddy/hy4flash-free" not found Run `omp models`';
+  assert.equal(isRestoreModelFailure(exited), true);
+  assert.deepEqual(extractRestoreModelFailure(exited), { provider: "pi_custom_gateway", modelId: "workbuddy/hy4flash-free" });
+  assert.equal(isRestoreModelFailure('Model "gateway/nested/id" invalid API key'), false);
   assert.equal(isRestoreModelFailure("network timeout"), false);
   assert.deepEqual(extractRestoreModelFailure('Could not restore model "workbuddy/hy4free"'), {
     provider: "workbuddy",

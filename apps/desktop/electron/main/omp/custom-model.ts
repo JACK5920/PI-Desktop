@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -249,7 +250,12 @@ async function retireStaleModelYaml(profileDir: string): Promise<void> {
     : [];
   const declared = [...text.matchAll(/^ {2}([A-Za-z0-9_.-]+):\s*$/gm)].map((match) => match[1]);
   if (declared.length === 0 || declared.some((name) => !known.includes(name))) return;
-  await rename(yamlPath, `${yamlPath}.${Date.now()}.bak`).catch(() => undefined);
+  // OMP recreates this projection on launch. One backup per distinct byte
+  // sequence is enough; never overwrite historical timestamped snapshots.
+  const hash = createHash("sha256").update(text).digest("hex");
+  const backup = `${yamlPath}.${hash}.bak`;
+  if (await readFile(yamlPath, "utf8") !== text) return;
+  await rename(yamlPath, backup);
 }
 
 function normalizeStoredEntry(value: unknown): OmpCustomModelEntry | null {
@@ -304,9 +310,6 @@ function normalizeStoredProvider(value: unknown): StoredProvider | null {
 
 /** Read the service list, migrating the pre-multi-model profile on first touch. */
 async function readStoredProviders(profileDir: string): Promise<StoredProvider[]> {
-  // Runs before every engine spawn as well, so a stale YAML snapshot is out of
-  // the way before the child reads its catalog.
-  await retireStaleModelYaml(profileDir).catch(() => undefined);
   const current = await readJsonOrNull(join(profileDir, RECORDS_FILE));
   if (current) {
     const list = Array.isArray(current.providers)
@@ -465,6 +468,7 @@ export async function readOmpCustomModelKeys(
 ): Promise<Record<string, string>> {
   const providers = await readStoredProviders(profileDir);
   await ensureXaiPromptCacheSessionHeaders(profileDir, providers);
+  await withModelsJsonMutation(() => retireStaleModelYaml(profileDir)).catch(() => undefined);
   const entries = await Promise.all(providers.map(async (provider) => {
     if (provider.auth !== "apiKey") return null;
     const value = await getSecret(provider.id);
@@ -538,6 +542,15 @@ export async function saveOmpCustomModel(
       }),
     };
     await atomicJson(join(profileDir, "models.json"), { ...root, providers: rows });
+    await retireStaleModelYaml(profileDir);
+    const path = join(profileDir, "pi-selected-model.json");
+    const selected = await readJsonOrNull(path);
+    if (selected?.provider === providerId && typeof selected.modelId === "string" &&
+        !entries.some((entry) => entry.id === selected.modelId)) {
+      // Not a first launch: require an explicit replacement, never a default
+      // provider that could receive this chat without the user's consent.
+      await atomicJson(path, { unavailable: { provider: providerId, modelId: selected.modelId } });
+    }
   });
 
   const stored: StoredProvider = {
@@ -626,6 +639,7 @@ export async function removeOmpCustomModel(
     const current = await readJson(path);
     if (current.providers && typeof current.providers === "object") {
       const rows = { ...current.providers };
+      await retireStaleModelYaml(profileDir);
       delete rows[providerId];
       await atomicJson(path, { ...current, providers: rows });
     }
@@ -641,13 +655,35 @@ export async function removeOmpCustomModel(
   if (id === LEGACY_ID) await atomicJson(join(profileDir, LEGACY_RECORDS_FILE), {});
 }
 
+/** The managed JSON catalog is available even when RPC exits before ready.
+ * Return only public identities, never endpoint or credential configuration. */
+export async function readManagedOmpModels(profileDir: string, provider: string) {
+  if (!provider.startsWith("pi_custom_")) return null;
+  const config = await readJsonOrNull(join(profileDir, "models.json"));
+  if (!config?.providers) return null;
+  const models: unknown = config.providers[provider]?.models;
+  if (!Array.isArray(models)) return [];
+  return models.flatMap((model) => typeof model?.id === "string" && model.id
+    ? [{ provider, id: model.id }] : []);
+}
+
+/** Serialize successful user choices with custom service refreshes. */
+export async function rememberOmpSelection(profileDir: string, selection: { provider: string; modelId: string }) {
+  await withModelsJsonMutation(async () => {
+    const models = await readManagedOmpModels(profileDir, selection.provider);
+    const value = models && !models.some((row) => row.id === selection.modelId)
+      ? { unavailable: selection } : selection;
+    await atomicJson(join(profileDir, "pi-selected-model.json"), value);
+  });
+}
+
 /** The model the engine used last; a fresh conversation starts from it. */
 export async function readOmpSelectedModel(
   profileDir: string,
 ): Promise<{ provider: string; modelId: string } | null> {
   const value = await readJsonOrNull(join(profileDir, "pi-selected-model.json"));
-  if (!value) return null;
-  return typeof value.provider === "string" && typeof value.modelId === "string"
-    ? { provider: value.provider, modelId: value.modelId }
-    : null;
+  if (!value || typeof value.provider !== "string" || typeof value.modelId !== "string") return null;
+  const models = await readManagedOmpModels(profileDir, value.provider);
+  if (models && !models.some((row) => row.id === value.modelId)) return null;
+  return { provider: value.provider, modelId: value.modelId };
 }

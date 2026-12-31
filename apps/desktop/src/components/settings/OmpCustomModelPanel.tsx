@@ -336,6 +336,7 @@ export function OmpCustomModelPanel() {
       setEditingId(null);
       setModels([]);
       setDiscovery(IDLE);
+      window.dispatchEvent(new Event("pi:omp-catalog-changed"));
       setNotice(t("settings.omp.customModelSaved"));
       await refresh();
     } catch (cause) {
@@ -351,6 +352,7 @@ export function OmpCustomModelPanel() {
     setNotice("");
     try {
       await api.deleteOmpCustomModel(provider.id);
+      window.dispatchEvent(new Event("pi:omp-catalog-changed"));
       if (editingId === provider.id) cancel();
       await refresh();
     } catch (cause) {

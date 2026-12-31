@@ -21003,6 +21003,12 @@ permission-request UI below has isolated fixture automation.
   `apps/desktop/test/omp-thinking-level-refresh.test.mjs`, and Desktop
   TypeScript check. No credentials or external model call are used.
 
+### E2E-OMP-stale-custom-model
+
+- **Path:** Remove a selected slash-containing custom model. Reopen the picker after a pre-ready exit, choose a replacement and reconnect. Repeat startup requests while the selection is invalid.
+- **Expected:** No stale chip, automatic replacement, repeated process launch or raw stderr. The explicit choice survives reconnect. An idle session invalidated by a later refresh must not submit a new prompt with the removed model.
+- **Coverage:** `omp-notifications-user-path.test.mjs` uses hidden renderer IPC fixtures. `omp-rpc-native-integration.test.mjs` checks launch suppression and optional isolated native recovery with a loopback-only provider.
+
 ### E2E-OMP-notification-lifecycle
 
 - **Path:** In an isolated hidden renderer, replay advisor initialization, configuration warnings, fallback success, retry, pause, stop and settlement. Switch sessions and interrupt dictation before the start reply.

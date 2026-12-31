@@ -17,7 +17,7 @@ export type OmpModelCandidate = { provider: string; id: string; name?: string };
 
 /** Matches both restore failures and an explicit model that no longer exists. */
 const MODEL_REFERENCE_PATTERN =
-  /(?:Could not restore model|Model not found)\s*[:：]?\s*["'`]?([^\s"'`]+)/i;
+  /(?:Could not restore model|Model not found)\s*[:：]?\s*["'`]?([^\s"'`]+)|\bModel\s+["'`]([^"'`\r\n]+)["'`]\s+not found\b/i;
 
 export function isRestoreModelFailure(message: string): boolean {
   return MODEL_REFERENCE_PATTERN.test(message ?? "");
@@ -52,7 +52,7 @@ export function extractRestoreModelFailure(
   knownProviders: readonly string[] = [],
 ): OmpModelRef | null {
   const match = MODEL_REFERENCE_PATTERN.exec(message ?? "");
-  return match ? parseModelReference(match[1], knownProviders) : null;
+  return match ? parseModelReference(match[1] ?? match[2], knownProviders) : null;
 }
 
 /** Catalog models that can replace a missing model inside the same provider. */

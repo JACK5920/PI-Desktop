@@ -15,8 +15,9 @@ import { flushSync } from "react-dom";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
-import { IPC } from "@pi-desktop/shared";
+import { IPC, OMP_SETTINGS_RPC_SESSION_ID } from "@pi-desktop/shared";
 import { OmpNativeControls } from "../../apps/desktop/src/components/OmpNativeControls";
+import { ComposerOmpModelPicker } from "../../apps/desktop/src/features/chat/composer/ComposerOmpModelPicker";
 import { OmpRpcInteraction } from "../../apps/desktop/src/components/OmpRpcInteraction";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
 import { ToastHost } from "../../apps/desktop/src/components/Toast";
@@ -158,9 +159,71 @@ window.notificationProbe = async () => {
   check(!listeners.size, "RPC listener leaked");
   return true;
 };
+
+window.modelProbe = async () => {
+  const provider = "pi_custom_gateway";
+  const stale = { provider, id: "workbuddy/hy4flash-free" };
+  const fresh = { provider, id: "workbuddy/hy4.1-flash" };
+  const hidden = { provider, id: "not-visible" };
+  const choices = [];
+  let catalogSession;
+  localStorage.setItem("pi.omp.model.chat", JSON.stringify(stale));
+  localStorage.setItem("pi.omp.model.last", JSON.stringify(stale));
+  localStorage.setItem("pi.omp.recentModels", JSON.stringify([stale]));
+  localStorage.setItem("pi.omp.modelCatalog", JSON.stringify({ models: [stale] }));
+  useAppStore.setState({ activeSessionId: "chat" });
+  const ok = data => ({ ok: true, data });
+  window.piDesktop.invoke = async (channel, input) => {
+    if (channel === IPC.invoke.ompCustomModelGet)
+      return ok({ providers: [{ providerId: provider, providerName: "Gateway", models: [fresh, hidden] }] });
+    if (channel === IPC.invoke.ompRpcAttach) {
+      if (choices.length) return ok({ state: { model: fresh } });
+      return { ok: false, error: { code: "MODEL_UNAVAILABLE", message: "raw stderr",
+        details: { provider, modelId: stale.id, candidates: [fresh] } } };
+    }
+    if (channel === IPC.invoke.ompModelVisibilityGet) return ok({ hiddenModels: [provider + "::not-visible"] });
+    if (channel === IPC.invoke.ompModelOverrideGet) return ok({ overrides: {} });
+    if (channel === IPC.invoke.ompRpcCommand && input.command === "get_available_models") {
+      catalogSession = input.sessionId;
+      return ok({ data: { models: [fresh, hidden] } });
+    }
+    if (channel === IPC.invoke.ompRpcCommand && input.command === "get_available_thinking_levels")
+      return ok({ data: { levels: ["high"] } });
+    if (channel === IPC.invoke.ompRpcReopenWithModel) {
+      choices.push(input);
+      return ok({ ok: true });
+    }
+    throw new Error("Unexpected IPC: " + channel);
+  };
+  const until = async (predicate, label) => {
+    for (let i = 0; i < 90; i++) {
+      if (predicate()) return;
+      await new Promise(requestAnimationFrame);
+    }
+    check(false, label);
+  };
+  const picker = createRoot(document.getElementById("root"));
+  const t = i18n.t.bind(i18n);
+  flushSync(() => picker.render(<ComposerOmpModelPicker controlsBlocked={false} t={t} onCloseOtherMenus={() => {}} />));
+  const chip = () => document.querySelector(".composer-model-chip");
+  await until(() => !localStorage.getItem("pi.omp.model.chat") && !chip().textContent.includes(stale.id), "stale chip");
+  check(localStorage.getItem("pi.omp.recentModels") === "[]", "stale recent model");
+  flushSync(() => chip().click());
+  const row = () => document.querySelector('.composer-model-list [role="menuitemradio"]');
+  await until(() => row()?.textContent.includes(fresh.id) && !row().disabled, "catalog not recovered");
+  check(catalogSession === OMP_SETTINGS_RPC_SESSION_ID && choices.length === 0, "silent switch or dead catalog");
+  check(!document.body.innerText.includes("raw stderr") && !document.body.innerText.includes(hidden.id), "bad recovery details");
+  flushSync(() => row().click());
+  await until(() => chip().textContent.includes(fresh.id) && catalogSession === "chat", "explicit replacement failed");
+  check(choices.length === 1 && choices[0].sessionId === "chat" && choices[0].provider === provider &&
+    choices[0].modelId === fresh.id, "wrong replacement");
+  check(JSON.parse(localStorage.getItem("pi.omp.recentModels"))[0]?.id === fresh.id, "recovery did not record user choice");
+  flushSync(() => picker.unmount());
+  return true;
+};
 `;
 
-test("OMP notifications follow session, turn and live lifetimes without swallowing plugin prompts", {
+test("OMP notifications respect lifetimes and a failed model opens a usable replacement picker", {
   skip: process.platform === "linux" && !process.env.DISPLAY ? "Electron requires a display" : false,
 }, async () => {
   const temp = await mkdtemp(join(root, "apps/desktop/.omp-notifications-"));
@@ -191,7 +254,7 @@ app.whenReady().then(async () => {
   win.webContents.on("console-message", (_event, details) => console.error(details.message));
   try {
     await win.loadFile(path.join(__dirname, "index.html"));
-    console.log("NOTIFICATION_PROBE " + JSON.stringify(await win.webContents.executeJavaScript("window.notificationProbe()")));
+    console.log("NOTIFICATION_PROBE " + JSON.stringify(await win.webContents.executeJavaScript("window.notificationProbe().then(() => window.modelProbe())")));
     app.exit(0);
   } catch (error) { console.error(error?.stack ?? error); app.exit(1); }
 });`);

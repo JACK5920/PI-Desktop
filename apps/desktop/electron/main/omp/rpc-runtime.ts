@@ -1,8 +1,10 @@
 import { randomUUID, createHash } from "node:crypto";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { resolveOmpStartupModel } from "./model-startup";
+import { readManagedOmpModels, rememberOmpSelection } from "./custom-model";
 import { applyProxyToChildEnv } from "../network-proxy";
 import { normalizeOmpHostToolRequest, workspacePathFromOmpUri } from "./host-bridge.mjs";
 import { normalizeOmpTranscriptSnapshot } from "../../../shared/omp-transcript-sync.mjs";
@@ -219,6 +221,9 @@ export class OmpRpcRuntime {
   private readonly subagentSubscriptions = new Map<string, "off" | "events" | "messages">();
   private stopping = false;
   /** Sessions whose model catalog predates a provider/model config change. */
+  // Native controls poll independently. A missing model is deterministic;
+  // do not spawn a new process for every subscriber until the user acts.
+  private readonly modelFailures = new Map<string, { error: Error; until: number }>();
   private readonly staleCatalogs = new Set<string>();
   private mappingWrites: Promise<void> = Promise.resolve();
   private nativeMessageMappingWrites: Promise<void> = Promise.resolve();
@@ -298,10 +303,8 @@ export class OmpRpcRuntime {
       // the app reopens this conversation on the model the user chose.
       const profileDir = join(this.options.rootDir, "runtime", "profile");
       await mkdir(profileDir, { recursive: true });
-      await writeFile(join(profileDir, "pi-selected-model.json"), JSON.stringify({
-        provider: cleanProvider,
-        modelId: cleanModelId,
-      }), { encoding: "utf8", mode: 0o600 });
+      await rememberOmpSelection(profileDir, { provider: cleanProvider, modelId: cleanModelId });
+      this.modelFailures.clear();
     })();
     this.reopening.set(input.sessionId, operation);
     try {
@@ -312,6 +315,8 @@ export class OmpRpcRuntime {
   }
 
   async attach(input: { sessionId: string; cwd: string; workspaceRoot?: string }, options: { includeMessages?: boolean } = {}): Promise<{ runId: string; state: OmpRpcFrame["data"]; messages: OmpRpcFrame["data"] }> {
+    // Attach must not publish pre-refresh state ahead of the catalog.
+    if (this.staleCatalogs.has(input.sessionId)) await this.reloadStaleCatalog(input.sessionId);
     const session = await this.ensureSession(input);
     if (options.includeMessages === false) {
       const state = await this.command(input.sessionId, "get_state");
@@ -403,7 +408,7 @@ export class OmpRpcRuntime {
       };
     }
     if (type === "set_model" && typeof fields.provider === "string" && typeof fields.modelId === "string") {
-      const selectedModel: Record<string, string> = {
+      const selectedModel: OmpModelRef & { role?: string; thinkingLevel?: string } = {
         provider: fields.provider,
         modelId: fields.modelId,
       };
@@ -420,7 +425,8 @@ export class OmpRpcRuntime {
           selectedModel.thinkingLevel = fields.thinkingLevel;
         }
       }
-      await writeFile(join(this.options.rootDir, "runtime", "profile", "pi-selected-model.json"), JSON.stringify(selectedModel), { encoding: "utf8", mode: 0o600 });
+      await rememberOmpSelection(join(this.options.rootDir, "runtime", "profile"), selectedModel);
+      this.modelFailures.clear();
     }
     if (type === "set_subagent_subscription" &&
         (fields.level === "off" || fields.level === "events" || fields.level === "messages")) {
@@ -1036,6 +1042,9 @@ export class OmpRpcRuntime {
     streamingBehavior?: "steer" | "followUp";
   }): Promise<{ accepted: boolean; turnId: string }> {
     return this.withPromptAdmission(input.sessionId, async () => {
+      // A user may send directly after editing a service, without opening
+      // the picker. Revalidate an idle process before admitting that turn.
+      if (this.staleCatalogs.has(input.sessionId)) await this.reloadStaleCatalog(input.sessionId);
       const session = await this.ensureSession({ sessionId: input.sessionId, cwd: input.cwd, ...(input.workspaceRoot ? { workspaceRoot: input.workspaceRoot } : {}) });
       if (session.forking) throw new Error("OMP conversation history is being edited; try again after it settles");
       const commandType = input.commandType ?? "prompt";
@@ -1682,6 +1691,7 @@ export class OmpRpcRuntime {
    * until the app restarted.
    */
   markCatalogStale(): void {
+    this.modelFailures.clear();
     for (const sessionId of this.sessions.keys()) this.staleCatalogs.add(sessionId);
   }
 
@@ -1698,7 +1708,7 @@ export class OmpRpcRuntime {
     if (session.busy || session.forking || session.mappingPrompt) return;
     // Provider login/logout holds an in-flight request on the settings session;
     // restarting now would kill the flow the user is in the middle of.
-    if (sessionId === this.options.settingsSessionId && session.pending.size > 0) return;
+    if (session.pending.size > 0 || this.starting.has(sessionId)) return;
     this.staleCatalogs.delete(sessionId);
     const { cwd, workspaceRoot } = session;
     await this.stop(sessionId);
@@ -1754,21 +1764,36 @@ export class OmpRpcRuntime {
   ): Promise<RpcSession> {
     const workspaceRoot = input.workspaceRoot ? resolve(input.workspaceRoot) : null;
     const existing = this.sessions.get(input.sessionId);
+    if (existing?.closing) throw new Error("OMP session is reconnecting");
     if (existing) {
       if (explicitModel) throw new Error("OMP 会话仍在运行，无法切换模型；请先停止当前会话");
       if (!sameNativePath(existing.cwd, input.cwd) || (existing.workspaceRoot && workspaceRoot && !sameNativePath(existing.workspaceRoot, workspaceRoot)) || Boolean(existing.workspaceRoot) !== Boolean(workspaceRoot)) {
         throw new Error("OMP conversation workspace changed; reconnect before using this session");
       }
+      // Share the entire handshake, not just ready: the latter can reject
+      // with unclassified stderr before open_session has produced recovery.
+      const pending = this.starting.get(input.sessionId);
+      if (pending) return pending;
       await existing.ready;
       return existing;
     }
     const inFlight = this.starting.get(input.sessionId);
     if (inFlight) return inFlight;
     if (this.stopping) throw new Error("OMP RPC runtime is shutting down");
+    const blocked = this.modelFailures.get(input.sessionId);
+    if (!explicitModel && blocked && blocked.until > Date.now()) throw blocked.error;
+    this.modelFailures.delete(input.sessionId);
     const start = this.startSession(input, false, explicitModel);
     this.starting.set(input.sessionId, start);
     try {
       return await start;
+    } catch (error) {
+      const code = (error as { errorCode?: string })?.errorCode;
+      if (error instanceof Error && (code === "MODEL_UNAVAILABLE" || code === "PROVIDER_UNAVAILABLE")) {
+        if (this.modelFailures.size >= 64) this.modelFailures.delete(this.modelFailures.keys().next().value!);
+        this.modelFailures.set(input.sessionId, { error, until: Date.now() + 60_000 });
+      }
+      throw error;
     } finally {
       if (this.starting.get(input.sessionId) === start) this.starting.delete(input.sessionId);
     }
@@ -1794,54 +1819,16 @@ export class OmpRpcRuntime {
     const taskToolsGuardPath = join(extensionDir, "task-tools-guard.mjs");
     await mkdir(extensionDir, { recursive: true });
     await writeFile(taskToolsGuardPath, OMP_TASK_TOOLS_GUARD_EXTENSION, { encoding: "utf8", mode: 0o600 });
-    let selectedModel: { provider: string; modelId: string; role?: string; thinkingLevel?: string } | null = null;
-    try {
-      const parsed = JSON.parse(await readFile(join(profileDir, "pi-selected-model.json"), "utf8"));
-      if (typeof parsed.provider === "string" && typeof parsed.modelId === "string") {
-        selectedModel = {
-          provider: parsed.provider,
-          modelId: parsed.modelId,
-          ...(typeof parsed.role === "string" && parsed.role.trim() && parsed.role.length <= 80 ? { role: parsed.role.trim() } : {}),
-          ...(typeof parsed.thinkingLevel === "string" && ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(parsed.thinkingLevel) ? { thinkingLevel: parsed.thinkingLevel } : {}),
-        };
-      }
-    } catch { /* First OMP GUI launch needs a boot model before RPC login is available. */ }
-    const bootstrapMarkerPath = join(profileDir, "pi-rpc-bootstrap.json");
-    let bootstrapPending = false;
-    try {
-      await readFile(bootstrapMarkerPath, "utf8");
-      bootstrapPending = true;
-    } catch {
-      // Preserve an already-configured OMP profile. Only seed an entirely
-      // fresh profile, where RPC login would otherwise be unreachable.
-      const appManagedEntries = new Set([
-        "pi-desktop-extensions",
-        "pi-desktop-managed.yml",
-        "pi-rpc-bootstrap.json",
-        "pi-selected-model.json",
-      ]);
-      const hasNativeProfileState = (await readdir(profileDir)).some((name) => !appManagedEntries.has(name));
-      if (!selectedModel && !hasNativeProfileState) {
-        await writeFile(bootstrapMarkerPath, JSON.stringify({ model: "openai/gpt-5.2" }), { encoding: "utf8", mode: 0o600 });
-        bootstrapPending = true;
-      }
-    }
+    const { selectedModel, modelArg } = await resolveOmpStartupModel(
+      profileDir, input.sessionId === this.options.settingsSessionId, bootstrapModelAttempt, explicitModel,
+    );
     const profileSettings = await readOmpProfileSettings(profileDir);
 
     let resolveReady!: () => void;
     let rejectReady!: (error: Error) => void;
     const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
     const args = ["--mode", "rpc-ui", "--cwd", input.cwd, "--config", profileSettings.configPath, "--extension", taskToolsGuardPath];
-    // OMP refuses to start RPC mode with an empty profile and no selected
-    // model, which would make its own login RPC unreachable. Bootstrap only
-    // the first GUI run with a known catalog model; users can immediately
-    // sign in and choose their native provider/model in the composer picker.
-    if (input.sessionId === this.options.settingsSessionId) {
-      // Keep provider-management reachable even if the user's remembered chat
-      // model is stale or its credential is currently broken.
-      args.push("--model", "openai/gpt-5.2");
-    } else if (selectedModel) args.push("--model", `${selectedModel.provider}/${selectedModel.modelId}`);
-    else if (bootstrapPending || bootstrapModelAttempt) args.push("--model", "openai/gpt-5.2");
+    if (modelArg) args.push("--model", modelArg);
     const customKeys = (await this.options.getCustomModelApiKeys?.()) ?? {};
     const childEnv: NodeJS.ProcessEnv = { ...process.env, PI_CODING_AGENT_DIR: profileDir, PI_RPC_EMIT_TITLE: "1" };
     // The engine performs OAuth token exchanges itself; without a proxy env it
@@ -1908,7 +1895,7 @@ export class OmpRpcRuntime {
       this.failSession(
         session,
         new Error(`OMP RPC process exited (code=${code ?? "null"}, signal=${signal ?? "null"})${detail}`),
-        !retryingWithBootstrapModel && !expectedExit && !cleanExit,
+        !retryingWithBootstrapModel && !expectedExit && !cleanExit && !extractRestoreModelFailure(stderr),
       );
       if (this.sessions.get(session.sessionId) === session) this.sessions.delete(session.sessionId);
     });
@@ -2008,10 +1995,14 @@ export class OmpRpcRuntime {
     const providers = catalogProviders(catalog);
     const ref = extractRestoreModelFailure(message, providers);
     if (!ref) return null;
+    if (!providers.includes(ref.provider)) {
+      const models = await readManagedOmpModels(join(this.options.rootDir, "runtime", "profile"), ref.provider);
+      if (models?.length) return buildModelUnavailableError(ref, selectModelCandidates(models, ref.provider).filter(row => row.id !== ref.modelId));
+    }
     if (providers.length > 0 && !providers.includes(ref.provider)) {
       return buildProviderUnavailableError(ref);
     }
-    return buildModelUnavailableError(ref, selectModelCandidates(catalog, ref.provider));
+    return buildModelUnavailableError(ref, selectModelCandidates(catalog, ref.provider).filter(row => row.id !== ref.modelId));
   }
 
   private write(session: RpcSession, frame: Record<string, unknown>): void {

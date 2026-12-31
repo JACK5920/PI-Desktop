@@ -171,6 +171,34 @@ function writeStoredModel(sessionId: string, model: OmpModel | null): void {
   }
 }
 
+function recoveryFrom(cause: unknown) {
+  const error = cause as { code?: string; details?: unknown } | null;
+  return readOmpModelRecovery(error?.code, error?.details);
+}
+
+// Remove only confirmed missing custom IDs. A failed catalog read must
+// never erase the user's native models or other providers' recent picks.
+function pruneCustomCache(providers: Array<{ providerId: string; models: Array<{ id: string }> }>) {
+  const ids = new Map(providers.map(row => [row.providerId, new Set(row.models.map(entry => entry.id))]));
+  const keep = (model: RecentModel) => !model.provider.startsWith("pi_custom_") || ids.get(model.provider)?.has(model.id) === true;
+  for (const [key, entry] of pickerCache) {
+    if ((entry.model && !keep(entry.model)) || entry.models.some(row => !keep(row))) pickerCache.delete(key);
+  }
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith("pi.omp.model.")) continue;
+      const entry = readStoredModel(key.slice("pi.omp.model.".length));
+      if (entry && !keep(entry)) localStorage.removeItem(key);
+    }
+    const stored = readStoredCatalog();
+    if (stored && stored.models.some(row => !keep(row))) writeStoredCatalog(stored.models.filter(keep), []);
+  } catch { /* Unavailable storage cannot prevent recovery. */ }
+  const recent = readRecentModels().filter(keep);
+  writeRecentModels(recent);
+  return { keep, recent };
+}
+
 export function ComposerOmpModelPicker({
   t,
   controlsBlocked,
@@ -313,18 +341,10 @@ export function ComposerOmpModelPicker({
         // A draft has no live turn; the engine's remembered pick is the honest
         // source for what the next conversation will start with.
         const remembered = await api.getOmpSelectedModel().catch(() => null);
-        if (remembered) {
-          draftModel = nextModels.find((candidate) => candidate.provider === remembered.provider && candidate.id === remembered.modelId)
-            ?? { provider: remembered.provider, id: remembered.modelId };
-          setModel(draftModel);
-        } else {
-          // No engine-side record: keep the chip's current pick (the last used
-          // model) rather than blanking it back to the placeholder.
-          draftModel = readStoredModel(cacheKey)
-            ?? readLastUsedModel()
-            ?? readRecentSessionModel()
-            ?? readAnyStoredModel();
-        }
+        if (loadSeqRef.current !== seq) return false;
+        const preferred = remembered ? { provider: remembered.provider, id: remembered.modelId } : readStoredModel(cacheKey) ?? readLastUsedModel();
+        draftModel = nextModels.find(row => row.provider === preferred?.provider && row.id === preferred.id) ?? null;
+        setModel(draftModel);
       }
       const previousCache = pickerCache.get(cacheKey);
       pickerCache.set(cacheKey, {
@@ -342,16 +362,41 @@ export function ComposerOmpModelPicker({
       setRecovery(null);
       return true;
     } catch (cause) {
-      setRecovery(readOmpModelRecovery(
-        (cause as { code?: string } | null)?.code,
-        (cause as { details?: unknown } | null)?.details,
-      ));
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if (loadSeqRef.current !== seq) return false;
+      const failure = recoveryFrom(cause);
+      setRecovery(failure);
+      if (!failure || draft) {
+        setError(failure ? t(`errors.${failure.code}`) : cause instanceof Error ? cause.message : String(cause));
+        return false;
+      }
+      // The chat child may have died before ready. Use the independent
+      // settings catalog for discovery only; never send chat content there.
+      setModel(null);
+      setModels([]);
+      setThinkingLevels([]);
+      thinkingLevelsRef.current = [];
+      pickerCache.delete(cacheKey);
+      const [result, visibility, custom] = await Promise.all([
+        api.ompRpcCommand({ sessionId: OMP_SETTINGS_RPC_SESSION_ID, command: "get_available_models" }).catch(() => null),
+        api.getOmpHiddenModels().catch(() => null),
+        api.getOmpCustomModels().catch(() => null),
+      ]);
+      if (loadSeqRef.current !== seq) return false;
+      const rows = (result as { data?: { models?: OmpModel[] } } | null)?.data?.models;
+      const hidden = new Set(visibility?.hiddenModels);
+      const available = mapOmpProviderDisplayNames(Array.isArray(rows) && rows.length ? rows : failure.candidates, custom?.providers ?? [])
+        .filter(row => !hidden.has(modelVisibilityKey(row.provider, row.id)) &&
+          !(row.provider === failure.provider && row.id === failure.modelId));
+      setModels(available);
+      setActiveSection(`provider:${failure.provider}`);
+      setError(t(`errors.${failure.code}`));
       return false;
     } finally {
       if (needsSpinner) setLoading(false);
     }
-  }, [cacheKey, draft, hydrate, rpcSessionId]);
+  }, [cacheKey, draft, hydrate, rpcSessionId, t]);
+
+  useEffect(() => () => { loadSeqRef.current++; }, [cacheKey]);
 
   const patchCache = useCallback((patch: Partial<PickerCache>) => {
     const cached = pickerCache.get(cacheKey);
@@ -369,6 +414,7 @@ export function ComposerOmpModelPicker({
   useEffect(() => {
     setModelQuery("");
     setError(null);
+    setRecovery(null);
     const cached = pickerCache.get(cacheKey);
     // A draft cache entry written while nothing was selected must not short
     // circuit the storage fallback below; otherwise the chip stays blank across
@@ -415,6 +461,31 @@ export function ComposerOmpModelPicker({
     };
   }, [cacheKey, hydrate, draft]);
 
+  useEffect(() => {
+    let cancelled = false;
+    let generation = 0;
+    const reconcile = async () => {
+      const request = ++generation;
+      const result = await api.getOmpCustomModels().catch(() => null);
+      if (cancelled || request !== generation || !result) return;
+      const { keep, recent } = pruneCustomCache(result.providers);
+      setRecent(recent);
+      setModels(current => current.filter(keep));
+      setModel(current => current && keep(current) ? current : null);
+    };
+    const changed = () => {
+      pickerCache.clear();
+      void reconcile();
+      if (open) loadPromiseRef.current = load();
+    };
+    void reconcile();
+    window.addEventListener("pi:omp-catalog-changed", changed);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("pi:omp-catalog-changed", changed);
+    };
+  }, [cacheKey, open, load]);
+
   const normalizedModelQuery = modelQuery.trim().toLocaleLowerCase();
   const quickRoleQuery = normalizedModelQuery.startsWith("@");
   const filteredModels = filterOmpModelsBySearch(models, normalizedModelQuery);
@@ -439,7 +510,7 @@ export function ComposerOmpModelPicker({
     ];
   }, [models, recent, t]);
 
-  const currentSection = sections.find((section) => section.id === activeSection)
+  const currentSection = sections.find((section) => section.id === activeSection && section.models.length > 0)
     ?? sections.find((section) => section.models.length > 0)
     ?? sections[0];
 
@@ -474,7 +545,7 @@ export function ComposerOmpModelPicker({
   useEffect(() => {
     const query = modelQuery.trim();
     const sequence = ++roleQuerySeqRef.current;
-    if (!open || !query.startsWith("@")) {
+    if (!open || recovery || !query.startsWith("@")) {
       setNativePickerRows([]);
       setQuickRoleLoading(false);
       setQuickRoleError(null);
@@ -506,7 +577,7 @@ export function ComposerOmpModelPicker({
       })();
     }, 160);
     return () => window.clearTimeout(timer);
-  }, [modelQuery, open, rpcSessionId, t]);
+  }, [modelQuery, open, recovery, rpcSessionId, t]);
 
   // Native slash commands and OMP-side automations can change model settings
   // without going through this picker. Treat get_state as the authority and
@@ -583,6 +654,15 @@ export function ComposerOmpModelPicker({
     };
   }, [cacheKey, patchCache, sessionId]);
 
+  const rememberChoice = (candidate: RecentModel) => {
+    const next = [
+      { provider: candidate.provider, id: candidate.id },
+      ...recent.filter(entry => entry.provider !== candidate.provider || entry.id !== candidate.id),
+    ].slice(0, RECENT_LIMIT);
+    setRecent(next);
+    writeRecentModels(next);
+  };
+
   /**
    * Reopen the conversation on a replacement model. This path exists because a
    * dead saved model makes `attach` itself fail, so `set_model` is unreachable
@@ -597,9 +677,11 @@ export function ComposerOmpModelPicker({
       setError(null);
       setModel(candidate);
       writeStoredModel(cacheKey, candidate);
+      rememberChoice(candidate);
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      const failure = recoveryFrom(cause);
+      setError(failure ? t(`errors.${failure.code}`) : cause instanceof Error ? cause.message : String(cause));
     } finally {
       setLoading(false);
     }
@@ -608,8 +690,13 @@ export function ComposerOmpModelPicker({
   const choose = async (candidate: OmpModel) => {
     // Moving a live conversation to another vendor sends its context there;
     // that is a decision the user must confirm explicitly.
-    if (!draft && model && candidate.provider !== model.provider) {
+    const previousProvider = recovery?.provider ?? model?.provider;
+    if (!draft && previousProvider && candidate.provider !== previousProvider) {
       if (!window.confirm(t("errors.crossProviderConfirm", { provider: ompProviderDisplayName(candidate) }))) return;
+    }
+    if (recovery && !draft) {
+      await reopenWithCandidate(candidate);
+      return;
     }
     setLoading(true);
     let modelApplied = false;
@@ -661,12 +748,7 @@ export function ComposerOmpModelPicker({
           setQuickRoleError(cause instanceof Error ? cause.message : String(cause));
         }
       }
-      const nextRecent = [
-        { provider: candidate.provider, id: candidate.id },
-        ...recent.filter((entry) => !(entry.provider === candidate.provider && entry.id === candidate.id)),
-      ].slice(0, RECENT_LIMIT);
-      setRecent(nextRecent);
-      writeRecentModels(nextRecent);
+      rememberChoice(candidate);
       if (!draft) {
         try {
           const refreshed = await api.ompRpcCommand({ sessionId: rpcSessionId, command: "get_state" }) as {
@@ -722,17 +804,17 @@ export function ComposerOmpModelPicker({
         setError(t("settings.omp.modelAppliedButRefreshFailed"));
         return;
       }
-      if ((cause as { code?: string } | null)?.code === "MODEL_UNAVAILABLE") {
+      const failure = recoveryFrom(cause);
+      if (!draft && failure) {
+        if (!previousProvider && failure.provider && candidate.provider !== failure.provider &&
+            !window.confirm(t("errors.crossProviderConfirm", { provider: ompProviderDisplayName(candidate) }))) return;
         // The engine refused to restore the old model before `set_model` could
         // run. Reopening with the picked pair applies it in one step.
         await reopenWithCandidate(candidate);
         return;
       }
-      setRecovery(readOmpModelRecovery(
-        (cause as { code?: string } | null)?.code,
-        (cause as { details?: unknown } | null)?.details,
-      ));
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setRecovery(failure);
+      setError(failure ? t(`errors.${failure.code}`) : cause instanceof Error ? cause.message : String(cause));
     } finally {
       setLoading(false);
     }
@@ -791,9 +873,9 @@ export function ComposerOmpModelPicker({
     } finally { setLoading(false); }
   };
 
-  // Last-resort label: storage is the only source a stale null cache entry, a
-  // mis-detected draft or a skipped mount effect cannot shadow.
-  const displayedModel = model ?? readLastUsedModel() ?? readRecentSessionModel() ?? readAnyStoredModel();
+  // Warm storage is used only before validation. Do not resurrect an ID
+  // that the catalog or a failed attachment has just invalidated.
+  const displayedModel = recovery ? null : model;
   const label = displayedModel ? displayedModel.name || displayedModel.id : t("settings.omp.modelNotSelected");
   return (
     <AnchoredMenu
@@ -853,22 +935,7 @@ export function ComposerOmpModelPicker({
       </label>
       {!loading && models.length === 0 && !error ? <div className="composer-menu-hint" role="status">{t("settings.omp.noModels")}</div> : null}
       {error ? <div className="composer-menu-hint" role="alert">{error}</div> : null}
-      {recovery?.candidates.length ? (
-        <div className="composer-menu-hint" role="group" aria-label={t("errors.MODEL_UNAVAILABLE")}>
-          <span>{t("errors.MODEL_UNAVAILABLE")}</span>
-          <div className="composer-model-recovery-actions">
-            {recovery.candidates.slice(0, 5).map((candidate) => (
-              <button
-                key={`${candidate.provider}:${candidate.id}`}
-                type="button"
-                onClick={() => void reopenWithCandidate(candidate)}
-              >
-                {t("errors.action.useCandidate", { model: candidate.name || candidate.id })}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
+
       <div
         className="composer-model-body"
         data-rail={sections.length > 1 && !quickRoleQuery ? "true" : undefined}

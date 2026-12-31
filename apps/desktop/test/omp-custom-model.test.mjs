@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFile as readSource } from "node:fs/promises";
 
 const {
-  saveOmpCustomModel, listOmpCustomModels, removeOmpCustomModel, readOmpCustomModelKeys,
+  readOmpSelectedModel, saveOmpCustomModel, listOmpCustomModels, removeOmpCustomModel, readOmpCustomModelKeys,
   ompCustomModelEnvName, ompCustomModelProviderId, OMP_CUSTOM_MODEL_ENV,
 } = await import("../electron/main/omp/custom-model.ts");
 
@@ -263,4 +263,39 @@ test("OMP child process receives its Host-stored keys only through its private e
   assert.match(runtime, /Object\.assign\(childEnv, customKeys\)/);
   assert.match(service, /secrets\.getForRuntime.*ompCustomModelSecretRef/s);
   assert.doesNotMatch(runtime, /console\.(?:log|info|warn|error).*customKeys/);
+});
+
+test("service refresh invalidates only the removed selection and deduplicates generated YAML backups", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omp-refresh-"));
+  const { store } = secretStore();
+  const input = { id: "gateway", providerName: "Gateway", baseUrl: "https://api.example.test/v1",
+    api: "openai-completions", auth: "none", modelId: "workbuddy/hy4flash-free" };
+  try {
+    const service = await saveOmpCustomModel(root, input, store);
+    const selection = { provider: service.providerId, modelId: input.modelId };
+    const path = join(root, "pi-selected-model.json");
+    await writeFile(path, JSON.stringify(selection));
+    await saveOmpCustomModel(root, { ...input, id: "elsewhere", modelId: "other" }, store);
+    await saveOmpCustomModel(root, input, store);
+    assert.deepEqual(await readOmpSelectedModel(root), selection);
+    const yaml = "providers:\n  pi_custom_gateway:\n    models:\n      - id: workbuddy/hy4flash-free\n";
+    const yamlPath = join(root, "models.yml");
+    await writeFile(yamlPath, yaml);
+    await listOmpCustomModels(root, store.has);
+    assert.equal(await readFile(yamlPath, "utf8"), yaml, "listing should never rename YAML");
+    await saveOmpCustomModel(root, { ...input, modelId: "workbuddy/hy4.1-flash" }, store);
+    assert.equal(await readOmpSelectedModel(root), null);
+    assert.equal(JSON.parse(await readFile(path, "utf8")).modelId, undefined, "no silent alternative");
+    for (let index = 0; index < 3; index++) {
+      await writeFile(yamlPath, yaml);
+      await readOmpCustomModelKeys(root, async () => null);
+    }
+    const backups = (await readdir(root)).filter(name => name.startsWith("models.yml.") && name.endsWith(".bak"));
+    assert.equal(backups.length, 1);
+    assert.equal(await readFile(join(root, backups[0]), "utf8"), yaml);
+    const unrelated = "providers:\n  native_only:\n    models: []\n";
+    await writeFile(yamlPath, unrelated);
+    await readOmpCustomModelKeys(root, async () => null);
+    assert.equal(await readFile(yamlPath, "utf8"), unrelated);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

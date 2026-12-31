@@ -4,6 +4,8 @@ import test from "node:test";
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { createServer } from "node:http";
 import ts from "typescript";
 import { calculateCacheRate } from "../src/lib/context-usage.ts";
@@ -94,6 +96,8 @@ function entriesInTree(tree, output = []) {
 
 async function loadOmpRpcRuntime() {
   let source = await read("../electron/main/omp/rpc-runtime.ts");
+  source = source.replace('from "./model-startup";', 'from "' + new URL("../electron/main/omp/model-startup.ts", import.meta.url).href + '";');
+  source = source.replace('from "./custom-model";', 'from "' + new URL("../electron/main/omp/custom-model.ts", import.meta.url).href + '";');
   // This isolated test imports the TypeScript class through a data URL so Node
   // built-ins resolve normally. Replace the only relative Electron-main import
   // with a test no-op; proxy behavior has its own tests.
@@ -2268,4 +2272,85 @@ test("native OMP public commands are session-scoped and dictation appends instea
   assert.equal(applyComposerPrefillText("existing draft", "recognized words", true), "existing draft\nrecognized words");
   assert.equal(applyComposerPrefillText("existing draft", "replacement", false), "replacement");
   assert.equal(applyComposerPrefillText("", "recognized words", true), "recognized words");
+});
+
+test("OMP missing-model startup blocks repeat spawns and keeps settings recovery separate", async () => {
+  const Runtime = await loadOmpRpcRuntime();
+  const rootDir = await mkdtemp(join(tmpdir(), "omp-stale-"));
+  const profile = join(rootDir, "runtime", "profile");
+  const context = { sessionId: "chat", cwd: rootDir };
+  const launches = [], events = [];
+  const runtime = new Runtime({
+    rootDir, settingsSessionId: "settings", manager: { getExecutablePath: async () => "fixture" },
+    emit: ({ frame }) => events.push(frame.type),
+    spawnProcess: (_file, args) => {
+      const model = args[args.indexOf("--model") + 1];
+      launches.push(model);
+      const child = Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill() {},
+      });
+      queueMicrotask(() => {
+        child.stderr.write('Model "' + model + '" not found Run `omp models`');
+        child.emit("exit", 1, null);
+      });
+      return child;
+    },
+  });
+  try {
+    await mkdir(profile, { recursive: true });
+    const selected = join(profile, "pi-selected-model.json");
+    await writeFile(selected, JSON.stringify({ provider: "pi_custom_gateway", modelId: "workbuddy/gone" }));
+    await writeFile(join(profile, "models.json"), JSON.stringify({ providers: {
+      pi_custom_gateway: { models: [{ id: "workbuddy/current" }], apiKey: "NOT_FOR_UI" },
+    } }));
+    const missing = (err) => err.errorCode === "MODEL_UNAVAILABLE" && err.data.modelId === "workbuddy/gone"
+      && err.data.candidates.length === 1 && err.data.candidates[0].id === "workbuddy/current"
+      && !JSON.stringify(err.data).includes("NOT_FOR_UI");
+    await assert.rejects(runtime.connect(context), missing);
+    assert.deepEqual(launches, [], "known missing model must not reach spawn");
+    await assert.rejects(runtime.openSessionWithModel(context, "pi_custom_gateway", "workbuddy/current"),
+      { errorCode: "MODEL_UNAVAILABLE" });
+    assert.deepEqual(launches, ["pi_custom_gateway/workbuddy/current"]);
+    assert.match(await readFile(selected, "utf8"), /workbuddy\/gone/, "failed recovery did not change the selection");
+    await writeFile(selected, JSON.stringify({ provider: "native", modelId: "renamed" }));
+    runtime.markCatalogStale();
+    for (let i = 0; i < 8; i++) await assert.rejects(runtime.connect(context), { errorCode: "MODEL_UNAVAILABLE" });
+    assert.equal(launches.length, 2, "polling must not restart a dead child");
+    await assert.rejects(runtime.connect({ ...context, sessionId: "settings" }), { errorCode: "MODEL_UNAVAILABLE" });
+    assert.equal(launches.at(-1), "openai/gpt-5.2");
+    assert.ok(!events.includes("runtime_error"), "no duplicate raw error toast");
+  } finally { await runtime.stopAll(); await removeTestDirectoryWithRetries(rootDir); }
+});
+
+test("native OMP reopens a missing custom selection with the explicit slash-containing replacement", async (t) => {
+  const binary = process.env.PI_OMP_BINARY;
+  if (!binary) return t.skip("Set PI_OMP_BINARY for the isolated model replacement regression");
+  const Runtime = await loadOmpRpcRuntime();
+  const rootDir = await mkdtemp(join(tmpdir(), "omp-replacement-"));
+  const profile = join(rootDir, "runtime", "profile");
+  const context = { sessionId: "chat", cwd: rootDir };
+  const runtime = new Runtime({ rootDir, manager: { getExecutablePath: async () => binary }, emit() {},
+    getCustomModelApiKeys: async () => ({ PI_OMP_CUSTOM_MODEL_API_KEY: "fixture-key" }) });
+  try {
+    await mkdir(profile, { recursive: true });
+    const provider = "pi_custom_gateway";
+    const modelId = "workbuddy/hy4.1-flash";
+    const selected = join(profile, "pi-selected-model.json");
+    await writeFile(selected, JSON.stringify({ provider, modelId: "workbuddy/hy4flash-free", role: "stale" }));
+    await writeFile(join(profile, "models.json"), JSON.stringify({ providers: {
+      [provider]: { baseUrl: "http://127.0.0.1:1/v1", api: "openai-completions", apiKey: "PI_OMP_CUSTOM_MODEL_API_KEY",
+        models: [{ id: modelId, name: "Fixture", contextWindow: 32000, maxTokens: 4096, input: ["text"], reasoning: false }] },
+    } }));
+    await assert.rejects(runtime.connect(context), { errorCode: "MODEL_UNAVAILABLE" });
+    await runtime.openSessionWithModel(context, provider, modelId);
+    assert.deepEqual(JSON.parse(await readFile(selected, "utf8")), { provider, modelId });
+    await runtime.stop(context.sessionId);
+    const { state } = await runtime.attach(context, { includeMessages: false });
+    assert.equal(state.model.provider, provider);
+    assert.equal(state.model.id, modelId);
+    // Simulate a settings refresh invalidating an already attached choice.
+    await writeFile(selected, JSON.stringify({ unavailable: { provider, modelId } }));
+    runtime.markCatalogStale();
+    await assert.rejects(runtime.prompt({ ...context, message: "must not be sent" }), { errorCode: "MODEL_UNAVAILABLE" });
+  } finally { await runtime.stopAll(); await removeTestDirectoryWithRetries(rootDir); }
 });
